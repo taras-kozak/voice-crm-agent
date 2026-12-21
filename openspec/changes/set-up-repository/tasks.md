@@ -1,7 +1,7 @@
 ## 1. Dependency supply chain (PR #1)
 
 - [x] 1.1 Add the pnpm policy to `pnpm-workspace.yaml`: `minimumReleaseAge`, `blockExoticSubdeps`, `trustPolicy`, `trustPolicyIgnoreAfter`, `allowBuilds` with esbuild off
-- [x] 1.2 Pin Node 26.15.1 in `.nvmrc` and `engines` (with pnpm 12.29.0), add `engine-strict` and `save-exact` to `.npmrc`
+- [x] 1.2 Pin Node 26.15.1 in `.nvmrc` and `engines` (with pnpm 12.29.0), set `engineStrict` and `saveExact` in `pnpm-workspace.yaml` (pnpm 12 ignores them in `.npmrc`)
 - [x] 1.3 Replace `^` ranges in `package.json` with exact versions; confirm `pnpm install` passes the policy and `pnpm audit` is clean
 
 ## 2. Code quality checks

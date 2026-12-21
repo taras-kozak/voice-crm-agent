@@ -36,7 +36,7 @@ Dependency install scripts SHALL NOT run unless the package is listed as `true` 
 
 ### Requirement: Versions and toolchain are pinned
 
-`package.json` SHALL list exact dependency versions (no `^` or `~`), and `pnpm add` SHALL save exact versions (`save-exact=true`). Node and pnpm SHALL be pinned through `.nvmrc` and `engines`, and an install outside those ranges SHALL fail (`engine-strict=true`).
+`package.json` SHALL list exact dependency versions (no `^` or `~`), and `pnpm add` SHALL save exact versions (`saveExact: true`). Node and pnpm SHALL be pinned through `.nvmrc` and `engines`, and an install outside those ranges SHALL fail (`engineStrict: true`). Both settings SHALL live in `pnpm-workspace.yaml`, because pnpm 12 ignores them in `.npmrc`.
 
 #### Scenario: A dependency is added
 
