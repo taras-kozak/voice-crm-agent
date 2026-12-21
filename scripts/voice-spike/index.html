@@ -285,8 +285,10 @@
         if (kept >= 0 || preferred >= 0) {
           $("voice").value = String(kept >= 0 ? kept : preferred);
         }
-        // A refresh that still changes the voice starts a new run, like a change by hand.
-        if (before !== null && $("voice").selectedOptions[0]?.textContent !== before) {
+        // A refresh that still changes the voice starts a new run, like a change by hand; so does
+        // a first list that arrives after sentences were spoken on the browser default.
+        const changed = $("voice").selectedOptions[0]?.textContent !== before;
+        if (changed && (before !== null || stats.sentencesSpoken > 0)) {
           newRun("voice list changed");
         }
       };
