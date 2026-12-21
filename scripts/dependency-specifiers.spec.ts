@@ -3,12 +3,19 @@ import { describe, expect, it } from "vitest";
 import { findInvalidSpecifiers } from "./dependency-specifiers.ts";
 
 describe("findInvalidSpecifiers", () => {
-  it.each(["1.2.3", "26.6.12", "1.0.0-beta.1", "7.0.2001", "0.0.0-rc-1"])(
-    "accepts the exact version %s",
-    (specifier) => {
-      expect(findInvalidSpecifiers({ dependencies: { pkg: specifier } })).toEqual([]);
-    },
-  );
+  it.each([
+    "1.2.3",
+    "0.0.0",
+    "26.6.12",
+    "1.0.0-beta.1",
+    "7.0.2001",
+    "0.0.0-rc-1",
+    "1.2.3-0",
+    "1.2.3-x.7.z.92",
+    "1.2.3-0a.1",
+  ])("accepts the exact version %s", (specifier) => {
+    expect(findInvalidSpecifiers({ dependencies: { pkg: specifier } })).toEqual([]);
+  });
 
   it.each([
     "^1.2.3",
@@ -21,6 +28,14 @@ describe("findInvalidSpecifiers", () => {
     "=1.2.3",
     "1.2.3+build.1",
     "",
+    "01.2.3",
+    "1.02.3",
+    "1.2.03",
+    "1.2.3-",
+    "1.2.3-.",
+    "1.2.3-01",
+    "1.2.3-alpha..1",
+    "1.2.3-alpha.",
     "file:../local",
     "link:../local",
     "github:owner/repo",

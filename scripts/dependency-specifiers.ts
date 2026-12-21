@@ -10,9 +10,14 @@ const dependencySections = [
   "peerDependencies",
 ] as const;
 
-// An exact registry version: 1.2.3 or 1.2.3-beta.1. Build metadata (+abc) is rejected: the
+// An exact registry version, per the semver grammar: 1.2.3 or 1.2.3-beta.1. Numbers have no
+// leading zeros and prerelease identifiers are non-empty. Build metadata (+abc) is rejected: the
 // registry strips it, so it never names a published version.
-const exactVersion = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+const numericId = String.raw`(?:0|[1-9]\d*)`;
+const prereleaseId = String.raw`(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)`;
+const exactVersion = new RegExp(
+  String.raw`^${numericId}\.${numericId}\.${numericId}(?:-${prereleaseId}(?:\.${prereleaseId})*)?$`,
+);
 
 const specifierMap = z.record(z.string(), z.string()).optional();
 
