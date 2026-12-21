@@ -7,8 +7,8 @@
 minimumReleaseAge: 4320
 
 # Transitive dependencies must come from the configured registry: a git or tarball URL standing in
-# for a registry package is a common supply-chain smuggling vector. Direct dependencies in
-# package.json can still use such URLs, so review any non-registry specifier there by hand.
+# for a registry package is a common supply-chain smuggling vector. pnpm does not apply this to
+# direct dependencies in package.json: `pnpm deps:check` fails on any that is not an exact version.
 blockExoticSubdeps: true
 
 # Refuse a version that lost the provenance or trusted-publisher evidence an earlier version had,

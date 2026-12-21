@@ -2,13 +2,13 @@
 
 ## Purpose
 
-TBD - created by archiving change set-up-repository-dependencies-and-checks. Update Purpose after archive.
+How dependencies enter the project: the pnpm policy in `pnpm-workspace.yaml`, the direct-dependency specifier check, exact versions and the pinned toolchain.
 
 ## Requirements
 
 ### Requirement: Only aged registry releases are installed
 
-The workspace SHALL install only package versions published at least 3 days earlier (`minimumReleaseAge: 4320`). Transitive dependencies SHALL come only from the configured registry (`blockExoticSubdeps: true`). pnpm does not apply that setting to direct dependencies, so `pnpm deps:check` SHALL fail when an entry in `package.json` `dependencies` or `devDependencies` is not an exact registry version (`scripts/check-dependency-specifiers.ts`).
+The workspace SHALL install only package versions published at least 3 days earlier (`minimumReleaseAge: 4320`). Transitive dependencies SHALL come only from the configured registry (`blockExoticSubdeps: true`). pnpm does not apply that setting to direct dependencies, so `pnpm deps:check` SHALL fail when an entry in `package.json` `dependencies`, `devDependencies`, `optionalDependencies` or `peerDependencies` is not an exact registry version (`scripts/check-dependency-specifiers.ts`).
 
 #### Scenario: A version younger than 3 days is requested
 

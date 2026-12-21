@@ -8,7 +8,7 @@
 
 - [x] 2.1 Add `"packageManager": "pnpm@12.29.0"` to `package.json`
 - [x] 2.2 Add `tsconfig.json` (strict, `noUncheckedIndexedAccess`, `noImplicitOverride`, `verbatimModuleSyntax`, `erasableSyntaxOnly`, `NodeNext`, `noEmit`, `lib` without DOM, `types: ["node"]`, `include` `src` and `scripts`) and the `typecheck` script
-- [x] 2.3 Add `scripts/check-dependency-specifiers.ts`: fail when an entry in `dependencies` or `devDependencies` is not an exact registry version, and name it
+- [x] 2.3 Add `scripts/check-dependency-specifiers.ts`: fail when an entry in `dependencies`, `devDependencies`, `optionalDependencies` or `peerDependencies` is not an exact registry version, and name it
 - [x] 2.4 Add oxfmt 0.82.0 with `.oxfmtrc.json` excluding `.claude/commands/`, `.claude/skills/` and `pnpm-lock.yaml`, scripts `format` and `format:check`; format the existing files
 - [x] 2.5 Add oxlint 1.78.0 and oxlint-tsgolint 7.0.2001 with `.oxlintrc.json` enabling `typescript/no-floating-promises`, `typescript/no-explicit-any`, `typescript/ban-ts-comment`, `typescript/no-unnecessary-type-assertion`, `import/no-default-export`, `eslint/curly` and `unicorn/filename-case` (kebab-case), and the `lint` script `oxlint --type-aware --deny-warnings`
 - [x] 2.6 Add knip 6.55.0 with `knip.json` (`ignoreDependencies` for the packages no code uses yet) and the `deps:check` script: knip, then the specifier check

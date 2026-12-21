@@ -25,28 +25,28 @@ The agent code is asynchronous throughout (browser actions, streams, WebSocket).
 
 The rules mirror the `**/*.ts` section of `.coderabbit.yaml`, so CI and the review bot agree:
 
-| `.coderabbit.yaml` rule                                                                        | Enforced by                                |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| floating promises                                                                              | `typescript/no-floating-promises`          |
-| `any`                                                                                          | `typescript/no-explicit-any`               |
-| `@ts-ignore`, `@ts-expect-error`                                                               | `typescript/ban-ts-comment`                |
-| unnecessary `as`                                                                               | `typescript/no-unnecessary-type-assertion` |
-| default exports                                                                                | `import/no-default-export`                 |
-| conditionals without braces                                                                    | `eslint/curly`                             |
-| kebab-case file names                                                                          | `unicorn/filename-case`                    |
-| enums                                                                                          | TypeScript `erasableSyntaxOnly`            |
-| lint suppressions, cognitive complexity, naming of types and variables, SDK types, duplication | CodeRabbit review only                     |
+| `.coderabbit.yaml` rule                                                                                                                                                                   | Enforced by                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| floating promises                                                                                                                                                                         | `typescript/no-floating-promises`                                                               |
+| `any`                                                                                                                                                                                     | `typescript/no-explicit-any`                                                                    |
+| `@ts-ignore`, `@ts-expect-error`                                                                                                                                                          | `typescript/ban-ts-comment`                                                                     |
+| unnecessary `as`                                                                                                                                                                          | `typescript/no-unnecessary-type-assertion`                                                      |
+| default exports                                                                                                                                                                           | `import/no-default-export`, off for `*.config.*` files that tools load through a default export |
+| conditionals without braces                                                                                                                                                               | `eslint/curly`                                                                                  |
+| kebab-case file names                                                                                                                                                                     | `unicorn/filename-case`                                                                         |
+| enums                                                                                                                                                                                     | TypeScript `erasableSyntaxOnly`                                                                 |
+| lint suppressions, cognitive complexity, naming of types and variables, kebab-case directory names, SDK types, `AbortSignal` for interruptible work, duplication, updated test assertions | CodeRabbit review only                                                                          |
 
 ### knip for dependency checks
 
 Purpose: fails when code imports an undeclared package, an import does not resolve, or a declared dependency, file or export is unused.
 Alternative: depcheck. Rejected: it only compares `package.json` with imports; knip also finds unused files and exports.
 
-Until the agent change adds code, the runtime dependencies and the dev tools with no script yet are unused. `knip.json` lists them in `ignoreDependencies`, and each change that starts using one removes it from the list.
+Until the agent change adds code, the runtime dependencies and the dev tools with no script yet are unused. `knip.json` lists them in `ignoreDependencies`, and each change that starts using one removes it from the list. `deps:check` runs knip with `--treat-config-hints-as-errors`, so an ignored package that code starts using fails the check until it leaves the list.
 
 ### A specifier check for direct dependencies
 
-`blockExoticSubdeps` covers transitive dependencies only: pnpm still accepts a direct dependency from a git URL, a tarball or a local path. A small script, `scripts/check-dependency-specifiers.ts`, fails when any entry in `package.json` `dependencies` or `devDependencies` is not an exact registry version (`1.2.3` or `1.2.3-beta.1`). It also enforces the exact-version rule, which `saveExact` only sets as the default for `pnpm add`. `pnpm deps:check` runs it after knip. Node 26 runs TypeScript files directly, so it needs no build step.
+`blockExoticSubdeps` covers transitive dependencies only: pnpm still accepts a direct dependency from a git URL, a tarball or a local path. A small script, `scripts/check-dependency-specifiers.ts`, fails when any entry in `package.json` `dependencies`, `devDependencies`, `optionalDependencies` or `peerDependencies` is not an exact registry version (`1.2.3` or `1.2.3-beta.1`). pnpm installs all four sections. The check itself is a pure function in `scripts/dependency-specifiers.ts`, and `scripts/dependency-specifiers.spec.ts` pins the accepted and rejected forms. It also enforces the exact-version rule, which `saveExact` only sets as the default for `pnpm add`. `pnpm deps:check` runs it before knip and reports both results, so one run shows every problem. Node 26 runs TypeScript files directly, so it needs no build step.
 Alternative: rely on review (CodeRabbit and `CLAUDE.md`). Rejected: a rule only a reviewer checks is advisory; the script costs about twenty lines.
 
 The script is also the first TypeScript file in the repository, so `pnpm typecheck` and `pnpm lint` have input before the agent change. Without one, `tsc` fails with TS18003 ("No inputs were found") and oxlint with "No files found to lint".
