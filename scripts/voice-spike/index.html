@@ -489,6 +489,10 @@
         renderCounters();
         if (wantListening) {
           startRecognition();
+        } else if (recognition) {
+          // Stopped but maybe not ended yet: its late results and end stay out of the new run.
+          detach(recognition, "from an earlier run");
+          recognition = null;
         }
       };
       $("reset").onclick = () => newRun("New run pressed");
