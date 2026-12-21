@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Voice spike</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      body {
+        font:
+          15px/1.45 system-ui,
+          sans-serif;
+        margin: 24px;
+        max-width: 1100px;
+      }
+      h1 {
+        font-size: 20px;
+      }
+      fieldset {
+        border: 1px solid #ccc;
+        margin: 0 0 16px;
+        padding: 12px;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        margin: 0 8px 8px 0;
+        padding: 6px 10px;
+      }
+      input[type="text"] {
+        width: 100%;
+        box-sizing: border-box;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+      }
+      td,
+      th {
+        border-bottom: 1px solid #eee;
+        padding: 3px 8px;
+        text-align: left;
+        vertical-align: top;
+      }
+      #log {
+        font:
+          12px/1.4 ui-monospace,
+          monospace;
+        max-height: 360px;
+        overflow: auto;
+        border: 1px solid #ccc;
+      }
+      .echo {
+        background: #fde8e8;
+      }
+      .user {
+        background: #e8f6e8;
+      }
+      textarea {
+        width: 100%;
+        height: 180px;
+        font:
+          12px/1.4 ui-monospace,
+          monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Voice spike: does browser speech hold a call?</h1>
+    <p>
+      Throwaway page for task group 1. Run it in Chrome twice, on laptop speakers and on headphones.
+      For each run: press <b>Start listening</b>, then <b>Speak and listen</b>, stay silent for one
+      sentence, and talk over the next one. Then press <b>Build report</b> and paste the text into
+      the pull request.
+    </p>
+
+    <fieldset>
+      <legend>Setup</legend>
+      <label
+        >Output:
+        <select id="output">
+          <option value="speakers">Laptop speakers</option>
+          <option value="headphones">Headphones</option>
+        </select></label
+      >
+      <label
+        >Voice:
+        <select id="voice"></select
+      ></label>
+      <input
+        id="sentence"
+        type="text"
+        value="I'm entering Anna Kovalenko's name and email, and then I will ask you whether to save the contact."
+        aria-label="Sentence to speak"
+      />
+    </fieldset>
+
+    <fieldset>
+      <legend>Controls</legend>
+      <button id="listen">Start listening</button>
+      <button id="speak">Speak and listen</button>
+      <button id="cancel">Cancel speech</button>
+      <button id="stop">Stop listening</button>
+      <button id="report">Build report</button>
+      <span id="status"></span>
+    </fieldset>
+
+    <fieldset>
+      <legend>Counters</legend>
+      <table>
+        <tbody id="counters"></tbody>
+      </table>
+    </fieldset>
+
+    <fieldset>
+      <legend>Events (red: looks like the page's own voice; green: other words)</legend>
+      <div id="log"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Report</legend>
+      <textarea id="reportText" readonly aria-label="Report"></textarea>
+    </fieldset>
+
+    <script>
+      "use strict";
+      const $ = (id) => document.getElementById(id);
+      const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const started = performance.now();
+      const now = () => Math.round(performance.now() - started);
+
+      const stats = {
+        sentencesSpoken: 0,
+        boundaryEvents: 0,
+        sentencesWithBoundary: 0,
+        echoInterim: 0,
+        echoFinal: 0,
+        otherInterimWhileSpeaking: 0,
+        otherFinal: 0,
+        lateEchoFinalDelaysMs: [],
+        recognitionEnds: 0,
+        recognitionRunsMs: [],
+        recognitionErrors: [],
+      };
+
+      let recognition = null;
+      let wantListening = false;
+      let recognitionStartedAt = 0;
+      let speaking = null; // { text, startedAt, boundaries }
+      let lastSpeechEndedAt = -1;
+      let lastSpokenText = "";
+
+      const words = (text) =>
+        text
+          .toLowerCase()
+          .replace(/[^\p{L}\p{N}\s']/gu, " ")
+          .split(/\s+/)
+          .filter(Boolean);
+
+      // Share of the result's words that the spoken sentence holds.
+      const overlap = (result, spoken) => {
+        const resultWords = words(result);
+        if (resultWords.length === 0) {
+          return 0;
+        }
+        const spokenWords = new Set(words(spoken));
+        return resultWords.filter((word) => spokenWords.has(word)).length / resultWords.length;
+      };
+
+      const log = (kind, text, className) => {
+        const row = document.createElement("div");
+        row.textContent = `${String(now()).padStart(7)} ms  ${kind.padEnd(18)} ${text}`;
+        if (className) {
+          row.className = className;
+        }
+        $("log").append(row);
+        $("log").scrollTop = $("log").scrollHeight;
+      };
+
+      const renderCounters = () => {
+        const rows = [
+          ["Sentences spoken", stats.sentencesSpoken],
+          ["Sentences with at least one boundary event", stats.sentencesWithBoundary],
+          ["Boundary events", stats.boundaryEvents],
+          ["Interim results that match the spoken sentence (echo)", stats.echoInterim],
+          ["Final results that match the spoken sentence (echo)", stats.echoFinal],
+          [
+            "Delay of an echo's final result after the sentence ended, ms",
+            stats.lateEchoFinalDelaysMs.join(", ") || "none",
+          ],
+          [
+            "Interim results with other words while speaking (barge-in)",
+            stats.otherInterimWhileSpeaking,
+          ],
+          ["Final results with other words", stats.otherFinal],
+          ["Recognition ended by itself", stats.recognitionEnds],
+          ["Recognition run lengths, ms", stats.recognitionRunsMs.join(", ") || "none"],
+          ["Recognition errors", stats.recognitionErrors.join(", ") || "none"],
+        ];
+        $("counters").replaceChildren(
+          ...rows.map(([label, value]) => {
+            const row = document.createElement("tr");
+            const left = document.createElement("td");
+            const right = document.createElement("td");
+            left.textContent = label;
+            right.textContent = String(value);
+            row.append(left, right);
+            return row;
+          }),
+        );
+      };
+
+      const fillVoices = () => {
+        const voices = speechSynthesis.getVoices();
+        $("voice").replaceChildren(
+          ...voices.map((voice, index) => {
+            const option = document.createElement("option");
+            option.value = String(index);
+            option.textContent = `${voice.name} (${voice.lang}) ${voice.localService ? "local" : "network"}`;
+            return option;
+          }),
+        );
+        const preferred = voices.findIndex(
+          (voice) => voice.localService && voice.lang.startsWith("en"),
+        );
+        if (preferred >= 0) {
+          $("voice").value = String(preferred);
+        }
+      };
+
+      const startRecognition = () => {
+        if (!Recognition) {
+          $("status").textContent = "This browser has no speech recognition.";
+          return;
+        }
+        recognition = new Recognition();
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.lang = "en-US";
+        recognition.onstart = () => {
+          recognitionStartedAt = now();
+          log("rec start", "");
+        };
+        recognition.onaudiostart = () => log("rec audiostart", "");
+        recognition.onspeechstart = () => log("rec speechstart", "");
+        recognition.onspeechend = () => log("rec speechend", "");
+        recognition.onerror = (event) => {
+          stats.recognitionErrors.push(event.error);
+          log("rec error", event.error);
+          renderCounters();
+        };
+        recognition.onend = () => {
+          stats.recognitionEnds += 1;
+          stats.recognitionRunsMs.push(now() - recognitionStartedAt);
+          log("rec end", wantListening ? "restarting" : "stopped by the user");
+          renderCounters();
+          if (wantListening) {
+            recognition.start();
+          }
+        };
+        recognition.onresult = (event) => {
+          for (let index = event.resultIndex; index < event.results.length; index += 1) {
+            const result = event.results[index];
+            const text = result[0].transcript.trim();
+            const sinceEnd = lastSpeechEndedAt < 0 ? Infinity : now() - lastSpeechEndedAt;
+            const reference = speaking ? speaking.text : sinceEnd < 3000 ? lastSpokenText : "";
+            const share = reference ? overlap(text, reference) : 0;
+            const isEcho = share >= 0.7;
+            const kind = result.isFinal ? "rec final" : "rec interim";
+            const detail = `"${text}" overlap=${share.toFixed(2)}${speaking ? " while speaking" : ` ${sinceEnd === Infinity ? "" : `${sinceEnd} ms after speech`}`}`;
+            log(kind, detail, reference ? (isEcho ? "echo" : "user") : "");
+            if (isEcho) {
+              if (result.isFinal) {
+                stats.echoFinal += 1;
+                if (!speaking) {
+                  stats.lateEchoFinalDelaysMs.push(sinceEnd);
+                }
+              } else {
+                stats.echoInterim += 1;
+              }
+            } else if (result.isFinal) {
+              stats.otherFinal += 1;
+            } else if (speaking) {
+              stats.otherInterimWhileSpeaking += 1;
+            }
+          }
+          renderCounters();
+        };
+        wantListening = true;
+        recognition.start();
+      };
+
+      const speak = () => {
+        const text = $("sentence").value;
+        const utterance = new SpeechSynthesisUtterance(text);
+        const voice = speechSynthesis.getVoices()[Number($("voice").value)];
+        if (voice) {
+          utterance.voice = voice;
+        }
+        const state = { text, startedAt: 0, boundaries: 0 };
+        utterance.onstart = () => {
+          state.startedAt = now();
+          speaking = state;
+          stats.sentencesSpoken += 1;
+          log(
+            "tts start",
+            `${voice ? voice.name : "default"} ${voice && voice.localService ? "local" : "network"}`,
+          );
+          renderCounters();
+        };
+        utterance.onboundary = (event) => {
+          state.boundaries += 1;
+          stats.boundaryEvents += 1;
+          log(
+            "tts boundary",
+            `${event.name} charIndex=${event.charIndex} "${text.slice(0, event.charIndex)}"`,
+          );
+        };
+        const finish = (kind) => () => {
+          if (state.boundaries > 0) {
+            stats.sentencesWithBoundary += 1;
+          }
+          log(kind, `after ${now() - state.startedAt} ms, ${state.boundaries} boundary events`);
+          speaking = null;
+          lastSpeechEndedAt = now();
+          lastSpokenText = text;
+          renderCounters();
+        };
+        utterance.onend = finish("tts end");
+        utterance.onerror = finish("tts error");
+        speechSynthesis.speak(utterance);
+      };
+
+      $("listen").onclick = startRecognition;
+      $("stop").onclick = () => {
+        wantListening = false;
+        if (recognition) {
+          recognition.stop();
+        }
+      };
+      $("speak").onclick = speak;
+      $("cancel").onclick = () => speechSynthesis.cancel();
+      $("report").onclick = () => {
+        const voice = speechSynthesis.getVoices()[Number($("voice").value)];
+        $("reportText").value = [
+          `Output: ${$("output").value}`,
+          `Browser: ${navigator.userAgent}`,
+          `Voice: ${voice ? `${voice.name} (${voice.localService ? "local" : "network"})` : "default"}`,
+          ...[...$("counters").children].map(
+            (row) => `${row.children[0].textContent}: ${row.children[1].textContent}`,
+          ),
+        ].join("\n");
+      };
+
+      speechSynthesis.onvoiceschanged = fillVoices;
+      fillVoices();
+      renderCounters();
+      if (!Recognition) {
+        $("status").textContent = "This browser has no speech recognition: use Chrome or Edge.";
+      }
+    </script>
+  </body>
+</html>
