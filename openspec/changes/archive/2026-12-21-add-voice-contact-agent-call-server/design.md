@@ -24,7 +24,7 @@ Alternative: WebRTC for media. Rejected: there is no audio on the server, and on
 
 ### Screen: CDP screencast, not screenshots
 
-`Page.startScreencast` through a Playwright CDP session sends a frame only when the page repaints. Each frame is acknowledged after the client confirms it, so a slow client drops frames instead of building a backlog. JPEG at quality about 70, viewport 1280 × 800.
+`Page.startScreencast` through a Playwright CDP session sends a frame only when the page repaints. The page confirms each frame it shows, so a slow client drops frames instead of building a backlog. JPEG at quality about 70, viewport 1280 × 800.
 Alternative: a screenshot loop. Rejected: fixed cost even when nothing changes, and higher latency. Alternative: a VNC or noVNC stream. Rejected: a desktop to run and a second protocol, for a view-only stream.
 
 The gate between the browser and the socket (`FrameGate`) holds at most one frame: while the page has not confirmed the last one, a newer frame replaces the held one, and the confirmation sends it. The CDP side is acknowledged at once, so Chromium keeps producing frames and the newest state is what the page sees next.
@@ -38,13 +38,19 @@ A call is refused as early and as cheaply as possible, and each refusal names it
 3. a credential: a visitor's key is checked with a free request (`key_rejected`); without a key the server's own credential is needed (`key_required`) and the day's budget must not be spent (`budget_spent`, with the video address);
 4. only then `call_started`, the browser and the login to the CRM (`call_ended` with `crm_unreachable` when that fails).
 
-So a stranger without the code costs no request to the Claude API and no Chromium, and a mistyped key fails before the login to the demo.
+So a stranger without the code costs no request to the Claude API and no Chromium, and a mistyped key fails before the login to the demo. A check gets one try of at most 10 seconds, since it holds a place under the cap. The server's own credential is looked up at start; when the API cannot be reached then, the next call without a key looks again instead of treating the server as keyless until a restart.
+
+### Ending a call
+
+Every ending goes through two steps. `finish(reason)` (End call, idle, duration, a lost CRM page, an agent that throws) asks the agent for its goodbye and closes the socket; the socket's `close` then closes the agent at once, waits for a start that is still opening the browser, stops the screen, closes the context, and only then frees the place under the cap. Each step of the start checks whether the call ended meanwhile and keeps what it opened on the session first, so a page that leaves during the login or the screen start leaves nothing running. The server pings the page every 20 seconds and drops a connection that misses a pong, so a dropped network is found long before the idle limit.
 
 ### The agent behind an interface
 
 The session talks to the agent through `CallAgent` (`start`, `userText`, `interrupt`, `activity`, `speechDone`, `end`, `close`) and gives it a context: the session id, the driver, a port to say a sentence or show an action line, the visitor's key, and a way to ask for the call to end. This slice ships a placeholder that says the call is open; the agent loop replaces it without touching the session. When a limit ends the call, the session calls `end(reason)` and waits up to 12 seconds for the spoken goodbye before it closes.
 
 ### Local by default, and still protected
+
+Built in this slice, except the cap on turns and the count of tokens against the daily budget (agent loop), the notice on the page (next slice) and the sandbox in the container (packaging): the list below is the whole design, as the parent change states it.
 
 Without configuration the server listens on `127.0.0.1` and needs no access code: this is the development run, on the credential of whoever starts it. `HOST` opens it to the network (the container sets `0.0.0.0`), and then the access code is required. A local server still needs guarding: any website open in the same browser can reach `ws://localhost`, and a loop that runs away spends the credential's quota. So the server has:
 

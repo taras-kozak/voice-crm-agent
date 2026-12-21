@@ -24,7 +24,7 @@ The server MUST NOT send the Claude credential, a visitor's key, raw API errors 
 
 ### Requirement: One isolated browser per call
 
-The server SHALL start a new browser context and driver for a WebSocket connection when that connection sends `start_call`, not when it opens, and SHALL close the context when the connection closes, when the call ends, or when the session fails. The one exception is a save whose button was already clicked: the context SHALL then close once that save has reported its outcome or the action timeout has passed. A connection that sends no `start_call` within 10 seconds SHALL be closed.
+The server SHALL start a new browser context and driver for a WebSocket connection when that connection sends `start_call`, not when it opens, and SHALL close the context when the connection closes, when the call ends, or when the session fails. The one exception is a save whose button was already clicked: the context SHALL then close once that save has reported its outcome or the action timeout has passed. A connection that sends no `start_call` within 10 seconds, or sends another message first, SHALL be closed. A call's place under the cap SHALL be freed only once its browser context is closed, also when the page leaves while the browser is still starting. The server SHALL ping the page and close a connection that misses a pong. A failure of the call's agent or of its CRM page SHALL end that call and no other.
 
 #### Scenario: Two calls at once
 
@@ -36,10 +36,45 @@ The server SHALL start a new browser context and driver for a WebSocket connecti
 - **WHEN** a client opens the WebSocket and sends nothing
 - **THEN** no browser is started, and the connection is closed after 10 seconds
 
+#### Scenario: Another message before `start_call`
+
+- **WHEN** a client's first message is not `start_call`
+- **THEN** the connection is closed with code 1008, and nothing is started
+
+#### Scenario: Second `start_call`
+
+- **WHEN** a page sends `start_call` again on the same connection
+- **THEN** the second one is ignored: the call keeps one browser and one agent
+
 #### Scenario: Page closed mid-call
 
-- **WHEN** the WebSocket closes while an action other than a clicked save is running
-- **THEN** the running action is aborted, no request to the Claude API stays open, and the browser context is closed, which the server log records with the session id
+- **WHEN** the WebSocket closes while the call is open and an action other than a clicked save is running
+- **THEN** the running action is aborted, no request to the Claude API stays open, the call's agent is closed, the screen stream is stopped, the browser context is closed and the call's place is free for another call, which the server log records with the session id
+
+#### Scenario: Page leaves while the browser starts
+
+- **WHEN** the WebSocket closes during the CRM login or while the screen stream starts
+- **THEN** no agent is created, the browser context is closed once that step is over, and only then is the call's place free for another call
+
+#### Scenario: End call while the browser starts
+
+- **WHEN** the page sends `end_call` before the call is open
+- **THEN** the page receives `call_ended` with the reason `user` at once, nothing more is started, and the browser context is closed
+
+#### Scenario: Page that stops answering
+
+- **WHEN** the page stops answering the server's pings while the TCP connection stays half open
+- **THEN** the connection is closed after a missed pong, and the call is cleaned up as if the page had closed it
+
+#### Scenario: CRM page lost
+
+- **WHEN** the CRM page crashes or the browser under it exits during a call
+- **THEN** the page receives `call_ended` with the reason `crm_unreachable`, and the browser context is closed
+
+#### Scenario: Agent failure
+
+- **WHEN** the call's agent throws while it handles a message
+- **THEN** that call ends with the reason `error`, and the server keeps taking calls
 
 ### Requirement: A visitor may bring their own Claude key
 
@@ -65,9 +100,14 @@ The server SHALL accept an optional Claude API key in `start_call` and SHALL use
 - **WHEN** the Claude API answers a request made with a visitor's key with an error
 - **THEN** the page receives the short message that the agent cannot answer right now, and the server log holds the error's type and status without the request's headers
 
+#### Scenario: Page leaves during the check
+
+- **WHEN** the connection closes while the key is being checked
+- **THEN** the check request is cancelled, and no browser is started for it
+
 ### Requirement: Limits on sessions and cost
 
-The server SHALL cap concurrent calls, end a call after an idle period and after a maximum duration, cap the number of agent turns per call, and stop starting agent turns on the server's credential once the day's token budget is spent. When a limit ends a call, the agent SHALL say so and say whether the contact was saved, was not saved, or may be saved because EspoCRM did not confirm it. When a call ends for any reason after Save was clicked, the server SHALL let that save finish, up to the action timeout, before it closes the browser, and SHALL log its outcome.
+The server SHALL cap concurrent calls, end a call after an idle period and after a maximum duration, cap the number of agent turns per call, and stop starting agent turns on the server's credential once the day's token budget is spent. When a limit ends a call, the agent SHALL say so and say whether the contact was saved, was not saved, or may be saved because EspoCRM did not confirm it. When a call ends for any reason after Save was clicked, the server SHALL let that save finish, up to the action timeout, before it closes the browser, and SHALL log its outcome. The server SHALL keep passing the page's speech reports and frame confirmations while the goodbye is spoken, and SHALL close the session once the goodbye was spoken or after 12 seconds.
 
 #### Scenario: Capacity reached
 
@@ -77,7 +117,17 @@ The server SHALL cap concurrent calls, end a call after an idle period and after
 #### Scenario: Idle call
 
 - **WHEN** no user message arrives for the configured idle period
-- **THEN** the agent says the call is ending, and the session is closed
+- **THEN** the agent says the call is ending, the page receives `call_ended` with the reason, and the session is closed
+
+#### Scenario: Maximum duration
+
+- **WHEN** a call reaches its maximum duration while the user keeps talking
+- **THEN** the call ends the same way, with the duration as its reason
+
+#### Scenario: Goodbye spoken
+
+- **WHEN** the agent says a goodbye as the call ends, and the page reports it spoken
+- **THEN** the screen keeps updating until then, and the page receives `call_ended` right after the report
 
 #### Scenario: Turn cap reached with an unsaved form
 
@@ -89,7 +139,12 @@ The server SHALL cap concurrent calls, end a call after an idle period and after
 - **WHEN** the page disconnects after Save was clicked and before the stored record was read back
 - **THEN** the server closes the browser only after the save reported its outcome or the action timeout passed, and the log holds that outcome without the contact's details
 
-#### Scenario: Day's budget spent
+#### Scenario: Day's budget spent before a call
 
-- **WHEN** the tokens used since midnight UTC reach the configured budget
-- **THEN** open calls on the server's credential end with a spoken message, calls on a visitor's key go on, new calls without a visitor's key get `budget_spent` with the configured video address, and no request is sent with the server's credential until the next day or until the server restarts, since the count is kept in memory
+- **WHEN** the day's token budget is spent and a page starts a call without a visitor's key
+- **THEN** the page receives `budget_spent` with the configured video address and no browser is started, while a call that carries a visitor's key opens
+
+#### Scenario: Day's budget spent during a call
+
+- **WHEN** the tokens used since midnight UTC reach the configured budget while calls are open
+- **THEN** open calls on the server's credential end with a spoken message, calls on a visitor's key go on, and no request is sent with the server's credential until the next day or until the server restarts, since the count is kept in memory

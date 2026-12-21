@@ -8,7 +8,7 @@ The server a call runs on: who may open a call and what they may send, one isola
 
 ### Requirement: One isolated browser per call
 
-The server SHALL start a new browser context and driver for a WebSocket connection when that connection sends `start_call`, not when it opens, and SHALL close the context when the connection closes, when the call ends, or when the session fails. A connection that sends no `start_call` within 10 seconds SHALL be closed.
+The server SHALL start a new browser context and driver for a WebSocket connection when that connection sends `start_call`, not when it opens, and SHALL close the context when the connection closes, when the call ends, or when the session fails. A connection that sends no `start_call` within 10 seconds, or sends another message first, SHALL be closed. A call's place under the cap SHALL be freed only once its browser context is closed, also when the page leaves while the browser is still starting. The server SHALL ping the page and close a connection that misses a pong. A failure of the call's agent or of its CRM page SHALL end that call and no other.
 
 #### Scenario: Two calls at once
 
@@ -20,14 +20,49 @@ The server SHALL start a new browser context and driver for a WebSocket connecti
 - **WHEN** a client opens the WebSocket and sends nothing
 - **THEN** no browser is started, and the connection is closed after 10 seconds
 
+#### Scenario: Another message before `start_call`
+
+- **WHEN** a client's first message is not `start_call`
+- **THEN** the connection is closed with code 1008, and nothing is started
+
+#### Scenario: Second `start_call`
+
+- **WHEN** a page sends `start_call` again on the same connection
+- **THEN** the second one is ignored: the call keeps one browser and one agent
+
 #### Scenario: Page closed mid-call
 
 - **WHEN** the WebSocket closes while the call is open
-- **THEN** the call's agent is closed, the browser context is closed and the call's place is free for another call, which the server log records with the session id
+- **THEN** the call's agent is closed, the screen stream is stopped, the browser context is closed and the call's place is free for another call, which the server log records with the session id
+
+#### Scenario: Page leaves while the browser starts
+
+- **WHEN** the WebSocket closes during the CRM login or while the screen stream starts
+- **THEN** no agent is created, the browser context is closed once that step is over, and only then is the call's place free for another call
+
+#### Scenario: End call while the browser starts
+
+- **WHEN** the page sends `end_call` before the call is open
+- **THEN** the page receives `call_ended` with the reason `user` at once, nothing more is started, and the browser context is closed
+
+#### Scenario: Page that stops answering
+
+- **WHEN** the page stops answering the server's pings while the TCP connection stays half open
+- **THEN** the connection is closed after a missed pong, and the call is cleaned up as if the page had closed it
+
+#### Scenario: CRM page lost
+
+- **WHEN** the CRM page crashes or the browser under it exits during a call
+- **THEN** the page receives `call_ended` with the reason `crm_unreachable`, and the browser context is closed
+
+#### Scenario: Agent failure
+
+- **WHEN** the call's agent throws while it handles a message
+- **THEN** that call ends with the reason `error`, and the server keeps taking calls
 
 ### Requirement: Live screen stream
 
-The server SHALL stream the browser viewport to the page as JPEG frames over the call's WebSocket while the call is open, and SHALL stop the stream when the call ends.
+The server SHALL stream the browser viewport to the page as JPEG frames over the call's WebSocket while the call is open and while the agent says goodbye, and SHALL stop the stream when the connection closes. It SHALL send no frame while more than 1 MB is still waiting in the connection.
 
 #### Scenario: Frames follow actions
 
@@ -38,6 +73,11 @@ The server SHALL stream the browser viewport to the page as JPEG frames over the
 
 - **WHEN** the client has not acknowledged the previous frame
 - **THEN** the server drops new frames instead of queueing them
+
+#### Scenario: Confirmations ahead of delivery
+
+- **WHEN** the page confirms frames faster than the connection delivers them
+- **THEN** the server holds the newest frame while more than 1 MB waits in the connection, and memory does not grow with the frames
 
 ### Requirement: Validated messages
 
@@ -64,12 +104,17 @@ The server MUST accept a WebSocket upgrade only when its `Origin` header is in t
 
 ### Requirement: Configuration from the environment
 
-The server SHALL read the Claude credentials, model, effort, EspoCRM URL, host, port, allowed origins, access code, video address and limits from environment variables, with the defaults documented in `.env.example`. When no Claude credential is available it SHALL still start, SHALL say so in its log, and SHALL require a visitor's key for every call.
+The server SHALL read the Claude credentials, model, effort, EspoCRM URL, host, port, allowed origins, access code, video address and limits from environment variables, with the defaults documented in `.env.example`. When no Claude credential is available it SHALL still start, SHALL say so in its log, and SHALL require a visitor's key for every call. When the Claude API cannot be reached to check the server's credential, the server SHALL check it again on the next call that carries no key. It SHALL refuse to start with an access code shorter than 20 or longer than 200 characters, the most a `start_call` may carry.
 
 #### Scenario: Missing credential
 
 - **WHEN** the server starts without `ANTHROPIC_API_KEY` and without a stored `ant auth login` profile
 - **THEN** it starts, logs that every call needs a visitor's key and names both ways to provide a server credential, and answers `key_required` to a `start_call` that carries no key
+
+#### Scenario: Claude API unreachable at start
+
+- **WHEN** the server starts while the Claude API cannot be reached, and the API answers again later
+- **THEN** the next call without a key checks the server's credential again and opens on it
 
 ### Requirement: Local by default
 
@@ -121,11 +166,11 @@ The server SHALL accept an optional Claude API key in `start_call`, SHALL check 
 #### Scenario: Page leaves during the check
 
 - **WHEN** the connection closes while the key is being checked
-- **THEN** no browser is started for it
+- **THEN** the check request is cancelled, and no browser is started for it
 
 ### Requirement: Limits on sessions and cost
 
-The server SHALL cap concurrent calls, end a call after an idle period and after a maximum duration, and refuse a new call on its own credential once the day's token budget is spent. When a limit ends a call, the server SHALL ask the call's agent to say so before the session closes.
+The server SHALL cap concurrent calls, end a call after an idle period and after a maximum duration, and refuse a new call on its own credential once the day's token budget is spent. When a limit ends a call, the server SHALL ask the call's agent to say so before the session closes, SHALL keep passing the page's speech reports and frame confirmations while the goodbye is spoken, and SHALL close the session once the goodbye was spoken or after 12 seconds.
 
 #### Scenario: Capacity reached
 
@@ -142,6 +187,11 @@ The server SHALL cap concurrent calls, end a call after an idle period and after
 - **WHEN** a call reaches its maximum duration while the user keeps talking
 - **THEN** the call ends the same way, with the duration as its reason
 
+#### Scenario: Goodbye spoken
+
+- **WHEN** the agent says a goodbye as the call ends, and the page reports it spoken
+- **THEN** the screen keeps updating until then, and the page receives `call_ended` right after the report
+
 #### Scenario: Day's budget spent before a call
 
 - **WHEN** the day's token budget is spent and a page starts a call without a visitor's key
@@ -149,9 +199,14 @@ The server SHALL cap concurrent calls, end a call after an idle period and after
 
 ### Requirement: Static files stay inside the public folder
 
-The server MUST serve only files inside `public/`, MUST answer any path that resolves outside it with 404, and SHALL send `X-Content-Type-Options: nosniff` and a Content Security Policy that allows scripts and styles only from its own origin.
+The server MUST serve only files inside `public/`, MUST answer any path that resolves outside it with 404, a link inside the folder that points out of it included, and SHALL send `X-Content-Type-Options: nosniff` and a Content Security Policy that allows scripts and styles only from its own origin.
 
 #### Scenario: Path that climbs out
 
 - **WHEN** a client requests `/../.env` or `/%2e%2e/package.json`
 - **THEN** the answer is 404, and no file outside `public/` is read
+
+#### Scenario: Link that points out
+
+- **WHEN** a file in `public/` is a link to a file outside it
+- **THEN** a request for it is answered with 404
