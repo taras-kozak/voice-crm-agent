@@ -1,60 +1,6 @@
+The built part of this capability is archived as `2026-12-21-add-voice-contact-agent-call-page` and lives in `openspec/specs/voice-interface/spec.md`. What follows is still open: speech in and out, and what depends on it.
+
 ## ADDED Requirements
-
-### Requirement: Call page layout
-
-The page SHALL show the live CRM view, the transcript and the call controls at the same time: the CRM view on the left, the transcript on the right, and the controls (microphone, text input, Interrupt, End call) at the bottom.
-
-#### Scenario: Call in progress
-
-- **WHEN** a call is open in a 1440 px wide window
-- **THEN** the CRM frame, the transcript and the four controls are visible without scrolling
-
-### Requirement: The call starts on the user's action
-
-The page SHALL open the call only when the user presses Start call, and SHALL show next to that button a notice that the CRM demo is public, that speech recognition sends audio to the browser vendor, and that only invented contact details belong in the call.
-
-#### Scenario: Page opened
-
-- **WHEN** the page loads
-- **THEN** no WebSocket is open, the microphone is not requested, and the notice is visible
-
-### Requirement: The access code comes from the link
-
-The page SHALL read the access code from the address fragment (`#code=<code>`), remove it from the address bar, keep it in memory only, and send it in `start_call`. It SHALL tell the user in plain words when the server refuses the call or the day's budget is spent.
-
-#### Scenario: Reviewer opens the link
-
-- **WHEN** the page loads from `https://<host>/#code=abc…` and the user presses Start call
-- **THEN** `start_call` carries the code, the address bar no longer shows it, and it is not written to storage
-
-#### Scenario: Link without the code
-
-- **WHEN** the server answers `denied`
-- **THEN** the page says the link is incomplete and that the full link is in the application, and offers no code field
-
-#### Scenario: Budget spent
-
-- **WHEN** the server answers `budget_spent`
-- **THEN** the page says today's demo budget is used up, shows a link to the recorded video, and shows the field for the visitor's own key
-
-### Requirement: Field for the visitor's own Claude key
-
-The page SHALL offer a field for the visitor's own Claude API key: shown when the server answers `key_required` or `budget_spent`, and reachable from a link next to Start call otherwise. The field MUST be a password input, the key MUST NOT be written to any browser storage, and the page SHALL clear it when the call ends. Next to the field the page SHALL say that the key is sent to this server over HTTPS, used for this call only and not stored, and SHALL advise a key made for this trial with a spend limit, revoked afterwards.
-
-#### Scenario: Server without a credential
-
-- **WHEN** the server answers `key_required`
-- **THEN** the page shows the key field with its notice, and Start call sends the key in `start_call`
-
-#### Scenario: Key not accepted
-
-- **WHEN** the server answers `key_rejected`
-- **THEN** the page says the key was not accepted by the Claude API and keeps the field open, without showing the key
-
-#### Scenario: Call ended
-
-- **WHEN** a call that used the visitor's key ends
-- **THEN** the field is empty, and local storage and session storage hold nothing from it
 
 ### Requirement: Speech recognition and synthesis
 
@@ -131,6 +77,8 @@ While the agent speaks, the page SHALL ignore recognition results, interim and f
 
 - **WHEN** the agent is saying "The contact is Anna Kovalenko" and the recognizer returns "no, Hanna Kovalenko"
 - **THEN** the result passes the guard, because "no" and "Hanna" are not in the sentence being spoken
+
+## MODIFIED Requirements
 
 ### Requirement: Transcript
 

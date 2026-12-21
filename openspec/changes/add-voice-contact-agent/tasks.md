@@ -22,11 +22,7 @@ Done and archived as `2026-12-21-add-voice-contact-agent-crm-driver`: the enviro
 
 ## 3. Call server and screen stream
 
-Done and archived as `2026-12-21-add-voice-contact-agent-call-server` (3.1 to 3.5 and the server's part of 3.7): the message schemas, the HTTP and WebSocket server, the session per call with its limits, the visitor's key and the screen stream, with their tests.
-
-- [ ] 3.6 Add `src/client/`: the three-region page with Start call and the notice about the public CRM and audio, the access code read from the address fragment and removed from the address bar, the messages for `denied`, `key_required`, `key_rejected` and `budget_spent`, the password field for the visitor's own Claude key with its notice (no browser storage, cleared when the call ends), the frame view (object URLs revoked after use), the transcript region (lines inserted with `textContent`), the controls, and a text-only speaker that shows each sentence and reports it with `speech_done` as heard to its end, so a typed call can complete a read-back before the voice group; bundle with esbuild into `public/build/` via `build:client`, and add `dev` and `start` scripts
-- [ ] 3.7a Test the page as `docs/testing.md` describes: build it, open it in Chromium against the server with the CRM and the agent faked at the edge, and drive it with clicks and keys (the access code leaves the address bar and reaches no storage, the messages for `denied`, `key_required`, `key_rejected` and `budget_spent`, the key field masked and cleared, text shown as text, layout without scrolling, Tab order)
-- [ ] 3.8 Confirm by hand: two tabs get separate browsers; closing a tab closes its context; a socket opened from another origin is refused (server log)
+Done and archived in two slices. `2026-12-21-add-voice-contact-agent-call-server`: the message schemas, the HTTP and WebSocket server, the session per call with its limits, the visitor's key and the screen stream, with their tests. `2026-12-21-add-voice-contact-agent-call-page`: the page without speech, its tests in Chromium, and the check against the real demo.
 
 ## 4. Agent loop and tools
 
