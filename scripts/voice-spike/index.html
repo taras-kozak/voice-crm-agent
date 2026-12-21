@@ -186,7 +186,13 @@
           .replace(/[\u2018\u2019]/g, "'")
           .replace(/[^\p{L}\p{N}\s']/gu, " ")
           .split(/\s+/)
-          .flatMap((word) => (contractions[word] ?? word.replace(/'s$/, "")).split(" "))
+          // Own keys only: "constructor" is a word, not the inherited Object.prototype member.
+          .flatMap((word) =>
+            (Object.hasOwn(contractions, word)
+              ? contractions[word]
+              : word.replace(/'s$/, "")
+            ).split(" "),
+          )
           .map((word) => word.replace(/'/g, ""))
           .filter(Boolean);
 
