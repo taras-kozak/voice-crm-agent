@@ -2,18 +2,23 @@
 
 ### Requirement: Only aged registry releases are installed
 
-The workspace SHALL install only package versions published at least 3 days earlier (`minimumReleaseAge: 4320`), and only from the configured registry (`blockExoticSubdeps: true`).
+The workspace SHALL install only package versions published at least 3 days earlier (`minimumReleaseAge: 4320`). Transitive dependencies SHALL come only from the configured registry (`blockExoticSubdeps: true`). pnpm does not apply that setting to direct dependencies, so `pnpm deps:check` SHALL fail when an entry in `package.json` `dependencies` or `devDependencies` is not an exact registry version (`scripts/check-dependency-specifiers.ts`).
 
 #### Scenario: A version younger than 3 days is requested
 
 - **WHEN** `pnpm add` or `pnpm install` resolves a version published less than 3 days ago
 - **THEN** the install fails with `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`
-- **AND** the contributor picks the newest version that is at least 3 days old instead of adding an exclusion
+- **AND** `pnpm-workspace.yaml` gains no `minimumReleaseAgeExclude` entry without a comment and an exact version
 
 #### Scenario: A sub-dependency points at a git or tarball URL
 
 - **WHEN** a dependency's own dependency resolves to anything other than the registry
 - **THEN** the install fails
+
+#### Scenario: A direct dependency points at a git URL, tarball or local path
+
+- **WHEN** `package.json` lists a dependency as `github:owner/repo`, a tarball URL or `file:../local`
+- **THEN** `pnpm deps:check` fails and names the dependency
 
 ### Requirement: Provenance downgrades are refused
 
@@ -23,7 +28,7 @@ The workspace SHALL refuse a version that lost the provenance or trusted-publish
 
 - **WHEN** a version published in the last 30 days has weaker provenance than an earlier version of the same package
 - **THEN** the install fails with `TRUST_DOWNGRADE`
-- **AND** no `trustPolicyExclude` entry is added without the maintainer's approval
+- **AND** `pnpm-workspace.yaml` gains no `trustPolicyExclude` entry without a comment that names the maintainer's approval
 
 ### Requirement: Dependency build scripts are off unless approved
 
@@ -32,37 +37,41 @@ Dependency install scripts SHALL NOT run unless the package is listed as `true` 
 #### Scenario: A new dependency ships a postinstall script
 
 - **WHEN** an install reports an ignored build script
-- **THEN** the package is added to `allowBuilds` as `false`, unless the maintainer approves running it
+- **THEN** `allowBuilds` lists the package, as `false` unless the pull request description gives the reason for `true`
 
 ### Requirement: Versions and toolchain are pinned
 
-`package.json` SHALL list exact dependency versions (no `^` or `~`), and `pnpm add` SHALL save exact versions (`saveExact: true`). Node and pnpm SHALL be pinned through `.nvmrc` and `engines`, and an install outside those ranges SHALL fail (`engineStrict: true`). Both settings SHALL live in `pnpm-workspace.yaml`, because pnpm 12 ignores them in `.npmrc`.
+`package.json` SHALL list exact dependency versions (no `^` or `~`), and `pnpm add` SHALL save exact versions (`saveExact: true`). `.nvmrc` SHALL pin the Node version and the `packageManager` field SHALL pin the pnpm version. `engines` SHALL set the minimum Node and pnpm versions, and an install below them SHALL fail (`engineStrict: true`). `saveExact` and `engineStrict` SHALL live in `pnpm-workspace.yaml`, because pnpm 12 ignores them in `.npmrc`.
 
 #### Scenario: A dependency is added
 
 - **WHEN** a contributor runs `pnpm add <package>`
 - **THEN** `package.json` records the exact resolved version
 
-#### Scenario: Install on the wrong Node version
+#### Scenario: Install on an older Node version
 
-- **WHEN** `pnpm install` runs on a Node version outside `engines`
+- **WHEN** `pnpm install` runs on a Node version below the `engines` minimum
 - **THEN** the install fails instead of warning
 
 ### Requirement: Known vulnerabilities are surfaced
 
-The repository SHALL surface known vulnerabilities on every push (`pnpm audit --audit-level high`, informational) and through GitHub's Dependabot alerts.
+The repository SHALL surface known vulnerabilities on every push (`pnpm audit --audit-level high`, informational) and through GitHub's Dependabot alerts, which are turned on in the repository settings. A fix SHALL land in its own pull request, not mixed with feature work.
 
 #### Scenario: An advisory is published for an installed package
 
 - **WHEN** an installed package has a known high or critical advisory
-- **THEN** the pre-push output shows it, and GitHub raises a Dependabot alert
-- **AND** the fix lands in its own pull request, not mixed with feature work
+- **THEN** the pre-push output shows it, and GitHub lists a Dependabot alert for it
 
 ### Requirement: Dependency updates respect the release-age rule
 
-Dependabot SHALL propose updates for npm packages and GitHub Actions weekly, grouped, and only for versions at least 3 days old (`cooldown`), so a proposed update never fails the release-age rule.
+Dependabot SHALL propose version updates for npm packages and GitHub Actions weekly, grouped, and only for versions at least 3 days old (`cooldown.default-days: 3`). The cooldown does not apply to Dependabot security updates: when one proposes a version younger than 3 days, its CI install fails, and the maintainer SHALL either re-run CI once the version is 3 days old or add a `minimumReleaseAgeExclude` entry for that exact version with a comment, removed once the version is 3 days old.
 
-#### Scenario: A new patch release is published
+#### Scenario: The Dependabot config is inspected
 
-- **WHEN** a dependency publishes a new version
-- **THEN** Dependabot proposes it no earlier than 3 days after publication, in a grouped weekly pull request
+- **WHEN** `.github/dependabot.yml` is read
+- **THEN** both the `npm` and `github-actions` ecosystems have a weekly schedule, one group for all updates, and `cooldown.default-days: 3`
+
+#### Scenario: A security update proposes a version younger than 3 days
+
+- **WHEN** a Dependabot security update proposes a version published less than 3 days ago
+- **THEN** the CI install fails with `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION` and the pull request is not merged until the version is 3 days old or excluded as above

@@ -4,13 +4,14 @@ This repository is a take-home demo for a hiring team that will read the code as
 
 ## What Changes
 
-- Enforce a dependency supply-chain policy with pnpm: minimum release age, no exotic sub-dependencies, provenance downgrade check, build scripts off by default, exact versions, pinned Node and pnpm. (Landed in PR #1; recorded here as requirements.)
+- Enforce a dependency supply-chain policy with pnpm: minimum release age, no exotic sub-dependencies, provenance downgrade check, build scripts off by default, exact versions, minimum Node and pnpm versions. (Landed in PR #1; recorded here as requirements.)
+- Close the gaps PR #1 left: a check that direct dependencies are exact registry versions, and pnpm pinned through `packageManager`.
 - Add strict TypeScript settings and a `typecheck` script.
-- Add formatting (oxfmt), type-aware linting (oxlint with oxlint-tsgolint) and a dependency check (knip), each with a script.
+- Add formatting (oxfmt), type-aware linting (oxlint with oxlint-tsgolint) and a dependency check (knip), each with a script. The lint rules match the code rules in `.coderabbit.yaml` (PR #3), so CI and the review bot agree.
 - Add Git hooks with husky: commit messages checked by commitlint (Conventional Commits); a pre-push hook running format check, lint, dependency check, typecheck, tests, and an informational `pnpm audit`.
 - Add a GitHub Actions workflow that runs the same checks on every pull request into `main`, with read-only permissions and actions pinned to commit SHAs.
-- Add Dependabot for npm and GitHub Actions, weekly and grouped, with a 3-day cooldown that matches the pnpm release-age rule.
-- Add repository documents: a README skeleton for reviewers, `CLAUDE.md` with rules for AI agents working in the repo, `.editorconfig`, `.env.example`, a pull request template, and a license.
+- Add Dependabot for npm and GitHub Actions, weekly and grouped, with a 3-day cooldown that matches the pnpm release-age rule for version updates, and a documented way to handle a security update that is younger.
+- Add repository documents: a README skeleton for reviewers, `CLAUDE.md` with rules for AI agents working in the repo, `docs/definition-of-done.md` (which `.coderabbit.yaml` already references), `.editorconfig`, `.env.example`, a pull request template with the headings CodeRabbit reads, and a license.
 
 ## Capabilities
 
@@ -29,7 +30,8 @@ None. The repository has no specs yet.
 ## Impact
 
 - New dev dependencies: `oxfmt`, `oxlint`, `oxlint-tsgolint`, `knip`, `husky`, `@commitlint/cli`, `@commitlint/config-conventional`, at exact versions that pass the release-age rule.
-- New files: `tsconfig.json`, `.oxfmtrc.json`, `.oxlintrc.json`, `knip.json`, `commitlint.config.js`, `.husky/`, `.github/workflows/checks.yml`, `.github/dependabot.yml`, `.github/pull_request_template.md`, `README.md`, `CLAUDE.md`, `.editorconfig`, `.env.example`, `LICENSE`.
-- `package.json` gains scripts: `typecheck`, `format`, `format:check`, `lint`, `deps:check`, `test`, `prepare`.
-- Every push runs the pre-push checks locally; every pull request runs them in CI.
-- No runtime code changes. The agent itself is planned in a separate change.
+- New files: `tsconfig.json`, `.oxfmtrc.json`, `.oxlintrc.json`, `knip.json`, `scripts/check-dependency-specifiers.ts`, `commitlint.config.js`, `.husky/`, `.github/workflows/checks.yml`, `.github/dependabot.yml`, `.github/pull_request_template.md`, `README.md`, `CLAUDE.md`, `docs/definition-of-done.md`, `.editorconfig`, `.env.example`, `LICENSE`.
+- `package.json` gains scripts (`typecheck`, `format`, `format:check`, `lint`, `deps:check`, `test`, `prepare`) and the `packageManager` and `license` fields.
+- Every push runs the pre-push checks locally; every pull request runs them in CI. All checks pass before any application code exists.
+- Repository settings: Dependabot alerts and security updates turned on.
+- No runtime code changes; the only TypeScript file is the specifier check script. The agent itself is planned in a separate change.

@@ -16,18 +16,28 @@ A GitHub Actions workflow SHALL run on every pull request into `main` that is no
 
 ### Requirement: Toolchain in CI matches local development
 
-The workflow SHALL use the same pnpm and Node versions as `package.json` `engines` and `.nvmrc`, so the supply-chain policy and engine checks behave the same as locally.
+The workflow SHALL read the Node version from `.nvmrc` and the pnpm version from the `packageManager` field of `package.json`, the same pins used locally, so the supply-chain policy and engine checks behave the same as locally. The workflow SHALL NOT repeat either version.
 
-#### Scenario: Lockfile out of date
+#### Scenario: A dependency changes without a lockfile update
 
-- **WHEN** `package.json` changed but `pnpm-lock.yaml` was not updated
-- **THEN** the install step fails
+- **WHEN** a dependency specifier in `package.json` is added, removed or changed, and `pnpm-lock.yaml` does not reflect it
+- **THEN** the frozen install step fails
+
+#### Scenario: Only package metadata changes
+
+- **WHEN** a field that pnpm does not lock, such as `description`, changes and `pnpm-lock.yaml` is unchanged
+- **THEN** the frozen install step passes
 
 ### Requirement: The workflow runs with least privilege and pinned actions
 
-The workflow SHALL declare `permissions: contents: read` only, SHALL pin every third-party action to a full commit SHA with the version in a comment, and SHALL cancel an older run of the same branch when a new commit arrives.
+The workflow SHALL declare `permissions: contents: read` only, SHALL pin every third-party action to a full commit SHA with the version in a comment, SHALL set a job timeout (`timeout-minutes`), and SHALL cancel an older run of the same branch when a new commit arrives (`cancel-in-progress: true`).
 
-#### Scenario: A tag of a used action is moved to different code
+#### Scenario: The workflow file is inspected
 
-- **WHEN** the owner of an action re-points its version tag
-- **THEN** the workflow keeps running the pinned commit until Dependabot proposes the update in a pull request
+- **WHEN** `.github/workflows/checks.yml` is read
+- **THEN** every `uses:` of a third-party action is a 40-character commit SHA followed by a comment with its version
+
+#### Scenario: A new commit arrives while the checks run
+
+- **WHEN** a commit is pushed to a branch whose previous run has not finished
+- **THEN** the previous run is cancelled

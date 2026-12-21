@@ -16,6 +16,9 @@ context: |
 rules:
   proposal:
     - Name what the reviewers of the demo gain, not only what the code does
+  specs:
+    - Every requirement uses SHALL or MUST and has at least one WHEN/THEN scenario
+    - A scenario names a result that a command or a file shows, not a person's intent
   design:
     - For every new dependency, give its purpose and the alternative that was rejected
   tasks:

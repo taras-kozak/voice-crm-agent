@@ -11,27 +11,36 @@
 
 ### Requirement: Agent instructions live in the repository
 
-`CLAUDE.md` SHALL state the rules an AI coding agent follows in this repository: the commands to run, the supply-chain rules, commit and pull request conventions, and the checks to run before declaring work done.
+`CLAUDE.md` SHALL state the rules an AI coding agent follows in this repository: the commands to run, the supply-chain rules, commit and pull request conventions, the configuration rules (`.env.example`, live checks in separate scripts), and the checks to run before declaring work done.
 
-#### Scenario: An AI agent adds a dependency
+#### Scenario: An AI agent reads the dependency rules
 
-- **WHEN** an agent working in the repository needs a new package
-- **THEN** `CLAUDE.md` tells it to use pnpm with an exact version at least 3 days old and not to loosen the policy
+- **WHEN** `CLAUDE.md` is read
+- **THEN** it says to add packages with pnpm at an exact version at least 3 days old, from the registry, and not to loosen the policy
+
+### Requirement: The definition of done is written down
+
+`docs/definition-of-done.md` SHALL list what a pull request needs before merge: the checks that pass, tests for new behaviour, updated documents and `.env.example`, and how an exception is recorded in the pull request description. `.coderabbit.yaml` SHALL reference this file in its knowledge base.
+
+#### Scenario: CodeRabbit reviews a pull request that changes `src/`
+
+- **WHEN** CodeRabbit loads its code guidelines
+- **THEN** the path `docs/definition-of-done.md` that `.coderabbit.yaml` names exists
 
 ### Requirement: Configuration is documented without secrets
 
 `.env.example` SHALL list every environment variable the app reads, with a comment and a safe placeholder, and SHALL contain no real secret. Real `.env` files SHALL stay ignored by Git.
 
-#### Scenario: A new environment variable is introduced
+#### Scenario: The environment variables are compared with the example
 
-- **WHEN** code starts reading a new environment variable
-- **THEN** the same change adds it to `.env.example`
+- **WHEN** the environment variables that the code reads are listed
+- **THEN** each one appears in `.env.example`
 
 ### Requirement: Shared editor and contribution conventions
 
-The repository SHALL include `.editorconfig` (UTF-8, LF, final newline, 2-space indent), a pull request template with What, Why and How it was checked sections, and a `LICENSE` file.
+The repository SHALL include `.editorconfig` (UTF-8, LF, final newline, 2-space indent), a pull request template with the sections What Changed, Why This Change and How to Test (the headings `.coderabbit.yaml` reads), a `LICENSE` file, and a matching `license` field in `package.json`.
 
 #### Scenario: A contributor opens a pull request
 
 - **WHEN** a pull request is created on GitHub
-- **THEN** its description starts from the template
+- **THEN** its description starts from the template, with the What Changed, Why This Change and How to Test headings
