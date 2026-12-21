@@ -1,5 +1,5 @@
 // Serves the page's files from one folder and nothing outside it.
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 
@@ -43,6 +43,12 @@ export function resolvePublicPath(root: string, requestPath: string): string | u
   return target.startsWith(base + path.sep) ? target : undefined;
 }
 
+/** A link inside the folder may point out of it: compare where both really are. */
+async function reallyInside(root: string, file: string): Promise<boolean> {
+  const [realRoot, realFile] = await Promise.all([realpath(root), realpath(file)]);
+  return realFile.startsWith(realRoot + path.sep);
+}
+
 function send(response: ServerResponse, status: number, body: string | Buffer, type: string): void {
   response.writeHead(status, { ...SECURITY_HEADERS, "Content-Type": type }).end(body);
 }
@@ -63,6 +69,10 @@ export async function serveStatic(
     return;
   }
   try {
+    if (!(await reallyInside(root, file))) {
+      send(response, 404, "Not found", "text/plain; charset=utf-8");
+      return;
+    }
     send(response, 200, await readFile(file), type);
   } catch {
     send(response, 404, "Not found", "text/plain; charset=utf-8");

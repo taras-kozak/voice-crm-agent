@@ -1,10 +1,15 @@
 import { request } from "node:http";
+import { connect as connectTcp } from "node:net";
 
 import { afterEach, describe, expect, it } from "vitest";
 
 import { MAX_FRAME_BYTES, MAX_USER_TEXT } from "./protocol.ts";
 import {
+  GOODBYE_ID,
+  LINK_TO_OUTSIDE,
+  OUTSIDE_SCRIPT,
   PAGE_HTML,
+  hold,
   startTestServer,
   until,
   type TestServer,
@@ -39,6 +44,36 @@ function get(
     });
     outgoing.on("error", reject);
     outgoing.end();
+  });
+}
+
+/**
+ * Sends a WebSocket upgrade over plain TCP and resets the connection at once, before the
+ * server's answer is written: what a scanner or a dropped network does.
+ */
+function upgradeAndReset(address: string, path: string, origin: string): Promise<void> {
+  const { hostname, port } = new URL(address);
+  return new Promise((resolve) => {
+    const socket = connectTcp(Number(port), hostname, () => {
+      socket.write(
+        `GET ${path} HTTP/1.1\r\nHost: ${hostname}\r\nUpgrade: websocket\r\n` +
+          "Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+          `Sec-WebSocket-Version: 13\r\nOrigin: ${origin}\r\n\r\n`,
+      );
+      socket.resetAndDestroy();
+      setTimeout(resolve, 5);
+    });
+    socket.on("error", () => {
+      resolve();
+    });
+  });
+}
+
+function sleep(ms: number): Promise<"still open"> {
+  return new Promise((resolve) => {
+    setTimeout(() => {
+      resolve("still open");
+    }, ms);
   });
 }
 
@@ -160,22 +195,50 @@ describe("Given a local server without an access code", () => {
     });
   });
 
+  // That two browser contexts share no form is the browser's part: `pnpm check:live` runs it.
   describe("when two pages start a call at the same time", () => {
-    it("then each gets its own browser, and a form filled in one is not in the other", async () => {
-      const { connect, crmCalls } = await given();
+    it("then each gets a browser of its own", async () => {
+      const { connect, crmCalls, agents } = await given();
       const [first, second] = await Promise.all([connect(), connect()]);
 
       first.send({ type: "start_call" });
       second.send({ type: "start_call" });
-      await Promise.all([first.next("call_started"), second.next("call_started")]);
-      await until(() => crmCalls.length === 2);
-      const [one, other] = crmCalls;
-      await one?.driver.openContacts(AbortSignal.any([]));
-      await one?.driver.startNewContact(AbortSignal.any([]));
-      await one?.driver.fillForm({ firstName: "Anna" }, AbortSignal.any([]));
 
-      expect(one?.driver.form.fields.firstName).toBe("Anna");
-      expect(other?.driver.form.fields.firstName).toBe("");
+      await Promise.all([first.next("call_started"), second.next("call_started")]);
+      await until(() => agents.length === 2 && agents.every((agent) => agent.started));
+      expect(crmCalls).toHaveLength(2);
+      expect(agents[0]?.context.driver).not.toBe(agents[1]?.context.driver);
+    });
+  });
+
+  describe("when a page sends start_call twice", () => {
+    it("then one call opens, with one browser and one agent", async () => {
+      const { connect, crmCalls, agents, logs } = await given();
+      const page = await connect();
+
+      page.send({ type: "start_call" });
+      page.send({ type: "start_call" });
+      await until(() => agents[0]?.started === true);
+      page.send({ type: "end_call" });
+
+      await page.closed;
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(page.messages.filter((message) => message.type === "call_started")).toHaveLength(1);
+      expect(crmCalls).toHaveLength(1);
+      expect(agents).toHaveLength(1);
+    });
+  });
+
+  describe("when a page sends something other than start_call first", () => {
+    it("then the connection is closed and nothing is started", async () => {
+      const { connect, crmCalls, keysChecked } = await given();
+      const page = await connect();
+
+      page.send({ type: "user_text", text: "Create a contact" });
+
+      expect(await page.closed).toBe(1008);
+      expect(crmCalls).toHaveLength(0);
+      expect(keysChecked).toHaveLength(0);
     });
   });
 
@@ -209,10 +272,134 @@ describe("Given a local server without an access code", () => {
 
       await until(() => logs.some((line) => line.event === "call_closed"));
       expect(agents[0]?.closed).toBe(true);
+      expect(crmCalls[0]?.screenStopped).toBe(true);
       expect(crmCalls[0]?.closed).toBe(true);
       expect(logs.find((line) => line.event === "call_closed")?.fields["session"]).toBe(
         agents[0]?.context.sessionId,
       );
+      const next = await connect();
+      next.send({ type: "start_call" });
+      expect(await next.next("call_started")).toBeDefined();
+    });
+  });
+
+  describe("when the page closes while the CRM login is still running", () => {
+    it("then the place stays taken until that browser is closed", async () => {
+      const login = hold();
+      const { connect, crmCalls, logs } = await given({
+        environment: { MAX_CONCURRENT_CALLS: "1" },
+        crmLogin: login.wait,
+      });
+      const leaving = await connect();
+      leaving.send({ type: "start_call" });
+      await leaving.next("call_started");
+
+      leaving.close();
+      await until(() => logs.some((line) => line.event === "connection_closed"));
+      const meanwhile = await connect();
+      meanwhile.send({ type: "start_call" });
+
+      await meanwhile.next("busy");
+      login.release();
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(crmCalls[0]?.closed).toBe(true);
+      const next = await connect();
+      next.send({ type: "start_call" });
+      expect(await next.next("call_started")).toBeDefined();
+    });
+  });
+
+  describe("when the page closes while the screen stream is starting", () => {
+    it("then no agent is created, and the stream and the browser are closed", async () => {
+      const screen = hold();
+      const { connect, crmCalls, agents, logs } = await given({ screenStart: screen.wait });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => crmCalls.length === 1);
+
+      page.close();
+      await until(() => logs.some((line) => line.event === "connection_closed"));
+      screen.release();
+
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(agents).toHaveLength(0);
+      expect(crmCalls[0]?.screenStopped).toBe(true);
+      expect(crmCalls[0]?.closed).toBe(true);
+    });
+  });
+
+  describe("when the user ends the call while the browser is starting", () => {
+    it("then the call ends at once, nothing more is started, and the browser is closed", async () => {
+      const login = hold();
+      const { connect, crmCalls, agents, logs } = await given({ crmLogin: login.wait });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await page.next("call_started");
+
+      page.send({ type: "end_call" });
+
+      expect((await page.next("call_ended")).reason).toBe("user");
+      login.release();
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(agents).toHaveLength(0);
+      expect(crmCalls[0]?.screenStarted).toBe(false);
+      expect(crmCalls[0]?.closed).toBe(true);
+    });
+  });
+
+  describe("when the page stops answering pings", () => {
+    it("then its call is closed, while a page that answers keeps its call", async () => {
+      const { connect, crmCalls, agents } = await given({ heartbeatMs: 30 });
+      const silent = await connect(undefined, { autoPong: false });
+      silent.send({ type: "start_call" });
+      await until(() => agents[0]?.started === true);
+      const answering = await connect();
+      answering.send({ type: "start_call" });
+      await answering.next("call_started");
+
+      await silent.closed;
+
+      await until(() => crmCalls[0]?.closed === true);
+      expect(await Promise.race([answering.closed, sleep(150)])).toBe("still open");
+    });
+  });
+
+  describe("when the CRM page crashes during the call", () => {
+    it("then the page is told the CRM is unreachable and the browser is closed", async () => {
+      const { connect, crmCalls, agents } = await given();
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => agents[0]?.started === true);
+
+      crmCalls[0]?.crash();
+
+      expect((await page.next("call_ended")).reason).toBe("crm_unreachable");
+      await until(() => crmCalls[0]?.closed === true);
+    });
+  });
+
+  describe("when the agent throws while handling a message", () => {
+    it("then that call ends with an error and the server takes the next call", async () => {
+      const { connect } = await given({
+        createAgent: () => ({
+          start: () => undefined,
+          userText: () => {
+            throw new Error("agent bug");
+          },
+          interrupt: () => undefined,
+          activity: () => undefined,
+          speechDone: () => undefined,
+          end: async () => undefined,
+          close: () => undefined,
+        }),
+      });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await page.next("call_started");
+
+      page.send({ type: "user_text", text: "Create a contact" });
+
+      expect((await page.next("call_ended")).reason).toBe("error");
       const next = await connect();
       next.send({ type: "start_call" });
       expect(await next.next("call_started")).toBeDefined();
@@ -264,6 +451,50 @@ describe("Given a local server without an access code", () => {
     });
   });
 
+  describe("when the user presses End call twice", () => {
+    it("then the call ends once", async () => {
+      const { connect, agents } = await given();
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => agents[0]?.started === true);
+
+      page.send({ type: "end_call" });
+      page.send({ type: "end_call" });
+
+      await page.closed;
+      expect(page.messages.filter((message) => message.type === "call_ended")).toHaveLength(1);
+      expect(agents[0]?.endCount).toBe(1);
+    });
+  });
+
+  describe("when the agent says goodbye as the call ends", () => {
+    it("then the screen keeps updating, and the call ends once the goodbye was spoken", async () => {
+      const { connect, crmCalls, agents } = await given({ agentSaysGoodbye: true });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => agents[0]?.started === true);
+      page.send({ type: "end_call" });
+      await page.next("say");
+
+      crmCalls[0]?.repaint("frame-1");
+      crmCalls[0]?.repaint("frame-2");
+      await page.frameCount(1);
+      page.send({ type: "frame_ack" });
+      await page.frameCount(2);
+      page.send({
+        type: "speech_done",
+        id: GOODBYE_ID,
+        complete: true,
+        spoken: "Goodbye.",
+        approximate: false,
+      });
+
+      expect((await page.next("call_ended")).reason).toBe("user");
+      expect(page.frames).toEqual(["frame-1", "frame-2"]);
+      expect(agents[0]?.received).toEqual([`speech_done:${GOODBYE_ID}:true`]);
+    });
+  });
+
   describe("when the CRM demo cannot be reached", () => {
     it("then the page is told so and the call ends", async () => {
       const { connect, agents } = await given({ crmUnreachable: true });
@@ -311,6 +542,17 @@ describe("Given a server without a Claude credential of its own", () => {
     });
   });
 
+  describe("when the server's credential could not be checked at start and works now", () => {
+    it("then a call without a key opens on it", async () => {
+      const { connect } = await given({ serverCredential: async () => true });
+      const page = await connect();
+
+      page.send({ type: "start_call" });
+
+      expect(await page.next("call_started")).toBeDefined();
+    });
+  });
+
   describe("when a page starts a call with a key the Claude API accepts", () => {
     it("then the call runs on that key, which appears in no log line and no message", async () => {
       const { connect, agents, logText } = await given({ hasServerCredential: false });
@@ -344,13 +586,15 @@ describe("Given a server without a Claude credential of its own", () => {
   });
 
   describe("when the page leaves while its key is still being checked", () => {
-    it("then no browser is started for it", async () => {
-      let answer: (result: "ok") => void = () => undefined;
+    it("then the check is cancelled and no browser is started for it", async () => {
+      // An API that answers only when the request is cancelled.
       const { connect, crmCalls, keysChecked, logs } = await given({
         hasServerCredential: false,
-        keyCheck: () =>
-          new Promise<"ok">((resolve) => {
-            answer = resolve;
+        keyCheck: (_key, signal) =>
+          new Promise<"unreachable">((resolve) => {
+            signal.addEventListener("abort", () => {
+              resolve("unreachable");
+            });
           }),
       });
       const page = await connect();
@@ -358,10 +602,8 @@ describe("Given a server without a Claude credential of its own", () => {
       await until(() => keysChecked.length === 1);
 
       page.close();
-      await until(() => logs.some((line) => line.event === "call_closed"));
-      answer("ok");
-      await new Promise((resolve) => setTimeout(resolve, 20));
 
+      await until(() => logs.some((line) => line.event === "call_closed"));
       expect(crmCalls).toHaveLength(0);
     });
   });
@@ -409,16 +651,40 @@ describe("Given the page's files", () => {
     });
   });
 
-  describe.each(["/../package.json", "/%2e%2e/package.json", "/..%2f..%2fpackage.json", "/%00"])(
-    "when a client asks for %s",
-    (path) => {
-      it("then the answer is 404", async () => {
-        const { address } = await given();
+  describe("when a browser asks for a script in the page's folder", () => {
+    it("then it gets it", async () => {
+      const { address } = await given();
 
-        expect((await get(address, path)).status).toBe(404);
-      });
-    },
-  );
+      expect((await get(address, "/app.js")).status).toBe(200);
+    });
+  });
+
+  describe.each([
+    `/../${OUTSIDE_SCRIPT}`,
+    `/%2e%2e/${OUTSIDE_SCRIPT}`,
+    `/..%2f${OUTSIDE_SCRIPT}`,
+    `/${LINK_TO_OUTSIDE}`,
+    "/%00",
+  ])("when a client asks for %s", (path) => {
+    it("then the answer is 404", async () => {
+      const { address } = await given();
+
+      expect((await get(address, path)).status).toBe(404);
+    });
+  });
+
+  describe("when clients reset refused upgrades before the answer is written", () => {
+    it("then the server keeps running", async () => {
+      const { address } = await given();
+
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        await upgradeAndReset(address, "/ws", "https://elsewhere.example");
+        await upgradeAndReset(address, "/elsewhere", "https://elsewhere.example");
+      }
+
+      expect((await get(address, "/healthz")).status).toBe(200);
+    });
+  });
 
   describe("when a monitor asks whether the server is up", () => {
     it("then the health address answers", async () => {

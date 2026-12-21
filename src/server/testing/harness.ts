@@ -1,12 +1,12 @@
 // Starts the real call server on a free port, with fakes at the edges only: the CRM browser,
 // the Claude API's credential check, and the agent's model. A test talks to it the way the
 // page does, through a real WebSocket.
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { WebSocket } from "ws";
+import { WebSocket, type ClientOptions as SocketOptions } from "ws";
 
 import type { AgentContext, CallAgent, CreateAgent } from "../call-agent.ts";
 import type { KeyCheck } from "../claude.ts";
@@ -15,26 +15,50 @@ import type { CrmCall } from "../crm/call.ts";
 import { CallSlots, DailyBudget } from "../limits.ts";
 import { messageText } from "../message-text.ts";
 import type { ClientMessage, EndReason, ServerMessage } from "../protocol.ts";
-import { FrameGate } from "../screencast.ts";
+import { FrameGate, type SendFrame } from "../screencast.ts";
 import { createCallServer } from "../server.ts";
 import { InMemoryCrm } from "./in-memory-crm.ts";
 
 /** The origin the test page claims; the server under test allows exactly this one. */
 const PAGE_ORIGIN = "http://page.test";
 export const PAGE_HTML = "<!doctype html><title>test page</title>";
+const PAGE_SCRIPT = "export {};";
+/** A file next to the page's folder, which no request may reach. */
+export const OUTSIDE_SCRIPT = "outside.js";
+/** A link in the page's folder that points at the file outside it. */
+export const LINK_TO_OUTSIDE = "linked.js";
 
 interface LogLine {
   event: string;
   fields: Record<string, string | number | boolean>;
 }
 
+/** A step at the edge that waits until the test lets it go on. */
+export function hold(): { wait: Promise<void>; release: () => void } {
+  let release: () => void = () => undefined;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { wait, release };
+}
+
 /** One opened CRM: what the fake browser edge hands to a call. */
 class FakeCrmCall implements CrmCall {
   readonly driver = new InMemoryCrm();
   closed = false;
+  screenStarted = false;
+  screenStopped = false;
   private gate: FrameGate | undefined;
+  private lost: (() => void) | undefined;
+  private readonly screenStart: Promise<void> | undefined;
 
-  async startScreen(send: (frame: Buffer) => void) {
+  constructor(screenStart: Promise<void> | undefined) {
+    this.screenStart = screenStart;
+  }
+
+  async startScreen(send: SendFrame) {
+    await this.screenStart;
+    this.screenStarted = true;
     // The real gate decides which frames travel; only the source of frames is fake.
     const gate = new FrameGate(send);
     this.gate = gate;
@@ -42,8 +66,14 @@ class FakeCrmCall implements CrmCall {
       ack: () => {
         gate.ack();
       },
-      stop: async () => {},
+      stop: async () => {
+        this.screenStopped = true;
+      },
     };
+  }
+
+  onLost(listener: () => void): void {
+    this.lost = listener;
   }
 
   /** The browser repainted: a new frame is ready. */
@@ -51,10 +81,18 @@ class FakeCrmCall implements CrmCall {
     this.gate?.offer(Buffer.from(frame));
   }
 
+  /** The CRM page crashed, or the browser under it died. */
+  crash(): void {
+    this.lost?.();
+  }
+
   async close(): Promise<void> {
     this.closed = true;
   }
 }
+
+/** The id of the sentence a goodbye-saying agent speaks when the call ends. */
+export const GOODBYE_ID = "goodbye";
 
 /** An agent that only records what the session passes to it. */
 class RecordingAgent implements CallAgent {
@@ -63,9 +101,13 @@ class RecordingAgent implements CallAgent {
   started = false;
   closed = false;
   endedFor: EndReason | undefined;
+  endCount = 0;
+  private readonly saysGoodbye: boolean;
+  private goodbyeSpoken: (() => void) | undefined;
 
-  constructor(context: AgentContext) {
+  constructor(context: AgentContext, saysGoodbye: boolean) {
     this.context = context;
+    this.saysGoodbye = saysGoodbye;
   }
 
   start(): void {
@@ -86,10 +128,23 @@ class RecordingAgent implements CallAgent {
 
   speechDone(id: string, complete: boolean): void {
     this.received.push(`speech_done:${id}:${String(complete)}`);
+    if (id === GOODBYE_ID) {
+      this.goodbyeSpoken?.();
+    }
   }
 
+  /** Resolves at once, or, for an agent that says goodbye, once the page spoke it. */
   async end(reason: EndReason): Promise<void> {
     this.endedFor = reason;
+    this.endCount += 1;
+    if (!this.saysGoodbye) {
+      return;
+    }
+    const spoken = new Promise<void>((resolve) => {
+      this.goodbyeSpoken = resolve;
+    });
+    this.context.port.say(GOODBYE_ID, "Goodbye.");
+    await spoken;
   }
 
   close(): void {
@@ -104,11 +159,20 @@ export interface TestServerOptions {
   config?: Partial<Config>;
   hasServerCredential?: boolean;
   /** What the Claude API answers about a visitor's key. */
-  keyCheck?: (key: string) => KeyCheck | Promise<KeyCheck>;
+  keyCheck?: (key: string, signal: AbortSignal) => KeyCheck | Promise<KeyCheck>;
+  /** Whether the server's own credential works, asked on every call that brings no key. */
+  serverCredential?: () => Promise<boolean>;
   crmUnreachable?: boolean;
+  /** The CRM login finishes only once this settles. */
+  crmLogin?: Promise<void>;
+  /** The screen stream starts only once this settles. */
+  screenStart?: Promise<void>;
   budgetSpent?: boolean;
   startCallTimeoutMs?: number;
+  heartbeatMs?: number;
   createAgent?: CreateAgent;
+  /** The default agent says a goodbye when the call ends and waits until it was spoken. */
+  agentSaysGoodbye?: boolean;
 }
 
 class TestPage {
@@ -200,15 +264,21 @@ export interface TestServer {
   /** The keys the Claude API was asked about. */
   keysChecked: string[];
   /** Opens a WebSocket as the page would. Rejects with the HTTP status when refused. */
-  connect: (origin?: string) => Promise<TestPage>;
+  connect: (origin?: string, socketOptions?: SocketOptions) => Promise<TestPage>;
   /** Everything the server logged, as one string, to search for values that must not be there. */
   logText: () => string;
   close: () => Promise<void>;
 }
 
 export async function startTestServer(options: TestServerOptions = {}): Promise<TestServer> {
-  const publicDir = await mkdtemp(path.join(tmpdir(), "voice-crm-public-"));
+  // The page's folder, with a script in it, another right outside it, and a link to that one.
+  const root = await mkdtemp(path.join(tmpdir(), "voice-crm-"));
+  const publicDir = path.join(root, "public");
+  await mkdir(publicDir);
   await writeFile(path.join(publicDir, "index.html"), PAGE_HTML);
+  await writeFile(path.join(publicDir, "app.js"), PAGE_SCRIPT);
+  await writeFile(path.join(root, OUTSIDE_SCRIPT), PAGE_SCRIPT);
+  await symlink(path.join(root, OUTSIDE_SCRIPT), path.join(publicDir, LINK_TO_OUTSIDE));
   const config: Config = {
     ...loadConfig({ ALLOWED_ORIGINS: PAGE_ORIGIN, ...options.environment }),
     ...options.config,
@@ -229,28 +299,31 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     budget,
     slots: new CallSlots(config.maxConcurrentCalls),
     startCallTimeoutMs: options.startCallTimeoutMs,
+    heartbeatMs: options.heartbeatMs,
     log: (event, fields = {}) => {
       logs.push({ event, fields });
     },
     claude: {
-      hasServerCredential: options.hasServerCredential ?? true,
-      checkKey: async (key) => {
+      hasServerCredential:
+        options.serverCredential ?? (async () => options.hasServerCredential ?? true),
+      checkKey: async (key, signal) => {
         keysChecked.push(key);
-        return options.keyCheck?.(key) ?? "ok";
+        return options.keyCheck?.(key, signal) ?? "ok";
       },
     },
     openCrm: async () => {
+      await options.crmLogin;
       if (options.crmUnreachable === true) {
         return { ok: false, error: "The CRM demo is unreachable." };
       }
-      const call = new FakeCrmCall();
+      const call = new FakeCrmCall(options.screenStart);
       crmCalls.push(call);
       return { ok: true, call };
     },
     createAgent:
       options.createAgent ??
       ((context) => {
-        const agent = new RecordingAgent(context);
+        const agent = new RecordingAgent(context, options.agentSaysGoodbye === true);
         agents.push(agent);
         return agent;
       }),
@@ -269,9 +342,9 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     agents,
     keysChecked,
     logText: () => JSON.stringify(logs),
-    connect: (origin = PAGE_ORIGIN) =>
+    connect: (origin = PAGE_ORIGIN, socketOptions = {}) =>
       new Promise((resolve, reject) => {
-        const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin });
+        const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { ...socketOptions, origin });
         const page = new TestPage(socket);
         socket.once("open", () => {
           pages.push(page);
@@ -287,7 +360,7 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
         page.close();
       }
       await server.close();
-      await rm(publicDir, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true });
     },
   };
 }

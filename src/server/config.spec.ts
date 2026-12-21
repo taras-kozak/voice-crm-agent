@@ -68,6 +68,11 @@ describe("loadConfig", () => {
     },
   );
 
+  it("refuses an access code longer than the 200 characters a page may send", () => {
+    expect(loadConfig({ ACCESS_CODE: "x".repeat(200) }).accessCode).toHaveLength(200);
+    expect(refused({ ACCESS_CODE: "x".repeat(201) })).toEqual(["ACCESS_CODE"]);
+  });
+
   it("accepts a network host with a long code and the public origin", () => {
     const config = loadConfig({
       HOST: "0.0.0.0",

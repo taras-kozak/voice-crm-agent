@@ -8,27 +8,30 @@ export interface ScreenStream {
   stop(): Promise<void>;
 }
 
+/** Sends a frame to the page, or answers false when the connection cannot take it now. */
+export type SendFrame = (frame: Buffer) => boolean;
+
 /**
  * Lets one frame travel at a time. While the page has not confirmed the last frame, newer
  * frames replace each other instead of queueing, so a slow connection shows fewer frames,
- * never old ones; the newest is sent as soon as the page is ready.
+ * never old ones; the newest is sent as soon as the page is ready. A frame the connection
+ * refuses is held the same way, for the next repaint or confirmation.
  */
 export class FrameGate {
-  private readonly send: (frame: Buffer) => void;
+  private readonly send: SendFrame;
   private waitingForAck = false;
   private held: Buffer | undefined;
 
-  constructor(send: (frame: Buffer) => void) {
+  constructor(send: SendFrame) {
     this.send = send;
   }
 
   offer(frame: Buffer): void {
-    if (this.waitingForAck) {
+    if (this.waitingForAck || !this.send(frame)) {
       this.held = frame;
       return;
     }
     this.waitingForAck = true;
-    this.send(frame);
   }
 
   ack(): void {
@@ -41,10 +44,7 @@ export class FrameGate {
   }
 }
 
-export async function startScreencast(
-  page: Page,
-  send: (frame: Buffer) => void,
-): Promise<ScreenStream> {
+export async function startScreencast(page: Page, send: SendFrame): Promise<ScreenStream> {
   const gate = new FrameGate(send);
   const cdp = await page.context().newCDPSession(page);
   cdp.on("Page.screencastFrame", (event) => {

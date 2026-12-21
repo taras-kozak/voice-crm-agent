@@ -37,6 +37,9 @@ export function createCallServer(deps: ServerDeps): CallServer {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
 
   http.on("upgrade", (request, socket, head) => {
+    // Node removes its own error listener on upgrade: without this one, a client that resets
+    // the connection before the refusal is written crashes the process with EPIPE.
+    socket.on("error", () => undefined);
     if (request.url !== "/ws") {
       reject(socket, "404 Not Found");
       return;

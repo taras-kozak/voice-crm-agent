@@ -6,6 +6,8 @@ import { z } from "zod";
 /** A WebSocket frame from the page may not be larger than this many bytes. */
 export const MAX_FRAME_BYTES = 16 * 1024;
 export const MAX_USER_TEXT = 1000;
+/** The access code's length: the configuration refuses a longer one, the page cannot send it. */
+export const MAX_ACCESS_CODE_LENGTH = 200;
 
 const spokenText = z.string().max(4000);
 
@@ -13,7 +15,7 @@ const clientMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("start_call"),
     /** The access code from the link's fragment. */
-    code: z.string().max(200).optional(),
+    code: z.string().max(MAX_ACCESS_CODE_LENGTH).optional(),
     /** The visitor's own Claude API key: printable characters only, no spaces. */
     key: z
       .string()

@@ -1,6 +1,8 @@
 // Reads and validates the environment. Every setting has a default that suits a local run.
 import { z } from "zod";
 
+import { MAX_ACCESS_CODE_LENGTH } from "./protocol.ts";
+
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 const MIN_ACCESS_CODE_LENGTH = 20;
 // The code travels in a link (`#code=<code>`), so it keeps to characters a link carries as is.
@@ -22,6 +24,7 @@ const environmentSchema = z.object({
     .string()
     .min(MIN_ACCESS_CODE_LENGTH, `must be at least ${MIN_ACCESS_CODE_LENGTH} characters`)
     .regex(ACCESS_CODE_CHARACTERS, "may hold only letters, digits, - and _")
+    .max(MAX_ACCESS_CODE_LENGTH, `must be at most ${MAX_ACCESS_CODE_LENGTH} characters`)
     .optional(),
   VIDEO_URL: z.url().optional(),
   MAX_CONCURRENT_CALLS: integer(2, 1, 20),
