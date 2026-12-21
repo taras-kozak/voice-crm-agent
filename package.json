@@ -1,0 +1,25 @@
+{
+  "name": "voice-crm-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Voice-driven agent that walks a user through creating a contact in EspoCRM's public demo, on screen.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
+    "dotenv": "^18.0.10",
+    "playwright": "^1.66.1",
+    "ws": "^8.23.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
