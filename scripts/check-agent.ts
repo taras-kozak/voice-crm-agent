@@ -10,11 +10,17 @@ import { runAgentCheck } from "./agent-check/run.ts";
 
 async function main(): Promise<number> {
   const config = loadConfig(process.env);
-  const claude = await connectClaude(() => undefined);
+  const logged = new Set<string>();
+  const claude = await connectClaude((event) => {
+    logged.add(event);
+  });
   if (!(await claude.hasServerCredential())) {
     console.error(
-      "No working Claude credential found. Put ANTHROPIC_API_KEY in .env, or sign in with " +
-        "`ant auth login`, and run the check again.",
+      logged.has("server_credential_unchecked")
+        ? "The Claude API could not be reached, so the credential was not checked. Run the " +
+            "check again when the network is back."
+        : "No working Claude credential found. Put ANTHROPIC_API_KEY in .env, or sign in " +
+            "with `ant auth login`, and run the check again.",
     );
     return 1;
   }

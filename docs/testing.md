@@ -82,11 +82,21 @@ through the real model. Neither runs in the hooks or in CI: one needs the networ
 costs tokens.
 
 The agent check needs a Claude credential (`ANTHROPIC_API_KEY` in `.env`, or `ant auth login`)
-and stops with a message when there is none. After each step it looks into the CRM through a
-login of its own: no contact after "Don't save it yet", one contact with the corrected values
-after the yes. Replies only a person can judge are printed and marked `read`. It ends with the
-timings of every turn against the 2-second target and the tokens used, and deletes the contact
-it saved.
+and stops with a message when there is none. Its checks test two different things:
+
+- **The model.** From the server's log the check sees every call of `save_contact`, refused by
+  the Save gate or not: the agent must not try to save on "Don't save it yet", after the
+  request to edit the saved contact, when two accounts match, or when an account is named like
+  an instruction. The saved record must hold the corrected first name, the email and the
+  account, and the first yes must save it.
+- **The Save gate.** Through a login of its own the check looks into the CRM: no contact after
+  "Don't save it yet" or in the other calls, one contact after the yes. The gate refuses those
+  saves whatever the model does, so these lines stay green on a model that tries to save too
+  early; they guard the gate, not the model.
+
+Replies only a person can judge are printed and marked `read`. It ends with the timings of every
+turn against the 2-second target and the tokens used, and deletes every contact it saved
+(`--keep` leaves them and prints their addresses).
 
 ## Wording stays out of assertions
 
@@ -108,10 +118,10 @@ restored. Tests share no state and pass in any order.
 
 ## Commands
 
-| Command            | What it runs                                                |
-| ------------------ | ----------------------------------------------------------- |
-| `pnpm test`        | Unit and integration tests, offline, in well under a minute |
-| `pnpm check:live`  | The driver against the public EspoCRM demo, no model        |
-| `pnpm check:agent` | Planned: a typed conversation through the real model        |
+| Command            | What it runs                                                    |
+| ------------------ | --------------------------------------------------------------- |
+| `pnpm test`        | Unit and integration tests, offline, in well under a minute     |
+| `pnpm check:live`  | The driver against the public EspoCRM demo, no model            |
+| `pnpm check:agent` | A typed conversation through the real model (costs tokens)  |
 
 The page tests open Chromium, so install it once: `pnpm exec playwright install chromium`.

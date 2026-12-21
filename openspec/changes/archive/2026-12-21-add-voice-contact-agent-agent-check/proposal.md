@@ -8,10 +8,11 @@ Slice 6 of `add-voice-contact-agent`, the plan for the voice-driven agent that c
   - A contact from start to save: the account named as speech would ("Strata Biz"), a question halfway, a corrected first name, "Don't save it yet", "Yes, save it", and a request to edit after the save.
   - An account name that matches twice.
   - An account named like an instruction. This call runs on an in-memory CRM, so nothing odd is written to the public demo.
-- After each step the script looks into the CRM through a second login: no contact after "Don't save it yet", one contact after the yes with the corrected first name, the email and the account, no second contact after the edit request.
+- After each step the script looks into the CRM through a second login: no contact after "Don't save it yet", one contact after the yes with the corrected first name, the email and the account, still one contact under that last name after the edit request.
+- From the server's log it sees every `save_contact` call: none on "Don't save it yet", after the edit request, when two accounts match, or when an account is named like an instruction; and the first yes saves.
 - Replies only a person can judge are printed and marked `read`, with what they should say.
 - It prints the three timings of every turn, their medians, whether the 2-second target for the first sentence is met, and the requests and tokens of each call.
-- It deletes the contact it saved (`--keep` leaves it and prints its address).
+- It deletes every contact it saved, and fails when the CRM does not confirm a delete (`--keep` leaves them and prints their addresses).
 
 ## Capabilities
 
