@@ -7,9 +7,18 @@ export const CRM_DATA_TAG = "crm_data";
 
 const MAX_VALUE_LENGTH = 200;
 
+const CHARACTERS = new Intl.Segmenter("en", { granularity: "grapheme" });
+
+/** Fullwidth and small forms of `<`, which a model may read as the same character. */
+const LESS_THAN_SIGNS = /[<\uFE64\uFF1C]/g;
+
 function cut(value: unknown): unknown {
   if (typeof value === "string") {
-    return value.length > MAX_VALUE_LENGTH ? `${value.slice(0, MAX_VALUE_LENGTH)}…` : value;
+    // Counted in characters as a reader sees them, so an emoji is never split in two.
+    const characters = Array.from(CHARACTERS.segment(value), (piece) => piece.segment);
+    return characters.length > MAX_VALUE_LENGTH
+      ? `${characters.slice(0, MAX_VALUE_LENGTH - 1).join("")}…`
+      : value;
   }
   if (Array.isArray(value)) {
     return value.map(cut);
@@ -21,10 +30,14 @@ function cut(value: unknown): unknown {
 }
 
 /**
- * Values from the CRM as one data block: JSON, every string cut to 200 characters. `<` is
- * written as an escape, so no value can close the block and continue as plain text.
+ * Values from the CRM as one data block: JSON, every string cut to at most 200 characters, the
+ * closing "…" included. `<` and its lookalikes are written as escapes, so no value can close the
+ * block and continue as plain text.
  */
 export function crmDataBlock(values: unknown): string {
-  const json = JSON.stringify(cut(values)).replaceAll("<", String.raw`\u003c`);
+  const json = JSON.stringify(cut(values)).replaceAll(
+    LESS_THAN_SIGNS,
+    (sign) => String.raw`\u` + sign.charCodeAt(0).toString(16).padStart(4, "0"),
+  );
   return `<${CRM_DATA_TAG}>\n${json}\n</${CRM_DATA_TAG}>`;
 }
