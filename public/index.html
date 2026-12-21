@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Voice CRM agent</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="top">
+      <h1>Voice CRM agent</h1>
+      <p id="call-status" class="status" role="status">No call yet.</p>
+    </header>
+
+    <main class="layout">
+      <section class="screen" aria-label="CRM screen">
+        <img
+          id="crm-frame"
+          class="frame"
+          alt="Live view of the browser the agent works in"
+          hidden
+        />
+
+        <div id="start-panel" class="start">
+          <h2>Create a contact by voice</h2>
+          <p>
+            Talk to the agent and watch it work in EspoCRM. Tell it who the contact is; interrupt it
+            whenever you like.
+          </p>
+          <ul id="call-notice" class="notice">
+            <li>
+              The CRM is EspoCRM's <strong>public demo</strong>: anyone can read what is saved
+              there.
+            </li>
+            <li>Speech recognition sends your audio to your browser's vendor.</li>
+            <li>Use <strong>invented contact details</strong> only. Headphones work best.</li>
+          </ul>
+          <p id="start-message" class="message" role="alert" hidden></p>
+          <p id="video-line" class="message" hidden>
+            <a id="video-link" href="#" rel="noopener noreferrer" target="_blank"
+              >Watch the recorded demo</a
+            >
+          </p>
+
+          <div class="start-actions">
+            <button id="start-call" class="primary" type="button">Start call</button>
+            <button
+              id="own-key-toggle"
+              class="link"
+              type="button"
+              aria-controls="key-panel"
+              aria-expanded="false"
+            >
+              Use my own Claude key
+            </button>
+          </div>
+
+          <div id="key-panel" class="key" hidden>
+            <label for="claude-key">Your Claude API key</label>
+            <input
+              id="claude-key"
+              type="password"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              aria-describedby="key-notice"
+            />
+            <p id="key-notice" class="hint">
+              The key is sent to this server over HTTPS, used for this call only and not stored. Use
+              a key made for this trial, with a spend limit, and revoke it afterwards.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="conversation" aria-label="Conversation">
+        <h2>Transcript</h2>
+        <ol
+          id="transcript"
+          class="transcript"
+          aria-live="polite"
+          aria-relevant="additions text"
+        ></ol>
+      </section>
+    </main>
+
+    <footer class="controls" aria-label="Call controls">
+      <button id="microphone" type="button" aria-pressed="false" disabled>Microphone</button>
+      <span id="microphone-reason" class="hint"></span>
+      <form id="text-form" class="text-form">
+        <label class="visually-hidden" for="text-input">Type what you would say</label>
+        <input
+          id="text-input"
+          type="text"
+          maxlength="1000"
+          autocomplete="off"
+          placeholder="Type instead of speaking"
+          disabled
+        />
+        <button id="send-text" type="submit" disabled>Send</button>
+      </form>
+      <button id="interrupt" type="button" title="Escape" disabled>Interrupt</button>
+      <button id="end-call" class="danger" type="button" disabled>End call</button>
+    </footer>
+
+    <script type="module" src="/build/main.js"></script>
+  </body>
+</html>
