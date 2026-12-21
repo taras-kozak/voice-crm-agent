@@ -110,7 +110,7 @@ When the user starts speaking while the agent speaks, the page SHALL cancel the 
 
 ### Requirement: Echo guard
 
-While the agent speaks, and for one second after a sentence ends, the page SHALL ignore recognition results, interim and final, that match the text being spoken, so the agent's own voice from the speakers does not count as the user.
+While the agent speaks, the page SHALL ignore recognition results, interim and final, whose words are mostly in the sentence being spoken, so the agent's own voice from the speakers does not count as the user. For one second after a sentence ends, it SHALL ignore only results whose words are mostly in that sentence and that also hold most of the sentence's words, so a short answer to the sentence still reaches the server.
 
 #### Scenario: Agent heard through the speakers
 
@@ -121,6 +121,11 @@ While the agent speaks, and for one second after a sentence ends, the page SHALL
 
 - **WHEN** the agent finished saying "Shall I save it?" and half a second later the recognizer returns the final result "shall I save it"
 - **THEN** no `user_text` is sent
+
+#### Scenario: Short answer right after a question
+
+- **WHEN** the agent finished saying "Shall I save it?" and half a second later the recognizer returns the final result "save it"
+- **THEN** the result passes the guard and the server receives `user_text` "save it"
 
 #### Scenario: User repeats part of the agent's words
 

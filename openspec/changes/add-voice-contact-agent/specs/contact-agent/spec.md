@@ -69,6 +69,7 @@ The `save_contact` tool SHALL require a `user_confirmation` field quoting the us
 2. The quote appears (ignoring case and punctuation) in a user message received after that read-back ended.
 3. That message is the latest user message.
 4. That message holds no word of refusal or delay: "no", "not", "don't", "do not", "wait", "stop", "hold", "cancel", "change".
+5. That message holds a word of consent ("yes", "yeah", "yep", "sure", "okay", "ok", "correct", "save", "go ahead", "confirm") and no question word ("what", "why", "how", "when", "where", "who", "which", "shall").
 
 #### Scenario: Confirmed
 
@@ -88,6 +89,11 @@ The `save_contact` tool SHALL require a `user_confirmation` field quoting the us
 #### Scenario: Refusal that contains the quote
 
 - **WHEN** the user said "Don't save it yet" and the model calls `save_contact` with `user_confirmation: "save it"`
+- **THEN** the save does not run, and the `tool_result` says the message is not a confirmation
+
+#### Scenario: Question instead of permission
+
+- **WHEN** the read-back was heard to its end, the user then asked "What happens next?", and the model calls `save_contact` with `user_confirmation: "What happens next?"`
 - **THEN** the save does not run, and the `tool_result` says the message is not a confirmation
 
 #### Scenario: No read-back heard
@@ -143,12 +149,17 @@ When the user interrupts while tools run, the action in progress SHALL stop at i
 
 ### Requirement: The next request waits for the user's words
 
-After an interruption the agent SHALL send the next request when the user's words arrive as `user_text`, and SHALL NOT wait for anything else. When no `user_text` arrives within 5 seconds of the last recognition activity the page reported, the agent SHALL send the request with a note that the user interrupted and no words were recognized.
+After an interruption the agent SHALL send the next request as soon as both the user's words have arrived as `user_text` and the interrupted action has reported its result at its safe point, and SHALL NOT wait for anything else. When no `user_text` arrives within 5 seconds of the last recognition activity the page reported, the agent SHALL send the request, once the action has reported, with a note that the user interrupted and no words were recognized.
 
 #### Scenario: Words arrive
 
-- **WHEN** the user interrupts and their final words arrive 3 seconds later
+- **WHEN** the user interrupts and their final words arrive 3 seconds later, after the interrupted action has reported
 - **THEN** the next request starts within 200 milliseconds of that `user_text`
+
+#### Scenario: Words arrive while a field is still being typed
+
+- **WHEN** the user's words arrive while `fill_form` is still typing the field it was on when the interruption came
+- **THEN** the next request starts within 200 milliseconds of `fill_form` reporting its result, and carries that result and the user's words
 
 #### Scenario: Interruption with no words
 

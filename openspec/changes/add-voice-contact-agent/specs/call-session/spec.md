@@ -124,7 +124,7 @@ The server SHALL accept an optional Claude API key in `start_call` and SHALL use
 
 ### Requirement: Limits on sessions and cost
 
-The server SHALL cap concurrent calls, end a call after an idle period and after a maximum duration, cap the number of agent turns per call, and stop starting agent turns once the day's token budget is spent. When a limit ends a call, the agent SHALL say so and say whether the contact was saved.
+The server SHALL cap concurrent calls, end a call after an idle period and after a maximum duration, cap the number of agent turns per call, and stop starting agent turns on the server's credential once the day's token budget is spent. When a limit ends a call, the agent SHALL say so and say whether the contact was saved.
 
 #### Scenario: Capacity reached
 
@@ -144,7 +144,7 @@ The server SHALL cap concurrent calls, end a call after an idle period and after
 #### Scenario: Day's budget spent
 
 - **WHEN** the tokens used since midnight UTC reach the configured budget
-- **THEN** open calls end with a spoken message, new calls without a visitor's key get `budget_spent` with the configured video address, and no request is sent with the server's credential until the next day or until the server restarts, since the count is kept in memory
+- **THEN** open calls on the server's credential end with a spoken message, calls on a visitor's key go on, new calls without a visitor's key get `budget_spent` with the configured video address, and no request is sent with the server's credential until the next day or until the server restarts, since the count is kept in memory
 
 ### Requirement: Static files stay inside the public folder
 

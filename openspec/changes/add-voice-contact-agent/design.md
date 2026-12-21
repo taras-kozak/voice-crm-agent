@@ -74,15 +74,16 @@ Alternative: a separate `speak` tool. Rejected: twice the tool calls, and nothin
 
 ### Save gate in code
 
-`save_contact` takes `user_confirmation`. The session records the last form change, each user message, and each read-back the page reported as spoken to its end. The save runs only if all four hold:
+`save_contact` takes `user_confirmation`. The session records the last form change, each user message, and each read-back the page reported as spoken to its end. The save runs only if all five hold:
 
 1. A read-back was heard to its end after the last form change.
 2. The quote is found (case- and punctuation-insensitive) in a user message newer than that read-back.
 3. That message is the latest user message.
 4. That message holds no word of refusal or delay ("no", "not", "don't", "wait", "stop", "hold", "cancel", "change").
+5. That message gives permission: it holds a word of consent ("yes", "yeah", "yep", "sure", "okay", "ok", "correct", "save", "go ahead", "confirm") and no question word ("what", "why", "how", "when", "where", "who", "which", "shall").
 
 The read-back is a tool, `read_back`: the driver reads the form and the server builds the sentence from those values, so the user confirms what the form holds, not what the model remembers. A rejected save returns an error result that names the failed condition and tells the model to read the details back and ask.
-A substring check alone is not enough: "Don't save it yet" contains "save it", and the agent's own "Shall I save it?" can come back through the microphone as a user message. Condition 4 stops the first; conditions 1 and 2 with the echo guard's one-second tail stop the second. The word list errs towards refusing: "No problem, save it" is rejected and the agent asks once more, which costs a sentence, while a wrong save cannot be undone here.
+A substring check alone is not enough: "Don't save it yet" contains "save it", "What happens next?" is the latest message but no permission, and the agent's own "Shall I save it?" can come back through the microphone as a user message. Condition 4 stops the first, condition 5 the second; the echo guard's one-second tail and condition 5 ("shall") stop the third. A late echo of the last words alone ("save it") would pass both; the voice spike records whether echo finals come back split like that (task 1.2), and if they do, the tail rule is revisited before the voice group. The word lists err towards refusing: "No problem, save it" and "Yes, what's next?" are rejected and the agent asks once more, which costs a sentence, while a wrong save cannot be undone here.
 Alternative: a prompt instruction only. Rejected: the reviewers will test exactly this case, and a prompt is not a guarantee.
 
 ### Interruptions: append-only history with notes
@@ -94,7 +95,7 @@ The history is never edited. On an interrupt:
 
 A `user_text` that arrives while a request streams or a tool runs is an interruption too, with the same bookkeeping, even when the agent is silent at that moment (it finished its sentence and is still typing). Barge-in on the page covers only the time the agent speaks; without this rule a correction said over silent typing has no defined effect.
 
-The next request waits for the user's words, not for a timer: the interrupt arrives on an interim result, the words up to a few seconds later. If no `user_text` follows within 5 seconds of the last recognition activity (a cough, an echo that passed the guard), the request goes out with the note "The user interrupted; no words were recognized" and the agent asks whether to go on, so a false barge-in never leaves the call silent.
+The next request waits for the user's words and for the interrupted action's report, not for a timer: the interrupt arrives on an interim result, the words up to a few seconds later, and a field being typed is finished first. The request goes out as soon as both are in, since it carries the action's `tool_result` and the words together. If no `user_text` follows within 5 seconds of the last recognition activity (a cough, an echo that passed the guard), the request goes out with the note "The user interrupted; no words were recognized" and the agent asks whether to go on, so a false barge-in never leaves the call silent.
 
 After an interruption the model decides what happens next. The system prompt tells it to handle what the user said (a correction, a question) and then carry on with the steps that were not done, unless the user asked to stop or cancel.
 
@@ -105,15 +106,15 @@ Alternative: abort the action at once, mid-field. Rejected: the form is left hal
 
 ### Voice in the browser
 
-Web Speech API `SpeechRecognition` (continuous, interim results) and `speechSynthesis`. Barge-in triggers on an interim result that passes the echo guard; speech is cancelled on the page before the interrupt reaches the server. The echo guard ignores results, interim and final, whose words are mostly contained in the sentence being spoken, and keeps doing so for one second after the sentence ends, because the final result of an echo arrives late. A result with words the sentence does not hold ("no, Hanna Kovalenko" over "The contact is Anna Kovalenko") passes. Recognition is restarted when the browser ends it after a silence. The page recommends headphones and offers the Interrupt button and Escape.
+Web Speech API `SpeechRecognition` (continuous, interim results) and `speechSynthesis`. Barge-in triggers on an interim result that passes the echo guard; speech is cancelled on the page before the interrupt reaches the server. The echo guard ignores results, interim and final, whose words are mostly contained in the sentence being spoken, and keeps doing so for one second after the sentence ends, because the final result of an echo arrives late. In that second a result is ignored only if it also holds most of the sentence's words: a late echo is the whole sentence, while a short answer to it ("save it" after "Shall I save it?") passes. A result with words the sentence does not hold ("no, Hanna Kovalenko" over "The contact is Anna Kovalenko") passes. Recognition is restarted when the browser ends it after a silence. The page recommends headphones and offers the Interrupt button and Escape.
 Alternative: Deepgram streaming STT and a TTS API. Rejected for now: two more paid services, and two more keys for anyone who runs the demo. It is the fallback only if the voice spike shows browser speech cannot hold a call on laptop speakers: `getUserMedia` audio has echo cancellation, which browser speech recognition does not offer as a setting. Alternative: a speech-to-speech model. Rejected: it would replace the Claude tool loop the task is about.
 
 ### A link for the reviewers
 
-The task's first step is "we'll try your demo", without the maintainer present, so the submission is a link. When the server has a Claude credential of the maintainer's, calls run on it, and two things bound the bill:
+The task's first step is "we'll try your demo", without the maintainer present, so the submission is a link. While the server has a Claude credential of the maintainer's (during the maintainer's own testing, see "Whose key pays"), calls without a visitor's key run on it, and two things bound the bill:
 
 - An access code. With `ACCESS_CODE` set, `start_call` must carry the code; a wrong or missing one gets `denied` and no browser starts. The code travels in the link's fragment (`https://<host>/#code=<code>`): the reviewer clicks once and types nothing, and a fragment is not sent to the server or kept in a proxy's log. The page reads it, sends it in `start_call` and removes it from the address bar. The code is 20 characters or more from a random generator, compared in constant time; at that length guessing is not a practical attack, so there is no lockout to build. The server refuses to start on a host other than loopback without a code.
-- A spending cap. The daily token budget stops every call when it is spent; the page then says so and shows the recorded video (`VIDEO_URL`), so a reviewer who arrives late still sees the three scenarios. The Claude key used for the demo is one made for it, with its own spending limit at the provider where the account allows one, so the cap does not rest on this server's code alone.
+- A spending cap. The daily token budget stops every call on the server's credential when it is spent (calls on a visitor's key go on); the page then says so and shows the recorded video (`VIDEO_URL`), so a reviewer who arrives late still sees the three scenarios. The Claude key used for the demo is one made for it, with its own spending limit at the provider where the account allows one, so the cap does not rest on this server's code alone.
 
 The public address must be HTTPS: browsers give the microphone and speech recognition only to a secure page. The allowed origin is set to that address.
 Alternative: repository and video only, each reviewer running it with their own key. Rejected: four setup steps and a paid key stand between a reviewer and the first screening step. Alternative: a link without a code, guarded by limits per address. Rejected: strangers who find the link spend the maintainer's money up to the cap every day.
@@ -122,7 +123,7 @@ Alternative: repository and video only, each reviewer running it with their own 
 
 The maintainer's credits are for the maintainer's own testing. The reviewers are not owed a paid demo: they read the code, watch the video, and, if they want to talk to the agent, bring a Claude key of their own. So a call can run on either of two credentials:
 
-- The server's, from the environment, when there is one and the daily budget is not spent.
+- The server's, from the environment, when there is one and the daily budget is not spent. On the hosted machine it is there for the maintainer's own testing only: before the link goes to the reviewers, the maintainer deletes the key from the deploy secrets and deploys again, so every reviewer call runs on the reviewer's own key.
 - The visitor's: `start_call` may carry a Claude API key, and that call's requests then use a client made for it. The server starts without a credential of its own; every call then needs a visitor's key.
 
 A stranger's key is a duty, and the rules for it are short. It travels only in `start_call`, over HTTPS. It lives in memory for that call and is dropped when the call ends. It is never written to a log, a file or the transcript, and never sent back to the page; error text from the API is not passed on, since it could quote the key. Before the browser starts, the server checks the key with a request that costs nothing (listing models), so a mistyped key fails in a second and not after a login to the CRM. Usage on a visitor's key does not count against the daily budget. The page keeps the key in a password field, in no storage, and says in plain words where it goes; it advises a key made for this trial, with a spend limit, revoked afterwards.
@@ -188,7 +189,7 @@ No new dependency. The ones already declared get their first users:
 
 ### Testing
 
-Offline unit tests in the default suite: the loop with a scripted fake stream (tool turns, refusal, both interruption cases, a `user_text` during a silent action, an interruption with no words, pending results), the Save gate's four conditions, the history prefix check, message schemas, the size limits, the `Origin` check, the session and address caps, the daily budget, static path resolution, the data block for CRM text and the echo guard. The driver is checked by `pnpm check:live`, a separate script that creates a contact under a name unique to the run, verifies it, corrects a filled field, and deletes the record afterwards, without the model. A second script, `pnpm check:agent`, runs a typed conversation through the real model and costs tokens; neither runs in the pre-push hook or CI.
+Offline unit tests in the default suite: the loop with a scripted fake stream (tool turns, refusal, both interruption cases, a `user_text` during a silent action, an interruption with no words, pending results), the Save gate's five conditions, the history prefix check, message schemas, the size limits, the `Origin` check, the session caps, the daily budget, static path resolution, the data block for CRM text and the echo guard. The driver is checked by `pnpm check:live`, a separate script that creates a contact under a name unique to the run, verifies it, corrects a filled field, and deletes the record afterwards, without the model. A second script, `pnpm check:agent`, runs a typed conversation through the real model and costs tokens; neither runs in the pre-push hook or CI.
 
 ## Risks / Trade-offs
 
