@@ -2,6 +2,7 @@
 import type { ClientMessage, EndReason, ServerMessage } from "../server/protocol.ts";
 import { isWellFormedKey } from "../server/start-call-limits.ts";
 import { takeAccessCode } from "./access.ts";
+import { BrowserSpeaker } from "./browser-speaker.ts";
 import { CallConnection } from "./connection.ts";
 import { FrameView } from "./frame-view.ts";
 import { pageLocators } from "./locators.ts";
@@ -49,7 +50,11 @@ const ui = {
 let accessCode = takeAccessCode(window.location, window.history);
 const transcript = new Transcript(ui.transcript);
 const frames = new FrameView(ui.frame);
-const speaker: Speaker = new SilentSpeaker();
+// A browser without speech synthesis shows the sentences only.
+const speaker: Speaker =
+  "speechSynthesis" in window && "SpeechSynthesisUtterance" in window
+    ? new BrowserSpeaker(window.speechSynthesis)
+    : new SilentSpeaker();
 
 let connection: CallConnection | undefined;
 let inCall = false;
@@ -363,4 +368,4 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
   }
 });
-ui.microphoneReason.textContent = "Voice is not connected in this build: type instead.";
+ui.microphoneReason.textContent = "The microphone is not connected in this build: type instead.";
