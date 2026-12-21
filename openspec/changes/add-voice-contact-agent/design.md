@@ -124,7 +124,7 @@ Limits per client address are not built: the access code decides who may call, a
 
 ### Response time is measured
 
-The loop logs per turn the time from the user's last word to the request, to the first sentence sent for speech, and to the end of the turn; `check:agent` prints them with medians against the 2-second target. Levers if it is missed, in order: speak the first sentence before the response ends, shorten tool results and the prompt, a spoken filler ("One moment") after 1.5 seconds of silence.
+Done and archived as `2026-12-21-add-voice-contact-agent-agent-check`: the loop logs three timings per turn and `pnpm check:agent` prints them with medians against the 2-second target. No measurement exists yet (task 4.11). Levers if the target is missed, in order: speak the first sentence before the response ends, shorten tool results and the prompt, a spoken filler ("One moment") after 1.5 seconds of silence.
 
 ### The voice spike comes first
 

@@ -29,7 +29,9 @@ Done and archived in two slices. `2026-12-21-add-voice-contact-agent-call-server
 
 Done and archived in two slices. `2026-12-21-add-voice-contact-agent-agent-tools`: the tool schemas, the read-back sentence, the Save check and the data block. `2026-12-21-add-voice-contact-agent-agent-loop`: the system prompt, the streaming loop with narration, the read-back and Save tools, interruption handling, the turn cap, the budget count and the timing log, tested through the call server with a scripted model.
 
-- [ ] 4.10 Add `scripts/check-agent.ts` and the `check:agent` script: a typed conversation that creates a contact, corrects the first name before Save, says "don't save it yet" once, names an account as speech would ("Strata Biz") and asks a question halfway; print the timings and medians against the 2-second target; record the transcript, timings and token usage in the PR; the conversation also shows what only the real model can: it asks when two accounts match, treats an account named like an instruction as an account, says what is filled and what is not when asked halfway, and after the save says it cannot edit the record
+The agent check (`pnpm check:agent`) is archived as `2026-12-21-add-voice-contact-agent-agent-check`. It has not met the real model yet.
+
+- [ ] 4.11 Run `pnpm check:agent` with a Claude credential; record the transcript, the timings and the token usage in a pull request; where a reply marked `read` is wrong or the API refuses a request, change the prompt or the request and run again; set the default daily budget from the tokens one call costs
 
 ## 5. Voice
 

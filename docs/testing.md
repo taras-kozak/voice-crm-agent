@@ -77,8 +77,16 @@ reached without one is a design problem, and the design is changed so a fake can
 The real driver against the real CRM is not part of the suite: a hand-made copy of EspoCRM's
 pages would prove little. The browser's own guard is, because it does not depend on EspoCRM: it
 runs in real Chromium against two local servers, a CRM and another site. `pnpm check:live` runs
-the driver against the public demo instead, and `pnpm check:agent` (planned, not added yet) will
-run a typed conversation through the real model. Neither runs in the hooks or in CI: one needs the network, the other costs tokens.
+the driver against the public demo instead, and `pnpm check:agent` runs typed conversations
+through the real model. Neither runs in the hooks or in CI: one needs the network, the other
+costs tokens.
+
+The agent check needs a Claude credential (`ANTHROPIC_API_KEY` in `.env`, or `ant auth login`)
+and stops with a message when there is none. After each step it looks into the CRM through a
+login of its own: no contact after "Don't save it yet", one contact with the corrected values
+after the yes. Replies only a person can judge are printed and marked `read`. It ends with the
+timings of every turn against the 2-second target and the tokens used, and deletes the contact
+it saved.
 
 ## Wording stays out of assertions
 

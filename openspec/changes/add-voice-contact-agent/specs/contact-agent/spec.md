@@ -1,4 +1,4 @@
-The loop, its tools and its bookkeeping are archived as `2026-12-21-add-voice-contact-agent-agent-tools` and `2026-12-21-add-voice-contact-agent-agent-loop` and live in `openspec/specs/contact-agent/spec.md`. What follows is still open: what only the real model can show (how it asks, what it reports, how it treats CRM text), checked by `pnpm check:agent`.
+The loop, its tools and its bookkeeping are archived as `2026-12-21-add-voice-contact-agent-agent-tools` and `2026-12-21-add-voice-contact-agent-agent-loop`, the agent check as `2026-12-21-add-voice-contact-agent-agent-check`, and they live in `openspec/specs/contact-agent/spec.md`. What follows is still open: what only the real model can show (how it asks, what it reports, how it treats CRM text), shown by a run of `pnpm check:agent` with a Claude credential (task 4.11).
 
 ## ADDED Requirements
 
@@ -39,15 +39,6 @@ When the user asks what the agent did, or after a save, the agent SHALL describe
 
 - **WHEN** the user asks "What have you done so far?" after name and email were filled and the account step was interrupted
 - **THEN** the reply says name and email are filled, the account is not set, and nothing is saved yet
-
-### Requirement: Measured response time
-
-The agent SHALL log for every turn the time from the user's final words to the start of the first request, to the first sentence sent for speech, and to the end of the turn. The target is a median of 2 seconds or less from the user's final words to the first sentence sent for speech.
-
-#### Scenario: Timing in the agent check
-
-- **WHEN** `pnpm check:agent` finishes
-- **THEN** it prints the three timings for each turn and their medians, and says whether the 2-second target was met
 
 ## MODIFIED Requirements
 
