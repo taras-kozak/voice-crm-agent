@@ -49,6 +49,8 @@ export class InMemoryCrm implements CrmDriver {
   /** How long typing one field takes, and how long any other action takes, in milliseconds. */
   fieldMs = 0;
   actionMs = 0;
+  /** How long the CRM takes to store a record after the Save click, in milliseconds. */
+  storeMs = 0;
   /** Lets a test make the CRM store a value differently from the form, as EspoCRM may. */
   storeAs: (form: ContactSnapshot) => ContactSnapshot = copy;
 
@@ -139,6 +141,8 @@ export class InMemoryCrm implements CrmDriver {
     if (signal.aborted) {
       return { ok: false, reason: "interrupted", error: "Not saved: the user interrupted." };
     }
+    // Clicked: from here on the save goes through, whatever the signal says.
+    await sleep(this.storeMs);
     if (this.form.fields.lastName === "") {
       return { ok: false, reason: "validation", error: "Last Name is required", fields: ["name"] };
     }

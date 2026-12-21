@@ -9,13 +9,15 @@ import type { Config } from "../config.ts";
 import type { DailyBudget } from "../limits.ts";
 import type { Logger } from "../log.ts";
 import type { EndReason } from "../protocol.ts";
-import type {
-  ContentBlock,
-  HistoryMessage,
-  Model,
-  ModelFor,
-  ModelReply,
-  ModelRequest,
+import { crmDataBlock } from "./crm-text.ts";
+import {
+  afterFallback,
+  type ContentBlock,
+  type HistoryMessage,
+  type Model,
+  type ModelFor,
+  type ModelReply,
+  type ModelRequest,
 } from "./model.ts";
 import { readBackSentence } from "./read-back.ts";
 import { checkSave, type SaveGateState } from "./save-gate.ts";
@@ -35,15 +37,28 @@ import {
 import { parseToolCall, type ToolCall } from "./tools.ts";
 
 export interface AgentTiming {
-  /** How long the next action waits for the page to report the previous sentence. */
+  /** How long the next action waits at least for the page to report the previous sentence. */
   speechWaitMs: number;
+  /**
+   * A long sentence (a read-back) takes longer to speak: the wait grows to this much per
+   * character of it, a slow speaking rate.
+   */
+  speechMsPerCharacter: number;
   /** After an interruption without words: how long until the agent asks whether to go on. */
   noWordsMs: number;
   /** How long the closing sentence of a call may take. */
   goodbyeMs: number;
+  /** How long the closing sentence waits for a save that was already clicked. */
+  saveWaitMs: number;
 }
 
-const DEFAULT_TIMING: AgentTiming = { speechWaitMs: 6000, noWordsMs: 5000, goodbyeMs: 10_000 };
+const DEFAULT_TIMING: AgentTiming = {
+  speechWaitMs: 6000,
+  speechMsPerCharacter: 80,
+  noWordsMs: 5000,
+  goodbyeMs: 10_000,
+  saveWaitMs: 5000,
+};
 
 export interface AgentDeps {
   config: Config;
@@ -127,11 +142,16 @@ function definedOnly(fields: Record<string, string | undefined>): Record<string,
   return named;
 }
 
+/**
+ * What the user heard can quote values read from the CRM (a cut-off read-back names the
+ * account), so it reaches the model inside the data block like any other CRM text. It is not
+ * cut: the user heard all of it.
+ */
 function interruptionNote(interruption: Interruption): string {
   const heard =
     interruption.heard === undefined
       ? ""
-      : ` The user heard: '${interruption.heard}'${interruption.approximate ? " (approximately)" : ""}.`;
+      : ` The part of your sentence the user heard${interruption.approximate ? " (approximately)" : ""}:\n${crmDataBlock({ heard: interruption.heard }, Number.POSITIVE_INFINITY)}\n`;
   if (interruption.words.length === 0) {
     return `[The user interrupted; no words were recognized.${heard}]`;
   }
@@ -162,6 +182,8 @@ class ContactAgent implements CallAgent {
   private readonly readBacks = new Map<string, number>();
   private savedName: string | undefined;
   private unsavedForm = false;
+  /** A save in progress: past its click it finishes even when the call stops. */
+  private saving: Promise<unknown> | undefined;
   private turn: TurnClock | undefined;
 
   constructor(deps: AgentDeps, context: AgentContext) {
@@ -198,8 +220,15 @@ class ContactAgent implements CallAgent {
       this.interrupted(undefined, false);
     }
     if (this.phase === "speaking") {
-      // Typed over the reply without an interrupt: the reply counts as delivered.
-      this.commitFinalReply();
+      if (this.finalReply?.sentence === undefined) {
+        // The reply still waited for the previous sentence: the user never heard any of it.
+        this.finalReply = undefined;
+        this.phase = "idle";
+        this.interrupted(undefined, false);
+      } else {
+        // Typed over the reply without an interrupt: the reply counts as delivered.
+        this.commitFinalReply();
+      }
     }
     if (this.interruption === undefined) {
       this.pending.push(textBlock(text));
@@ -260,6 +289,7 @@ class ContactAgent implements CallAgent {
     if (limit === undefined) {
       return;
     }
+    await this.saveSettled();
     const sentence = this.speech.say(`${limit} ${this.savedSentence()}`);
     await this.speech.ended(this.timing.goodbyeMs, undefined, sentence);
   }
@@ -278,6 +308,23 @@ class ContactAgent implements CallAgent {
     this.toolAbort?.abort();
     clearTimeout(this.noWordsTimer);
     this.finalReply = undefined;
+  }
+
+  /** Waits a bounded time for a save in progress, so the closing sentence tells its outcome. */
+  private async saveSettled(): Promise<void> {
+    if (this.saving === undefined) {
+      return;
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, this.timing.saveWaitMs);
+    });
+    const settled = this.saving.then(
+      () => undefined,
+      () => undefined,
+    );
+    await Promise.race([settled, timeout]);
+    clearTimeout(timer);
   }
 
   /** Whether the contact was saved, for the sentence that ends a call at a limit. */
@@ -303,7 +350,13 @@ class ContactAgent implements CallAgent {
   }
 
   private interrupted(heard: string | undefined, approximate: boolean): Interruption {
-    this.interruption ??= { heard, approximate, words: [], expired: false };
+    if (this.interruption === undefined) {
+      this.interruption = { heard, approximate, words: [], expired: false };
+    } else if (this.interruption.heard === undefined && heard !== undefined) {
+      // The words came first (typed, or recognized before the page's interrupt report).
+      this.interruption.heard = heard;
+      this.interruption.approximate = approximate;
+    }
     return this.interruption;
   }
 
@@ -344,6 +397,13 @@ class ContactAgent implements CallAgent {
     }
     if (this.phase === "speaking") {
       this.phase = "idle";
+    }
+  }
+
+  /** Usage on the server's credential counts against the day's budget; a visitor's does not. */
+  private countTokens(tokens: number): void {
+    if (this.context.visitorKey === undefined) {
+      this.deps.budget.add(tokens);
     }
   }
 
@@ -404,19 +464,19 @@ class ContactAgent implements CallAgent {
     try {
       reply = await request.reply;
     } catch (error) {
+      // Stopped by an interruption or failed: what it used before that is billed all the same.
+      this.countTokens(request.tokensSoFar());
       if (serial === this.requestSerial) {
         this.request = undefined;
         this.failTurn(error);
       }
       return;
     }
+    this.countTokens(reply.tokens);
     if (serial !== this.requestSerial) {
       return;
     }
     this.request = undefined;
-    if (this.context.visitorKey === undefined) {
-      this.deps.budget.add(reply.tokens);
-    }
     await this.handleReply(reply);
   }
 
@@ -429,17 +489,18 @@ class ContactAgent implements CallAgent {
   }
 
   private async handleReply(reply: ModelReply): Promise<void> {
-    const message: HistoryMessage = { role: "assistant", content: reply.content };
+    const content = afterFallback(reply.content);
+    const message: HistoryMessage = { role: "assistant", content };
     if (reply.stopReason === "tool_use") {
       this.history.push(message);
-      await this.runTools(toolUsesOf(reply.content));
+      await this.runTools(toolUsesOf(content));
       return;
     }
     if (reply.stopReason !== "end_turn" && reply.stopReason !== "stop_sequence") {
       this.discardReply(reply.stopReason);
       return;
     }
-    const text = textOf(reply.content);
+    const text = textOf(content);
     if (text === "") {
       this.history.push(message);
       this.phase = "idle";
@@ -475,7 +536,12 @@ class ContactAgent implements CallAgent {
   }
 
   private async previousSentenceEnded(signal?: AbortSignal): Promise<void> {
-    const outcome = await this.speech.ended(this.timing.speechWaitMs, signal);
+    const characters = this.speech.lastSaid?.text.length ?? 0;
+    const waitMs = Math.max(
+      this.timing.speechWaitMs,
+      characters * this.timing.speechMsPerCharacter,
+    );
+    const outcome = await this.speech.ended(waitMs, signal);
     if (outcome === "timeout") {
       this.deps.log("speech_report_missing", { session: this.context.sessionId });
     }
@@ -678,7 +744,10 @@ class ContactAgent implements CallAgent {
     if (!(await this.narrate(sentence, signal))) {
       return { text: "Not saved: the user interrupted." };
     }
-    const outcome = await this.context.driver.save(signal);
+    const saving = this.context.driver.save(signal);
+    this.saving = saving;
+    const outcome = await saving;
+    this.saving = undefined;
     if (outcome.ok) {
       this.savedName = contactName(outcome.stored) || "you gave me";
       this.formChanged(false);

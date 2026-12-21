@@ -31,10 +31,13 @@ export function replies(text: string): ModelReply {
 /** A reply the test releases itself, to act while the request is still open. */
 export class HeldReply {
   readonly reply: ModelReply;
+  /** What the API reports while the reply is still on its way: the input, already billed. */
+  readonly tokensSoFar: number;
   private resolve: ((reply: ModelReply) => void) | undefined;
 
-  constructor(reply: ModelReply) {
+  constructor(reply: ModelReply, tokensSoFar = 0) {
     this.reply = reply;
+    this.tokensSoFar = tokensSoFar;
   }
 
   /** Called by the model when the request for this step starts. */
@@ -84,6 +87,7 @@ export class ScriptedModel implements Model {
         this.aborted += 1;
         stop(new Error("aborted"));
       },
+      tokensSoFar: () => (step instanceof HeldReply ? step.tokensSoFar : 0),
     };
   }
 }

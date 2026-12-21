@@ -27,6 +27,11 @@ export class SpeechTrack {
     this.send = send;
   }
 
+  /** The sentence said last, if any. */
+  get lastSaid(): Sentence | undefined {
+    return this.last;
+  }
+
   /** Sends a sentence to the page for speech. */
   say(text: string): Sentence {
     this.count += 1;

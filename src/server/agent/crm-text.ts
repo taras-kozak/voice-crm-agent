@@ -10,7 +10,7 @@ const MAX_VALUE_LENGTH = 200;
  * One character as a reader sees it can hold any number of combining marks, so the size in
  * UTF-16 units has a limit too. An ordinary emoji sequence stays well inside it.
  */
-const MAX_VALUE_UNITS = 2000;
+const UNITS_PER_CHARACTER = 10;
 
 const CHARACTERS = new Intl.Segmenter("en", { granularity: "grapheme" });
 
@@ -18,43 +18,47 @@ const CHARACTERS = new Intl.Segmenter("en", { granularity: "grapheme" });
 const LESS_THAN_SIGNS = /[<\uFE64\uFF1C]/g;
 
 /** Counted in characters as a reader sees them, so an emoji is never split in two. */
-function cutText(text: string): string {
+function cutText(text: string, maxLength: number): string {
+  const maxUnits = maxLength * UNITS_PER_CHARACTER;
   let kept = "";
   let count = 0;
   let shortened = "";
   for (const { segment } of CHARACTERS.segment(text)) {
     kept += segment;
     count += 1;
-    if (count > MAX_VALUE_LENGTH || kept.length > MAX_VALUE_UNITS) {
+    if (count > maxLength || kept.length > maxUnits) {
       return `${shortened}…`;
     }
-    if (count < MAX_VALUE_LENGTH && kept.length < MAX_VALUE_UNITS) {
+    if (count < maxLength && kept.length < maxUnits) {
       shortened = kept;
     }
   }
   return text;
 }
 
-function cut(value: unknown): unknown {
+function cut(value: unknown, maxLength: number): unknown {
   if (typeof value === "string") {
-    return cutText(value);
+    return cutText(value, maxLength);
   }
   if (Array.isArray(value)) {
-    return value.map(cut);
+    return value.map((entry) => cut(entry, maxLength));
   }
   if (typeof value === "object" && value !== null) {
-    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, cut(entry)]));
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [key, cut(entry, maxLength)]),
+    );
   }
   return value;
 }
 
 /**
  * Values from the CRM as one data block: JSON, every string cut to at most 200 characters and
- * 2,000 UTF-16 units, the closing "…" included. `<` and its fullwidth and small forms are
- * written as escapes, so no value can close the block and continue as plain text.
+ * 2,000 UTF-16 units (or the length the caller allows), the closing "…" included. `<` and its
+ * fullwidth and small forms are written as escapes, so no value can close the block and
+ * continue as plain text.
  */
-export function crmDataBlock(values: unknown): string {
-  const json = JSON.stringify(cut(values)).replaceAll(
+export function crmDataBlock(values: unknown, maxLength = MAX_VALUE_LENGTH): string {
+  const json = JSON.stringify(cut(values, maxLength)).replaceAll(
     LESS_THAN_SIGNS,
     (sign) => String.raw`\u` + sign.charCodeAt(0).toString(16).padStart(4, "0"),
   );
