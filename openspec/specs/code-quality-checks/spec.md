@@ -1,4 +1,10 @@
-## ADDED Requirements
+# code-quality-checks Specification
+
+## Purpose
+
+The local check commands (`typecheck`, `format`, `lint`, `deps:check`, `test`) and their configuration, which the Git hooks and CI run unchanged.
+
+## Requirements
 
 ### Requirement: Strict type checking
 
@@ -30,7 +36,7 @@ Source, config and Markdown files SHALL be formatted with oxfmt, except files ge
 
 ### Requirement: Type-aware linting with no warnings
 
-The project SHALL be linted with oxlint in type-aware mode, and any warning SHALL fail the run (`pnpm lint` = `oxlint --type-aware --deny-warnings`). The rules SHALL fail on: floating promises, explicit `any`, `@ts-ignore` and `@ts-expect-error` comments, unnecessary type assertions, default exports, conditionals without braces, and file names not in kebab-case. Rules of `.coderabbit.yaml` that no lint rule covers SHALL be listed in `design.md` as review-only.
+The project SHALL be linted with oxlint in type-aware mode, and any warning SHALL fail the run (`pnpm lint` = `oxlint --type-aware --deny-warnings`). The rules SHALL fail on: floating promises, explicit `any`, `@ts-ignore` and `@ts-expect-error` comments, unnecessary type assertions, default exports, conditionals without braces, and file names not in kebab-case. Rules of `.coderabbit.yaml` that no lint rule covers SHALL be listed as review-only in `openspec/changes/archive/2026-12-21-set-up-repository-dependencies-and-checks/design.md`.
 
 #### Scenario: A promise is neither awaited nor handled
 

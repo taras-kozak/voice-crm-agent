@@ -33,3 +33,4 @@ tmp/
 # Local tool state
 .codegraph/
 .claude/settings.local.json
+.claude/worktrees/
