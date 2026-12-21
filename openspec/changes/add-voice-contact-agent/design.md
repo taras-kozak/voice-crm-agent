@@ -79,11 +79,11 @@ Alternative: a separate `speak` tool. Rejected: twice the tool calls, and nothin
 1. A read-back was heard to its end after the last form change.
 2. The quote is found (case- and punctuation-insensitive) in a user message newer than that read-back.
 3. That message is the latest user message.
-4. That message holds no word of refusal or delay ("no", "not", "don't", "wait", "stop", "hold", "cancel", "change").
-5. That message gives permission: it holds a word of consent ("yes", "yeah", "yep", "sure", "okay", "ok", "correct", "save", "go ahead", "confirm") and no question word ("what", "why", "how", "when", "where", "who", "which", "shall").
+4. That message holds no word of refusal or delay ("no", "not", "don't", "wait", "stop", "hold", "cancel", "change", "myself").
+5. That message gives permission: it starts with a word of consent ("yes", "yeah", "yep", "sure", "okay", "ok", "correct", "confirm", "go ahead") or with the request "save" / "please save", and holds no question word ("what", "why", "how", "when", "where", "who", "which", "shall").
 
 The read-back is a tool, `read_back`: the driver reads the form and the server builds the sentence from those values, so the user confirms what the form holds, not what the model remembers. A rejected save returns an error result that names the failed condition and tells the model to read the details back and ask.
-A substring check alone is not enough: "Don't save it yet" contains "save it", "What happens next?" is the latest message but no permission, and the agent's own "Shall I save it?" can come back through the microphone as a user message. Condition 4 stops the first, condition 5 the second; the echo guard's one-second tail and condition 5 ("shall") stop the third. A late echo of the last words alone ("save it") would pass both; the voice spike records whether echo finals come back split like that (task 1.2), and if they do, the tail rule is revisited before the voice group. The word lists err towards refusing: "No problem, save it" and "Yes, what's next?" are rejected and the agent asks once more, which costs a sentence, while a wrong save cannot be undone here.
+A substring check alone is not enough: "Don't save it yet" contains "save it", "What happens next?" and "I can save it myself" are the latest message but no permission, and the agent's own "Shall I save it?" can come back through the microphone as a user message. Condition 4 stops the first, condition 5 the second; the echo guard's one-second tail and condition 5 ("shall") stop the third. A late echo of the last words alone ("save it") would pass both; the voice spike records whether echo finals come back split like that (task 1.2), and if they do, the tail rule is revisited before the voice group. The word lists err towards refusing: "No problem, save it" and "Yes, what's next?" are rejected and the agent asks once more, which costs a sentence, while a wrong save cannot be undone here.
 Alternative: a prompt instruction only. Rejected: the reviewers will test exactly this case, and a prompt is not a guarantee.
 
 ### Interruptions: append-only history with notes
@@ -152,7 +152,7 @@ Without configuration the server listens on `127.0.0.1` and needs no access code
 - an `Origin` check on the upgrade (allowed origins from the environment, the server's own by default), so no other site can open the socket from the user's browser;
 - a 16 KB frame limit (`maxPayload`) and a 1000-character limit on `user_text`;
 - the browser started on `start_call` only, and a connection that sends none closed after 10 seconds;
-- caps on concurrent calls, on turns, idle time and duration per call, and a daily token budget across all calls, because reconnecting resets the per-call limits;
+- caps on concurrent calls, on turns, idle time and duration per call, and a daily token budget across all calls on the server's credential, because reconnecting resets the per-call limits;
 - static files resolved inside `public/` only, `nosniff`, and a Content Security Policy for the page;
 - Chromium's sandbox left on in the container (non-root user, no `--no-sandbox`), since the pages it renders hold text written by strangers.
 

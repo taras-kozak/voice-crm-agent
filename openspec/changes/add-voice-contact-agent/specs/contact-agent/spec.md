@@ -68,8 +68,8 @@ The `save_contact` tool SHALL require a `user_confirmation` field quoting the us
 1. A read-back was spoken to its end after the last change to the form.
 2. The quote appears (ignoring case and punctuation) in a user message received after that read-back ended.
 3. That message is the latest user message.
-4. That message holds no word of refusal or delay: "no", "not", "don't", "do not", "wait", "stop", "hold", "cancel", "change".
-5. That message holds a word of consent ("yes", "yeah", "yep", "sure", "okay", "ok", "correct", "save", "go ahead", "confirm") and no question word ("what", "why", "how", "when", "where", "who", "which", "shall").
+4. That message holds no word of refusal or delay: "no", "not", "don't", "do not", "wait", "stop", "hold", "cancel", "change", "myself".
+5. That message starts with a word of consent ("yes", "yeah", "yep", "sure", "okay", "ok", "correct", "confirm", "go ahead") or with the request "save" / "please save", and holds no question word ("what", "why", "how", "when", "where", "who", "which", "shall").
 
 #### Scenario: Confirmed
 
@@ -94,6 +94,11 @@ The `save_contact` tool SHALL require a `user_confirmation` field quoting the us
 #### Scenario: Question instead of permission
 
 - **WHEN** the read-back was heard to its end, the user then asked "What happens next?", and the model calls `save_contact` with `user_confirmation: "What happens next?"`
+- **THEN** the save does not run, and the `tool_result` says the message is not a confirmation
+
+#### Scenario: Save mentioned without permission
+
+- **WHEN** the read-back was heard to its end, the user then said "I can save it myself", and the model calls `save_contact` with `user_confirmation: "save it"`
 - **THEN** the save does not run, and the `tool_result` says the message is not a confirmation
 
 #### Scenario: No read-back heard
@@ -149,7 +154,7 @@ When the user interrupts while tools run, the action in progress SHALL stop at i
 
 ### Requirement: The next request waits for the user's words
 
-After an interruption the agent SHALL send the next request as soon as both the user's words have arrived as `user_text` and the interrupted action has reported its result at its safe point, and SHALL NOT wait for anything else. When no `user_text` arrives within 5 seconds of the last recognition activity the page reported, the agent SHALL send the request, once the action has reported, with a note that the user interrupted and no words were recognized.
+After an interruption the agent SHALL send the next request as soon as the user's words have arrived as `user_text` and, when an action was running, that action has reported its result at its safe point; it SHALL NOT wait for anything else. An interruption during streaming, with no action running, waits for the words only. When no `user_text` arrives within 5 seconds of the last recognition activity the page reported, the agent SHALL send the request with a note that the user interrupted and no words were recognized; the timeout stands in for the words only, so a running action still reports first.
 
 #### Scenario: Words arrive
 
@@ -160,6 +165,11 @@ After an interruption the agent SHALL send the next request as soon as both the 
 
 - **WHEN** the user's words arrive while `fill_form` is still typing the field it was on when the interruption came
 - **THEN** the next request starts within 200 milliseconds of `fill_form` reporting its result, and carries that result and the user's words
+
+#### Scenario: Words arrive during streaming
+
+- **WHEN** the user interrupts while a request streams and no tool has started, and their words arrive 2 seconds later
+- **THEN** the next request starts within 200 milliseconds of that `user_text`
 
 #### Scenario: Interruption with no words
 
