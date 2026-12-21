@@ -32,7 +32,7 @@ Every tool input SHALL be described by one schema, from which both the definitio
 
 ### Requirement: Read-back comes from the form
 
-The sentence the user hears before a save SHALL be built by the server from the values read from the form, with empty fields left out, so the user hears what the form holds and not what the model remembers. The agent SHALL have a `read_back` tool that reads the current form through the driver and sends that sentence for speech, and the session SHALL record when the page reports the sentence as spoken to its end.
+The sentence the user hears before a save SHALL be built by the server from the values read from the form, with empty fields left out, so the user hears what the form holds and not what the model remembers. The agent SHALL have a `read_back` tool that reads the current form through the driver and sends that sentence for speech, and the session SHALL record when the page reports the sentence as spoken to its end. A read-back the user interrupts while the form is still being read SHALL NOT be spoken or recorded.
 
 #### Scenario: Read-back after a correction
 
@@ -44,11 +44,16 @@ The sentence the user hears before a save SHALL be built by the server from the 
 - **WHEN** the user interrupts while the read-back is being spoken
 - **THEN** the session does not record that read-back as heard
 
+#### Scenario: Read-back interrupted before the form was read
+
+- **WHEN** the user interrupts while `read_back` is still reading the form
+- **THEN** no read-back is spoken, and a later "Yes, save it" does not save
+
 ### Requirement: Save only after the user's confirmation
 
 The server SHALL decide in code whether a save may run, from the form's changes, the read-backs the user heard to their end, what the agent said after them, the user's messages and the quote the model gives. The `save_contact` tool SHALL require a `user_confirmation` field with that quote, and the agent SHALL run the save only when the decision allows it; otherwise the `tool_result` SHALL be the decision's message. The save is allowed only when all of these hold; otherwise the decision SHALL name the failed condition and tell the model what to do: read the details back when the user has not heard the current ones (no read-back heard, or the form changed since), and otherwise ask again without a second read-back:
 
-1. A read-back was spoken to its end after the last change to the form.
+1. A read-back was spoken to its end after the last change to the form. An action that can change the form (`start_new_contact`, `fill_form`, `select_account`, `clear_account`, `cancel_form`) counts as a change once it starts, even when it then fails.
 2. The quote appears (ignoring case and punctuation) in a user message received after that read-back ended.
 3. That message is the latest user message.
 4. That message holds no question mark and no symbol such as an emoji.
@@ -78,6 +83,11 @@ The server SHALL decide in code whether a save may run, from the form's changes,
 #### Scenario: Confirmation older than a correction
 
 - **WHEN** the user said "Yes, save it", then corrected the first name, and the model calls `save_contact` with the earlier quote
+- **THEN** the save does not run, and the `tool_result` says the form changed and needs a new read-back
+
+#### Scenario: Correction that fails partway
+
+- **WHEN** the read-back was heard, a `fill_form` changed a field and then failed, and the user says "Yes, save it"
 - **THEN** the save does not run, and the `tool_result` says the form changed and needs a new read-back
 
 #### Scenario: Invented confirmation
@@ -221,7 +231,7 @@ When the user interrupts, the agent SHALL abort the stream in progress, SHALL NO
 
 ### Requirement: Interruption between actions
 
-When the user interrupts while tools run, the action in progress SHALL stop at its next safe point: after the field being typed for `fill_form`, and after the step in progress for an action with one step (a click, a whole account selection). The agent SHALL NOT start the remaining tools of that response. Each `tool_result` SHALL say what was done and what was not: the interrupted action lists the fields filled and the fields skipped, and each tool not started says it was not executed because of the interruption.
+When the user interrupts while tools run, the action in progress SHALL stop at its next safe point: after the field being typed for `fill_form`, and after the step in progress for an action with one step (a click, a whole account selection). The agent SHALL NOT start the remaining tools of that response. Each `tool_result` SHALL say what was done and what was not: the interrupted action lists the fields filled and the fields skipped, and each tool not started says it was not executed because of the interruption. An action that had started and fails after the interruption SHALL say that it may have partly happened, not that it was not executed.
 
 #### Scenario: Interrupted while typing the second of four fields
 
@@ -237,6 +247,11 @@ When the user interrupts while tools run, the action in progress SHALL stop at i
 
 - **WHEN** the user interrupts during a `fill_form` with eight fields
 - **THEN** the driver stops typing within the time of one field, not after the remaining fields
+
+#### Scenario: Started action that fails after the interruption
+
+- **WHEN** the user interrupts while `fill_form` types, and it fails after it changed a field
+- **THEN** its `tool_result` is an error that says it may have partly happened, and differs from the result of a tool that never started
 
 ### Requirement: The next request waits for the user's words
 

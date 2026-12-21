@@ -214,7 +214,7 @@ The server SHALL accept an optional Claude API key in `start_call` and SHALL use
 
 ### Requirement: Limits on sessions and cost
 
-The server SHALL cap concurrent calls, end a call after an idle period and after a maximum duration, cap the number of agent turns per call, and stop starting agent turns once the day's token budget is spent. When a limit ends a call, the agent SHALL say so and say whether the contact was saved, after waiting up to 5 seconds for a save that was already clicked. The budget SHALL count every request made with the server's credential: one stopped by an interruption or failed counts with the tokens it used before it stopped, and one the server-side fallback served counts every model that ran. The server SHALL keep passing the page's speech reports and frame confirmations while the goodbye is spoken, and SHALL close the session once the goodbye was spoken or after 12 seconds.
+The server SHALL cap concurrent calls, end a call after an idle period and after a maximum duration, cap the number of agent turns per call, and stop starting agent turns once the day's token budget is spent. When a limit ends a call, the agent SHALL say so and say whether the contact was saved, after waiting up to 5 seconds for a save that was already clicked; a save still running after that wait is told as one whose outcome could not be confirmed. The budget SHALL count every request made with the server's credential: one stopped by an interruption or failed counts with the tokens it used before it stopped, and one the server-side fallback served counts every model that ran. The server SHALL keep passing the page's speech reports and frame confirmations while the goodbye is spoken, and SHALL close the session once the goodbye was spoken or after 12 seconds.
 
 #### Scenario: Capacity reached
 
@@ -245,6 +245,11 @@ The server SHALL cap concurrent calls, end a call after an idle period and after
 
 - **WHEN** a limit ends the call after the agent clicked Save and before the CRM stored the record
 - **THEN** the closing sentence says the contact was saved
+
+#### Scenario: Save still running after the wait
+
+- **WHEN** a limit ends the call after the agent clicked Save, and the CRM has not answered 5 seconds later
+- **THEN** the closing sentence says the save could not be confirmed, not that the contact was not saved
 
 #### Scenario: Day's budget spent before a call
 
