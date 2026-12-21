@@ -1,0 +1,188 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# One section per path, rules tagged REJECT / VERIFY / WARNING / SECURITY / FLAG, a "Repo facts"
+# list against false positives, and the Definition of Done as the knowledge base.
+language: "en-US"
+early_access: false
+tone_instructions: "You are an expert code reviewer in TypeScript and Node.js, reviewing a voice agent that drives a web app with Playwright and calls the Claude API. Give concise and clear review advice; elaborate only when asked."
+reviews:
+  profile: "chill"
+  request_changes_workflow: false
+  high_level_summary: true
+  high_level_summary_instructions: |
+    Provide a high-level summary of the changes made in the PR.
+    - Read and understand the "What Changed" section of the PR description.
+    - Read and understand the "Why This Change" section of the PR description.
+    - Read and understand the "How to Test" section of the PR description.
+    - Incorporate the information from "What Changed", "Why This Change", and "How to Test" as context for the high-level summary you will provide.
+    - The high-level summary should include a single paragraph that captures the essence and purpose of the PR.
+    - Create a table where each row is the intended change with the file(s) that were changed to implement it.
+    - The table should include the following columns: Change, Files Changed.
+  high_level_summary_placeholder: "<!-- Add AI generated high-level summary content here -->"
+  poem: false
+  collapse_walkthrough: true
+  changed_files_summary: true
+  sequence_diagrams: false
+  estimate_code_review_effort: true
+  related_prs: true
+  auto_assign_reviewers: false
+  in_progress_fortune: true
+  review_status: true
+  abort_on_close: true
+  auto_review:
+    enabled: true
+    # Drafts are not reviewed automatically; comment "@coderabbitai review" to request one.
+    drafts: false
+    base_branches: ["main"]
+    auto_incremental_review: false
+  path_filters:
+    - "!pnpm-lock.yaml"
+  path_instructions:
+    - path: "src/server/agent/**/*.ts"
+      instructions: |
+        ## Agent Loop Review
+
+        **Conversation History:**
+        - REJECT: Code that edits, reorders or removes an earlier message or content block. History is append-only; thinking blocks go back to the API unchanged.
+        - REJECT: Committing a partial assistant message from an aborted stream. An interrupted reply is dropped and described in a note on the next user message.
+        - VERIFY: The note after an interruption says what the user heard and which actions ran.
+
+        **Tool Calls:**
+        - VERIFY: Every `tool_use` block gets exactly one `tool_result` in the next user message, including tools cancelled by an interruption (result text says it did not run).
+        - VERIFY: Tool input is parsed with its zod schema before the tool runs. A failed parse returns an `is_error` result; the tool does not run.
+        - VERIFY: `stop_reason` is checked (`refusal`, `max_tokens`) before a turn's tools run.
+        - REJECT: Forced `tool_choice` (`any` / `tool`) or `thinking: {type: "disabled"}`: the model rejects both with a 400.
+
+        **Verification:**
+        - REJECT: A tool result or agent reply that reports success before the CRM state was checked (saved record read back through the EspoCRM API, field value read from the form).
+        - VERIFY: Save is gated on the user's own confirmation words found in the conversation, in code, not only in the prompt.
+
+    - path: "src/server/crm/**/*.ts"
+      instructions: |
+        ## Browser Driver Review
+
+        **Waiting:**
+        - REJECT: `waitForTimeout` or fixed sleeps to wait for app state. Wait for a locator, URL or response.
+        - VERIFY: Short delays exist only for visible pacing (cursor movement, typing speed) and are named as such.
+
+        **Locators:**
+        - VERIFY: Locators use `data-name` attributes or roles. CSS classes of EspoCRM change between versions.
+        - REJECT: Clicking by screen coordinates when a locator exists.
+
+        **Verification:**
+        - VERIFY: Every action reads back its effect (field value, URL, record) and returns what it observed, including failures (validation popover, duplicate dialog).
+
+    - path: "src/server/**/*.ts"
+      instructions: |
+        ## Server Review
+
+        **Sessions:**
+        - VERIFY: One browser context per WebSocket session, closed on disconnect and on error.
+        - VERIFY: Incoming WebSocket messages are parsed with a zod schema before use.
+
+        **Security:**
+        - SECURITY: The Anthropic API key never reaches the client, logs or error messages.
+        - SECURITY: No user-controlled value is passed to a shell, `eval` or a dynamic import.
+
+    - path: "src/client/**/*.ts"
+      instructions: |
+        ## Voice Client Review
+
+        **Interruptions:**
+        - VERIFY: When the user starts speaking, agent speech stops locally at once, before any server round trip.
+        - VERIFY: The echo guard (ignoring the agent's own voice) is applied only while the agent is speaking.
+
+        **Resources:**
+        - REJECT: Listeners, timers, media streams or object URLs (screen frames) that are created and never released.
+
+        **Accessibility:**
+        - VERIFY: Controls are buttons with names; interrupting and ending the call work from the keyboard.
+        - VERIFY: The transcript updates in an `aria-live` region.
+
+        **Security:**
+        - SECURITY: No secrets in client code. No `innerHTML` with transcript or model text; use `textContent`.
+
+    - path: "src/**/*.spec.ts"
+      instructions: |
+        ## Test Files Review
+
+        **Structure:**
+        - VERIFY: Unit tests use AAA (Arrange, Act, Assert); `it`, not `test`.
+        - VERIFY: `it.each` for parameterized cases.
+        - REJECT: `it.only` or `describe.only` left in code.
+
+        **Scope:**
+        - REJECT: A test in the default suite that calls the live EspoCRM demo or the Claude API. Those checks live in separate, explicitly named scripts.
+        - VERIFY: Only the external layer is faked (the Claude stream, the browser page, the WebSocket), not the module under test.
+        - VERIFY: Interruption tests cover an abort while streaming, an abort between tool calls, and pending tool results.
+
+    - path: "{package.json,pnpm-workspace.yaml}"
+      instructions: |
+        ## Dependency Policy Review
+
+        - REJECT: Lowering `minimumReleaseAge`, or a `minimumReleaseAgeExclude` / `trustPolicyExclude` entry without a comment and an exact version.
+        - REJECT: Turning off `blockExoticSubdeps`, `engineStrict` or `saveExact`.
+        - REJECT: A build script allowed (`allowBuilds: true`) without a reason in the PR description.
+        - REJECT: A version range (`^`, `~`) instead of an exact version.
+        - REJECT: `overrides` added only to silence an audit finding.
+        - FLAG (one PR-level note): a dependency change mixed with feature work. Policy changes, audit fixes and version bumps go in separate PRs.
+
+    - path: ".github/workflows/**"
+      instructions: |
+        ## CI Review
+
+        - REJECT: A third-party action referenced by tag or branch instead of a full commit SHA with the version in a comment.
+        - REJECT: Permissions wider than the job needs (default `contents: read`).
+        - SECURITY: Secrets printed to logs, or untrusted PR input (titles, branch names) interpolated into `run:` scripts.
+
+    - path: "openspec/**/*.md"
+      instructions: |
+        ## OpenSpec Review
+
+        - VERIFY: Requirements use SHALL/MUST, and each has at least one `#### Scenario` with WHEN/THEN.
+        - VERIFY: Tasks are `- [ ] X.Y` checkboxes, grouped by the PR they land in.
+        - VERIFY: Each new dependency in `design.md` names its purpose and the rejected alternative.
+        - FLAG: A statement that contradicts the code or another document of the same change.
+
+    - path: "**/*.ts"
+      instructions: |
+        ## General Code Review Standards
+
+        **Type Safety:**
+        - REJECT: Usage of `any`, `@ts-ignore`, `@ts-expect-error` or lint suppressions.
+        - REJECT: Type assertions (`as`) without clear necessity.
+        - VERIFY: SDK types (`Anthropic.MessageParam`, `Anthropic.ToolUseBlock`, Playwright `Locator`) instead of redefined shapes.
+
+        **Async:**
+        - REJECT: Floating promises: every promise is awaited, returned, or handled with `.catch` / `void` and a reason.
+        - VERIFY: Long-running work accepts an `AbortSignal` where the user can interrupt it.
+
+        **Naming Conventions:**
+        - REJECT: File and directory names not in kebab-case.
+        - REJECT: Types not in PascalCase; variables and functions not in camelCase.
+        - VERIFY: Named exports, not default exports.
+
+        **Code Quality:**
+        - REJECT: Functions with cognitive complexity > 15.
+        - REJECT: Enums (use `as const` objects).
+        - REJECT: Conditionals without curly braces.
+        - VERIFY: No unnecessary code duplication.
+
+        **Final Checks:**
+        - VERIFY: Existing test assertions updated when behavior changes.
+        - FLAG (one PR-level note, never an inline comment): only when an existing assertion was removed or weakened, name the spec and the assertion.
+
+    - path: "**/*.ts"
+      instructions: |
+        ## Repo facts (do not flag these)
+
+        - The EspoCRM demo (demo.us.espocrm.com) is a shared public demo with no password for the admin user. Logging in without credentials is expected.
+        - Short fixed delays in the browser driver that pace the visible cursor and typing are intentional; only waits for app state must use locators.
+        - Tool inputs are validated with zod although the API sends a schema: with `eager_input_streaming` the API does not validate inputs, so the client check is required, not redundant.
+        - pnpm 12 ignores `engine-strict` and `save-exact` in `.npmrc`; they are set in `pnpm-workspace.yaml` on purpose.
+knowledge_base:
+  code_guidelines:
+    filePatterns:
+      - files: "docs/definition-of-done.md"
+        applyTo: "src/**"
+chat:
+  auto_reply: true
