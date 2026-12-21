@@ -263,21 +263,31 @@
         );
       };
 
+      const optionText = (voice) =>
+        `${voice.name} (${voice.lang}) ${voice.localService ? "local" : "network"}`;
       const fillVoices = () => {
+        // getVoices() already returns the new list here: the old choice is read from its option.
+        const before = $("voice").selectedOptions[0]?.textContent ?? null;
         const voices = speechSynthesis.getVoices();
         $("voice").replaceChildren(
           ...voices.map((voice, index) => {
             const option = document.createElement("option");
             option.value = String(index);
-            option.textContent = `${voice.name} (${voice.lang}) ${voice.localService ? "local" : "network"}`;
+            option.textContent = optionText(voice);
             return option;
           }),
         );
+        // Keep the voice in use when the list refreshes; pick the preferred one otherwise.
+        const kept = voices.findIndex((voice) => optionText(voice) === before);
         const preferred = voices.findIndex(
           (voice) => voice.localService && voice.lang.startsWith("en"),
         );
-        if (preferred >= 0) {
-          $("voice").value = String(preferred);
+        if (kept >= 0 || preferred >= 0) {
+          $("voice").value = String(kept >= 0 ? kept : preferred);
+        }
+        // A refresh that still changes the voice starts a new run, like a change by hand.
+        if (before !== null && $("voice").selectedOptions[0]?.textContent !== before) {
+          newRun("voice list changed");
         }
       };
 
