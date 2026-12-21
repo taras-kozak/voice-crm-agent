@@ -82,7 +82,7 @@ While the agent speaks, the page SHALL ignore recognition results, interim and f
 
 ### Requirement: Transcript
 
-The transcript SHALL show the user's lines, the agent's spoken sentences and short action lines ("Filled first name, last name, email"), SHALL mark an agent sentence that was cut off, and SHALL be announced to screen readers. Every line MUST be inserted as text, never as markup.
+The transcript SHALL show the user's lines, the agent's spoken sentences and short action lines ("Filled first name, last name, email"), SHALL mark an agent sentence that was cut off, and SHALL be announced to screen readers. Every line MUST be inserted as text, never as markup. A new call SHALL start with an empty transcript.
 
 #### Scenario: Cut-off sentence
 
@@ -99,9 +99,24 @@ The transcript SHALL show the user's lines, the agent's spoken sentences and sho
 - **WHEN** an action line names an account called `<img src=x onerror=alert(1)>`
 - **THEN** the transcript shows those characters as text, and no element is created from them
 
+#### Scenario: Second call
+
+- **WHEN** the user starts a call after an earlier one ended
+- **THEN** the transcript holds only the new call's lines
+
 ### Requirement: Keyboard-operable controls
 
-Every control SHALL be a button or input with an accessible name, reachable with Tab, and the page SHALL release the microphone and stop speech when the call ends.
+Every enabled control SHALL be a button or input with an accessible name, reachable with Tab in the order it appears. When the server listens (`call_open`), focus SHALL move to the text input; when the call ends, to Start call. The page SHALL release the microphone and stop speech when the call ends.
+
+#### Scenario: Moving through the controls
+
+- **WHEN** a call starts and the user presses Tab
+- **THEN** focus starts in the text input and reaches Send, Interrupt and End call in that order, and Shift+Tab reaches the microphone
+
+#### Scenario: Call ended from the keyboard
+
+- **WHEN** the user presses End call
+- **THEN** focus moves to Start call
 
 #### Scenario: End call
 

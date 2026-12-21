@@ -883,6 +883,23 @@ describe("Given a local server without an access code", () => {
       expect(running.crmCalls[0]?.closed).toBe(true);
     });
   });
+
+  describe("when the CRM is open and the agent listens", () => {
+    it("then the page is told after call_started, and text it sends from then on reaches the agent", async () => {
+      const { connect, agents } = await given();
+      const page = await connect();
+      page.send({ type: "start_call" });
+
+      await page.next("call_open");
+      page.send({ type: "user_text", text: "Create a contact" });
+
+      await until(() => agents[0]?.received.includes("user_text:Create a contact") === true);
+      expect(page.messages.map((message) => message.type).slice(0, 2)).toEqual([
+        "call_started",
+        "call_open",
+      ]);
+    });
+  });
 });
 
 describe("Given a server without a Claude credential of its own", () => {

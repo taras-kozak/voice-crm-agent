@@ -1,10 +1,18 @@
 // The call page: one screen with the CRM view, the transcript and the controls.
 import type { ClientMessage, EndReason, ServerMessage } from "../server/protocol.ts";
+import { isWellFormedKey } from "../server/start-call-limits.ts";
 import { takeAccessCode } from "./access.ts";
 import { CallConnection } from "./connection.ts";
 import { FrameView } from "./frame-view.ts";
 import { pageLocators } from "./locators.ts";
-import { CONNECTION_LOST, ENDINGS, REFUSALS } from "./messages.ts";
+import {
+  CONNECTION_LOST,
+  ENDINGS,
+  KEY_MALFORMED,
+  NO_ANSWER,
+  NOT_SECURE,
+  REFUSALS,
+} from "./messages.ts";
 import { SilentSpeaker, type Speaker } from "./speaker.ts";
 import { Transcript } from "./transcript.ts";
 
@@ -44,22 +52,30 @@ const speaker: Speaker = new SilentSpeaker();
 
 let connection: CallConnection | undefined;
 let inCall = false;
+/** The server routes the page's text and interrupts: set by `call_open`, not `call_started`. */
+let listening = false;
 let keyPanelOpen = false;
 
 function setStatus(text: string): void {
   ui.status.textContent = text;
 }
 
+/** A closed panel forgets its key: nothing typed there outlives the panel. */
 function showKeyPanel(open: boolean): void {
   keyPanelOpen = open;
+  if (!open) {
+    ui.key.value = "";
+  }
   ui.keyPanel.hidden = !open;
   ui.ownKeyToggle.setAttribute("aria-expanded", String(open));
 }
 
-function setControls(enabled: boolean): void {
-  for (const control of [ui.textInput, ui.sendText, ui.interrupt, ui.endCall]) {
-    control.disabled = !enabled;
+/** End call works as soon as a call started; the rest once the server listens. */
+function setControls(state: "off" | "starting" | "listening"): void {
+  for (const control of [ui.textInput, ui.sendText, ui.interrupt]) {
+    control.disabled = state !== "listening";
   }
+  ui.endCall.disabled = state === "off";
 }
 
 function showStartMessage(text: string | undefined): void {
@@ -80,19 +96,22 @@ function send(message: ClientMessage): void {
   connection?.send(message);
 }
 
-/** Back to the state before a call. A key that was used is forgotten here. */
+/**
+ * Back to the state before a call. A key that was used is forgotten here. Before a call, the
+ * note says why none started; after one, why it ended.
+ */
 function leaveCall(note: string | undefined): void {
   const wasInCall = inCall;
   inCall = false;
+  listening = false;
   speaker.cancel();
   connection?.close();
   connection = undefined;
   frames.clear();
-  setControls(false);
+  setControls("off");
   ui.startCall.disabled = false;
   ui.startPanel.hidden = false;
   if (wasInCall) {
-    ui.key.value = "";
     showKeyPanel(false);
     showStartMessage(undefined);
     showVideo(undefined);
@@ -102,7 +121,12 @@ function leaveCall(note: string | undefined): void {
     }
   } else {
     setStatus("No call yet.");
+    if (note !== undefined) {
+      showStartMessage(note);
+    }
   }
+  // The control that had focus is hidden or disabled now: hand focus to the next step.
+  (keyPanelOpen ? ui.key : ui.startCall).focus();
 }
 
 function refuse(type: keyof typeof REFUSALS, videoUrl?: string): void {
@@ -131,9 +155,16 @@ function onServerMessage(message: ServerMessage): void {
   switch (message.type) {
     case "call_started":
       inCall = true;
+      transcript.clear();
       ui.startPanel.hidden = true;
-      setControls(true);
+      setControls("starting");
       setStatus("Opening the CRM…");
+      ui.endCall.focus();
+      break;
+    case "call_open":
+      listening = true;
+      setControls("listening");
+      ui.textInput.focus();
       break;
     case "say":
       sayAloud(message.id, message.text);
@@ -145,13 +176,24 @@ function onServerMessage(message: ServerMessage): void {
       endedBy(message.reason);
       break;
     case "error":
+      // After a call started the server may still fail it: the reason stays on screen.
+      if (inCall) {
+        leaveCall(ENDINGS.error);
+      }
       showStartMessage(message.message);
       break;
     case "budget_spent":
       refuse(message.type, message.videoUrl);
       break;
-    default:
+    case "denied":
+    case "busy":
+    case "key_required":
+    case "key_rejected":
       refuse(message.type);
+      break;
+    default:
+      // A type this page does not know (a newer server): nothing to show.
+      break;
   }
 }
 
@@ -160,20 +202,39 @@ function startCall(): void {
     return;
   }
   const key = keyPanelOpen ? ui.key.value.trim() : "";
+  showVideo(undefined);
+  // Credentials travel only over an encrypted socket; loopback counts as secure, for development.
+  if (!window.isSecureContext && (accessCode !== undefined || key !== "")) {
+    showStartMessage(NOT_SECURE);
+    return;
+  }
+  // The server drops a start it cannot parse, so a key that cannot be right never leaves.
+  if (key !== "" && !isWellFormedKey(key)) {
+    showStartMessage(KEY_MALFORMED);
+    ui.key.focus();
+    return;
+  }
   ui.startCall.disabled = true;
   showStartMessage(undefined);
-  showVideo(undefined);
   setStatus("Connecting…");
-  connection = new CallConnection(
+  let answered = false;
+  // Events of an earlier call's socket can still arrive while the next call opens: each
+  // handler acts only while its own connection is the current one.
+  const own: CallConnection = new CallConnection(
     {
       type: "start_call",
       ...(accessCode === undefined ? {} : { code: accessCode }),
       ...(key === "" ? {} : { key }),
     },
     {
-      message: onServerMessage,
+      message: (message) => {
+        if (connection === own) {
+          answered = true;
+          onServerMessage(message);
+        }
+      },
       frame: (jpeg) => {
-        if (inCall) {
+        if (connection === own && inCall) {
           setStatus("In call.");
           frames.show(jpeg, () => {
             send({ type: "frame_ack" });
@@ -181,17 +242,23 @@ function startCall(): void {
         }
       },
       closed: () => {
-        if (connection !== undefined) {
-          leaveCall(inCall ? CONNECTION_LOST : undefined);
+        if (connection !== own) {
+          return;
+        }
+        if (inCall) {
+          leaveCall(CONNECTION_LOST);
+        } else {
+          leaveCall(answered ? undefined : NO_ANSWER);
         }
       },
     },
   );
+  connection = own;
 }
 
 /** The same path for the button, the Escape key and (later) the user's voice. */
 function interrupt(): void {
-  if (!inCall) {
+  if (!listening) {
     return;
   }
   const heard = speaker.cancel();
@@ -204,7 +271,7 @@ function interrupt(): void {
 
 function sendTypedText(): void {
   const text = ui.textInput.value.trim();
-  if (!inCall || text === "") {
+  if (!listening || text === "") {
     return;
   }
   if (speaker.speaking) {
@@ -232,7 +299,8 @@ ui.endCall.addEventListener("click", () => {
   leaveCall(ENDINGS.user);
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") {
+  // A held key repeats, and Escape during composition only cancels the composition.
+  if (event.key === "Escape" && !event.repeat && !event.isComposing) {
     interrupt();
   }
 });

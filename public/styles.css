@@ -66,10 +66,11 @@ h2 {
   position: relative;
   min-height: 0;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  /* "safe": content taller than the screen starts at its top and scrolls, never cut off. */
+  align-items: safe center;
+  justify-content: safe center;
   background: var(--panel);
-  overflow: hidden;
+  overflow: auto;
 }
 
 .frame {

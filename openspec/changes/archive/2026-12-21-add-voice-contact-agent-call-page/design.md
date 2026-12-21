@@ -15,7 +15,7 @@ The page code has its own `tsconfig.json` with the DOM types; the server's has n
 
 ### The code and the key never rest anywhere
 
-The access code is read from the fragment once, and the fragment is removed with `history.replaceState`, so the code is not in the address bar, the history entry or a copied link. The visitor's key lives in the password field and in the one `start_call` message; the page empties the field when the call ends. Neither value is written to local storage or session storage, and the page's policy allows connections to its own origin only.
+The access code is read from the fragment once, and the fragment is removed with `history.replaceState`, so the code is not in the address bar, the history entry or a copied link. The browser's history list may still hold the link as it was opened, and a reload starts without the code: the page asks for the full link again rather than store it. The visitor's key lives in the password field and in the one `start_call` message; the page empties the field when the call ends or the field is closed. Neither value is written to local storage or session storage, and the page's policy allows connections to its own origin only.
 
 ### Speech is a seam
 

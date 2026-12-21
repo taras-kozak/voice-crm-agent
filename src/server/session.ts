@@ -322,6 +322,7 @@ export class CallSession {
       return;
     }
     this.state = "open";
+    this.send({ type: "call_open" });
     this.armIdleTimer();
     this.durationTimer = setTimeout(() => {
       this.finish("duration");

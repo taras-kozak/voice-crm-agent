@@ -19,6 +19,11 @@ export class Transcript {
     this.list = list;
   }
 
+  /** A new call starts with an empty transcript. */
+  clear(): void {
+    this.list.replaceChildren();
+  }
+
   add(role: LineRole, text: string): TranscriptLine {
     const item = document.createElement("li");
     item.className = role;

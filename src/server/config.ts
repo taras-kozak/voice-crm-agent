@@ -1,7 +1,7 @@
 // Reads and validates the environment. Every setting has a default that suits a local run.
 import { z } from "zod";
 
-import { MAX_ACCESS_CODE_LENGTH } from "./protocol.ts";
+import { MAX_ACCESS_CODE_LENGTH } from "./start-call-limits.ts";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 const MIN_ACCESS_CODE_LENGTH = 20;

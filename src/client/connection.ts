@@ -12,6 +12,16 @@ function socketAddress(location: Location): string {
   return `${scheme}//${location.host}/ws`;
 }
 
+/** Text that is not JSON is dropped. */
+function parseMessage(text: string): ServerMessage | undefined {
+  try {
+    // The page trusts its own server for the shape; the type is checked by the compiler.
+    return JSON.parse(text) as ServerMessage;
+  } catch {
+    return undefined;
+  }
+}
+
 export class CallConnection {
   private readonly socket: WebSocket;
 
@@ -26,8 +36,10 @@ export class CallConnection {
       if (event.data instanceof ArrayBuffer) {
         handlers.frame(event.data);
       } else if (typeof event.data === "string") {
-        // The page trusts its own server for the shape; the type is checked by the compiler.
-        handlers.message(JSON.parse(event.data) as ServerMessage);
+        const message = parseMessage(event.data);
+        if (message !== undefined) {
+          handlers.message(message);
+        }
       }
     });
     this.socket.addEventListener("close", () => {

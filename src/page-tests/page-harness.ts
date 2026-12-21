@@ -10,6 +10,9 @@ import { chromium, type Browser } from "playwright";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
+/** A name the browser resolves to the loopback address: a page there is not a secure context. */
+export const PLAIN_HTTP_HOST = "plain-http.test";
+
 /** A 1 × 1 JPEG: the smallest frame an <img> can decode. */
 export const TINY_JPEG = Buffer.from(
   "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k=",
@@ -35,7 +38,9 @@ export async function buildPageAndBrowser(): Promise<BuiltPage> {
     outfile: path.join(publicDir, "build", "main.js"),
     logLevel: "silent",
   });
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({
+    args: [`--host-resolver-rules=MAP ${PLAIN_HTTP_HOST} 127.0.0.1`],
+  });
   return {
     publicDir,
     browser,

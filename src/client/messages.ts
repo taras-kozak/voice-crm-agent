@@ -28,3 +28,12 @@ export const ENDINGS: Record<EndReason, string> = {
 };
 
 export const CONNECTION_LOST = "The connection to the server was lost.";
+
+export const NO_ANSWER =
+  "The server did not answer, so the call could not start. Please try again in a moment.";
+
+export const NOT_SECURE =
+  "This page was opened without HTTPS, so it does not send the access code or a key. Open the https:// link instead.";
+
+export const KEY_MALFORMED =
+  "This does not look like a Claude API key. Check that the whole key is pasted and try again.";
