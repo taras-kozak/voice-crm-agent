@@ -1,4 +1,10 @@
-## ADDED Requirements
+# crm-browser-driver Specification
+
+## Purpose
+
+How the agent acts in EspoCRM: one browser action per step of the create-contact workflow, each reporting what the page shows afterwards, a save that is verified against the stored record, and limits on where the browser may go.
+
+## Requirements
 
 ### Requirement: Log into the EspoCRM demo
 
@@ -73,7 +79,7 @@ The driver SHALL link an account only by choosing an existing account from the E
 
 ### Requirement: Save and verify
 
-The driver SHALL save only through the form's Save button. It SHALL read the form just before the click, move the cursor to the button, check the abort signal once more, and only then click. After the click it SHALL wait for either the record view or an error shown by EspoCRM, SHALL read the stored record back through EspoCRM's REST API in the same browser session before reporting success, and SHALL compare each stored value with the value the form held. When the click was made but the stored record could not be read back, the result SHALL be `unknown`, never a success or a plain failure.
+The driver SHALL save only through the form's Save button. It SHALL read the form just before the click, move the cursor to the button, check the abort signal once more, and only then click. After the click it SHALL wait for either the record view or an error shown by EspoCRM, SHALL read the stored record back through EspoCRM's REST API in the same browser session before reporting success, and SHALL compare each stored value with the value the form held.
 
 #### Scenario: Saved
 
@@ -89,11 +95,6 @@ The driver SHALL save only through the form's Save button. It SHALL read the for
 
 - **WHEN** the abort signal fires while the cursor moves to the Save button
 - **THEN** Save is not clicked, and the result says the contact was not saved
-
-#### Scenario: Save not confirmed
-
-- **WHEN** Save was clicked, and neither the record view nor an error appears in time, or the read of the stored record fails
-- **THEN** the result is `unknown`: it says the contact may be stored and carries the record id when the browser showed one
 
 #### Scenario: Validation error
 
@@ -134,29 +135,9 @@ The driver SHALL show a cursor overlay inside the page that moves to each elemen
 
 ### Requirement: Live check leaves the demo clean
 
-The live check SHALL create its contact under a name that is unique to the run, and SHALL delete every contact under that name through EspoCRM's REST API at the end of the run, whether the run passed or failed, unless it is asked to keep the record. After a save that ended as `unknown`, the check SHALL repeat the search until it finds the contact or the action timeout has passed, and SHALL NOT take an empty search as proof that nothing was stored. When the cleanup fails or stays unproven, the check SHALL fail and name what is left, or the name to search for.
+The live check SHALL create its contact under a name that is unique to the run, and SHALL delete that contact through EspoCRM's REST API after verifying it, unless it is asked to keep the record.
 
 #### Scenario: Three runs in a row
 
 - **WHEN** `pnpm check:live` runs three times in a row
 - **THEN** no run meets the duplicate dialog, and no contact of the three stays in the demo
-
-#### Scenario: Verification fails after the save
-
-- **WHEN** the contact is stored and the check then fails before verifying it
-- **THEN** the cleanup finds the contact by the run's name and deletes it, and the check still reports its first failure
-
-#### Scenario: Save finishes after the first search
-
-- **WHEN** the save ended as `unknown`, the first search finds nothing, and EspoCRM stores the contact a moment later
-- **THEN** a repeated search finds the contact and deletes it
-
-#### Scenario: Unknown save and nothing found
-
-- **WHEN** the save ended as `unknown` and no search finds the contact before the action timeout passes
-- **THEN** the check fails and prints the run's name to look for
-
-#### Scenario: Delete fails
-
-- **WHEN** EspoCRM refuses to delete the run's contact
-- **THEN** the check fails and prints the address of the record that is left
