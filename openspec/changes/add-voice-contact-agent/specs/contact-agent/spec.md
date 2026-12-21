@@ -69,7 +69,7 @@ The `save_contact` tool SHALL require a `user_confirmation` field quoting the us
 2. The quote appears (ignoring case and punctuation) in a user message received after that read-back ended.
 3. That message is the latest user message.
 4. That message holds no word of refusal or delay: "no", "not", "don't", "do not", "wait", "stop", "hold", "cancel", "change", "myself".
-5. That message, without case and punctuation, is made only of these words and phrases, at least one of them: "yes", "yeah", "yep", "sure", "okay", "ok", "correct", "right", "that's right", "looks good", "go ahead", "confirm", "please", "thanks", "save", "save it", "save the contact".
+5. That message, without case and punctuation, is made only of these words and phrases, with at least one of them, plus the optional "please" and "thanks": "yes", "yeah", "yep", "sure", "okay", "ok", "correct", "right", "that's right", "looks good", "go ahead", "confirm", "save", "save it", "save the contact".
 
 #### Scenario: Confirmed
 
@@ -104,6 +104,11 @@ The `save_contact` tool SHALL require a `user_confirmation` field quoting the us
 #### Scenario: The user says they will save it
 
 - **WHEN** the read-back was heard to its end, the user then said "Yes, I'll save it", and the model calls `save_contact` with `user_confirmation: "save it"`
+- **THEN** the save does not run, and the `tool_result` says the message is not a confirmation
+
+#### Scenario: Politeness alone
+
+- **WHEN** the read-back was heard to its end, the user then said "Thanks", and the model calls `save_contact` with `user_confirmation: "Thanks"`
 - **THEN** the save does not run, and the `tool_result` says the message is not a confirmation
 
 #### Scenario: No read-back heard
