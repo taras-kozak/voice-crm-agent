@@ -1,0 +1,60 @@
+# dependency-supply-chain Specification
+
+## Purpose
+
+TBD - created by archiving change set-up-repository-dependencies-and-checks. Update Purpose after archive.
+
+## Requirements
+
+### Requirement: Only aged registry releases are installed
+
+The workspace SHALL install only package versions published at least 3 days earlier (`minimumReleaseAge: 4320`). Transitive dependencies SHALL come only from the configured registry (`blockExoticSubdeps: true`). pnpm does not apply that setting to direct dependencies, so `pnpm deps:check` SHALL fail when an entry in `package.json` `dependencies` or `devDependencies` is not an exact registry version (`scripts/check-dependency-specifiers.ts`).
+
+#### Scenario: A version younger than 3 days is requested
+
+- **WHEN** `pnpm add` or `pnpm install` resolves a version published less than 3 days ago
+- **THEN** the install fails with `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`
+- **AND** `pnpm-workspace.yaml` gains no `minimumReleaseAgeExclude` entry without a comment and an exact version
+
+#### Scenario: A sub-dependency points at a git or tarball URL
+
+- **WHEN** a dependency's own dependency resolves to anything other than the registry
+- **THEN** the install fails
+
+#### Scenario: A direct dependency points at a git URL, tarball or local path
+
+- **WHEN** `package.json` lists a dependency as `github:owner/repo`, a tarball URL or `file:../local`
+- **THEN** `pnpm deps:check` fails and names the dependency
+
+### Requirement: Provenance downgrades are refused
+
+The workspace SHALL refuse a version that lost the provenance or trusted-publisher evidence an earlier version had (`trustPolicy: no-downgrade`), for versions published within the last 30 days (`trustPolicyIgnoreAfter: 43200`).
+
+#### Scenario: A new version lacks provenance its predecessor had
+
+- **WHEN** a version published in the last 30 days has weaker provenance than an earlier version of the same package
+- **THEN** the install fails with `TRUST_DOWNGRADE`
+- **AND** `pnpm-workspace.yaml` gains no `trustPolicyExclude` entry without a comment that names the maintainer's approval
+
+### Requirement: Dependency build scripts are off unless approved
+
+Dependency install scripts SHALL NOT run unless the package is listed as `true` under `allowBuilds`. A package with a build script that is not listed SHALL be added as `false`.
+
+#### Scenario: A new dependency ships a postinstall script
+
+- **WHEN** an install reports an ignored build script
+- **THEN** `allowBuilds` lists the package, as `false` unless the pull request description gives the reason for `true`
+
+### Requirement: Versions and toolchain are pinned
+
+`package.json` SHALL list exact dependency versions (no `^` or `~`), and `pnpm add` SHALL save exact versions (`saveExact: true`). `.nvmrc` SHALL pin the Node version and the `packageManager` field SHALL pin the pnpm version. `engines` SHALL set the minimum Node and pnpm versions, and an install below them SHALL fail (`engineStrict: true`). `saveExact` and `engineStrict` SHALL live in `pnpm-workspace.yaml`, because pnpm 12 ignores them in `.npmrc`.
+
+#### Scenario: A dependency is added
+
+- **WHEN** a contributor runs `pnpm add <package>`
+- **THEN** `package.json` records the exact resolved version
+
+#### Scenario: Install on an older Node version
+
+- **WHEN** `pnpm install` runs on a Node version below the `engines` minimum
+- **THEN** the install fails instead of warning

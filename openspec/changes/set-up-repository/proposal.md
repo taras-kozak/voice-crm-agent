@@ -1,5 +1,7 @@
 ## Why
 
+Status: the supply-chain policy and the code quality checks are done and archived as `2026-12-21-set-up-repository-dependencies-and-checks`. Git hooks, CI, Dependabot and the repository documents are open.
+
 This repository is a take-home demo for a hiring team that will read the code as well as run the agent. A well-run repository is part of the deliverable: safe dependency handling, consistent code, checks that run before code reaches `main`, and documents that explain how to work in it. Setting this up before the agent code means every later change goes through the same gates.
 
 ## What Changes
@@ -17,8 +19,7 @@ This repository is a take-home demo for a hiring team that will read the code as
 
 ### New Capabilities
 
-- `dependency-supply-chain`: how dependencies are admitted and kept up to date: pnpm policy, exact versions, engines, audit, Dependabot.
-- `code-quality-checks`: the local check commands (typecheck, format, lint, dependency check, tests) and their configuration.
+- `dependency-supply-chain`: the open part, vulnerability reporting and Dependabot updates. The policy itself is archived as `2026-12-21-set-up-repository-dependencies-and-checks`.
 - `git-hooks`: what runs on commit and on push, and when the hooks are skipped.
 - `continuous-integration`: the pull request workflow and its security settings.
 - `repository-docs`: the documents a reviewer or contributor (human or AI agent) needs to run and work in the repository.
