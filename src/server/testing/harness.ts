@@ -96,7 +96,7 @@ class FakeCrmCall implements CrmCall {
   }
 
   /** The browser repainted: a new frame is ready. */
-  repaint(frame: string): void {
+  repaint(frame: string | Buffer): void {
     this.gate?.offer(Buffer.from(frame));
   }
 
@@ -207,6 +207,8 @@ export interface TestServerOptions {
   createAgent?: CreateAgent;
   /** The default agent says a goodbye when the call ends and waits until it was spoken. */
   agentSaysGoodbye?: boolean;
+  /** Serve this folder instead of the one-line test page, and allow the server's own origin. */
+  publicDir?: string;
 }
 
 class TestPage {
@@ -330,16 +332,22 @@ export interface TestServer {
 }
 
 export async function startTestServer(options: TestServerOptions = {}): Promise<TestServer> {
-  // The page's folder, with a script and a text file in it, another script right outside it, and
-  // a link to that one.
-  const root = await mkdtemp(path.join(tmpdir(), "voice-crm-"));
-  const publicDir = path.join(root, "public");
-  await mkdir(publicDir);
-  await writeFile(path.join(publicDir, "index.html"), PAGE_HTML);
-  await writeFile(path.join(publicDir, "app.js"), PAGE_SCRIPT);
-  await writeFile(path.join(publicDir, UNUSED_TYPE_FILE), "notes");
-  await writeFile(path.join(root, OUTSIDE_SCRIPT), PAGE_SCRIPT);
-  await symlink(path.join(root, OUTSIDE_SCRIPT), path.join(publicDir, LINK_TO_OUTSIDE));
+  // The built page when given; otherwise a one-line page with a script and a text file in its
+  // folder, another script right outside it, and a link to that one.
+  let root: string | undefined;
+  let publicDir: string;
+  if (options.publicDir === undefined) {
+    root = await mkdtemp(path.join(tmpdir(), "voice-crm-"));
+    publicDir = path.join(root, "public");
+    await mkdir(publicDir);
+    await writeFile(path.join(publicDir, "index.html"), PAGE_HTML);
+    await writeFile(path.join(publicDir, "app.js"), PAGE_SCRIPT);
+    await writeFile(path.join(publicDir, UNUSED_TYPE_FILE), "notes");
+    await writeFile(path.join(root, OUTSIDE_SCRIPT), PAGE_SCRIPT);
+    await symlink(path.join(root, OUTSIDE_SCRIPT), path.join(publicDir, LINK_TO_OUTSIDE));
+  } else {
+    publicDir = options.publicDir;
+  }
   const config: Config = {
     ...loadConfig({ ALLOWED_ORIGINS: PAGE_ORIGIN, ...options.environment }),
     ...options.config,
@@ -395,6 +403,9 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     server.http.listen(0, "127.0.0.1", resolve);
   });
   const { port } = server.http.address() as AddressInfo;
+  if (options.publicDir !== undefined) {
+    config.allowedOrigins.push(`http://127.0.0.1:${port}`);
+  }
 
   return {
     address: `http://127.0.0.1:${port}`,
@@ -423,7 +434,9 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
         page.close();
       }
       await server.close();
-      await rm(root, { recursive: true, force: true });
+      if (root !== undefined) {
+        await rm(root, { recursive: true, force: true });
+      }
     },
   };
 }
