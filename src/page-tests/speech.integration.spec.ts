@@ -9,7 +9,7 @@ import {
   type TestServerOptions,
 } from "../server/testing/harness.ts";
 import { buildPageAndBrowser, type BuiltPage } from "./page-harness.ts";
-import { NO_SPEECH_SYNTHESIS, SPEECH_STAND_IN } from "./speech-stand-in.ts";
+import { NO_SPEECH_RECOGNITION, NO_SPEECH_SYNTHESIS, SPEECH_STAND_IN } from "./speech-stand-in.ts";
 
 const SENTENCE = "The contact is Anna Kovalenko";
 const NEXT_SENTENCE = "Shall I save it?";
@@ -32,7 +32,7 @@ async function openCall(
   const started = await startTestServer({ ...options, publicDir: built.publicDir });
   server = started;
   context = await built.browser.newContext({ viewport: { width: 1440, height: 900 } });
-  await context.addInitScript(speech);
+  await context.addInitScript(speech + NO_SPEECH_RECOGNITION);
   const page = await context.newPage();
   await page.goto(`${started.address}/`);
   await page.locator(`#${ids.startCall}`).click();

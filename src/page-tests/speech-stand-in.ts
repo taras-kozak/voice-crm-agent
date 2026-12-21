@@ -109,3 +109,83 @@ export const NO_SPEECH_SYNTHESIS = `
   delete window.speechSynthesis;
   delete window.SpeechSynthesisUtterance;
 `;
+
+/**
+ * A recognizer that hears what the test tells it to. In the page: `window.recognitionStandIn`.
+ * `hear(text, isFinal)` delivers a result, `end()` ends the run as the browser does after a
+ * silence, `fail(error)` ends it with an error, `block()` makes every start fail as it does
+ * when the user refuses the microphone.
+ */
+export const RECOGNITION_STAND_IN = `
+(() => {
+  const state = { starts: 0, running: false, blocked: false, settings: null };
+  let active;
+  const stop = (recognition) => {
+    if (active === recognition) {
+      active = undefined;
+      state.running = false;
+    }
+  };
+  class Recognition {
+    constructor() {
+      this.continuous = false;
+      this.interimResults = false;
+      this.lang = "";
+      this.onresult = null;
+      this.onerror = null;
+      this.onend = null;
+    }
+    start() {
+      state.starts += 1;
+      if (state.blocked) {
+        setTimeout(() => {
+          this.onerror?.({ error: "not-allowed" });
+          this.onend?.();
+        }, 0);
+        return;
+      }
+      active = this;
+      state.running = true;
+      state.settings = {
+        continuous: this.continuous,
+        interimResults: this.interimResults,
+        lang: this.lang,
+      };
+    }
+    abort() {
+      stop(this);
+      setTimeout(() => this.onend?.(), 0);
+    }
+  }
+  for (const name of ["SpeechRecognition", "webkitSpeechRecognition"]) {
+    Object.defineProperty(window, name, { value: Recognition, configurable: true });
+  }
+  window.recognitionStandIn = {
+    state,
+    block: () => {
+      state.blocked = true;
+    },
+    hear: (text, isFinal) => {
+      const result = Object.assign([{ transcript: text, confidence: 1 }], { isFinal });
+      active?.onresult?.({ resultIndex: 0, results: [result] });
+    },
+    end: () => {
+      const ended = active;
+      stop(ended);
+      ended?.onend?.();
+    },
+    fail: (error) => {
+      const failed = active;
+      failed?.onerror?.({ error });
+      stop(failed);
+      failed?.onend?.();
+    },
+  };
+})();
+`;
+
+/** A browser that has no speech recognition at all. */
+export const NO_SPEECH_RECOGNITION = `
+  delete window.SpeechRecognition;
+  delete window.webkitSpeechRecognition;
+`;
