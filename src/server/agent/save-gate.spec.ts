@@ -77,26 +77,52 @@ describe("checkSave", () => {
 
   it.each([
     "Don't save it yet",
+    "Dont save it",
     "No, save it later",
+    "Nope, save it",
+    "Nah, save it",
+    "Never mind, save it",
     "Wait, save it in a minute",
     "Do not save it",
     "I can't confirm, hold on",
     "Doesn’t look right, save nothing",
     "Stop, cancel that save",
-    "Okay but change the email first",
-  ])("refuses %j, which holds a word of refusal or delay", (said) => {
+    "Save it later",
+    "ok let me check",
+    "Okay, hang on a second",
+  ])("refuses %j, which refuses or puts off the save", (said) => {
     expect(reasonFor(afterReadBack(said), said)).toBe("not_a_confirmation");
   });
 
-  it.each(["What happens next?", "Shall I save it?", "How do I save it?", "Yes, which email?"])(
-    "refuses %j, which is a question",
-    (said) => {
-      expect(reasonFor(afterReadBack(said), said)).toBe("not_a_confirmation");
-    },
-  );
+  it.each([
+    "Okay but change the email first",
+    "Yes, but the phone is wrong",
+    "Okay, and her phone is 555 1234",
+  ])("refuses %j, which asks for a change", (said) => {
+    expect(reasonFor(afterReadBack(said), said)).toBe("not_a_confirmation");
+  });
 
-  it.each(["That is Anna", "Mm", "It looks fine to me"])(
-    "refuses %j, which holds no word of consent",
+  it.each([
+    "What happens next?",
+    "Shall I save it?",
+    "How do I save it?",
+    "Yes, which email?",
+    "Yes, what's next?",
+    "Yes, what’s next",
+    "Is the email correct",
+    "Are you sure",
+    "Can you save it",
+    "Should I save it",
+    "Is that correct",
+    "Is it all good",
+    "Do you confirm",
+    "sure?",
+  ])("refuses %j, which is a question", (said) => {
+    expect(reasonFor(afterReadBack(said), said)).toBe("not_a_confirmation");
+  });
+
+  it.each(["That is Anna", "Mm", "It looks fine to me", "Thanks", "Так, зберігай"])(
+    "refuses %j, which holds no word of consent the check knows",
     (said) => {
       expect(reasonFor(afterReadBack(said), said)).toBe("not_a_confirmation");
     },
@@ -106,21 +132,50 @@ describe("checkSave", () => {
     "Yes",
     "yeah go on",
     "Yep.",
+    "Yup",
     "Sure",
     "Okay",
     "OK, save",
+    "Alright",
     "That's correct",
+    "That’s right",
+    "Perfect",
+    "Absolutely",
+    "Confirmed",
+    "Sounds good",
+    "All good, thanks",
     "Save it",
     "Go ahead",
     "I confirm",
+    "Do it",
+    "Please do",
+    "Go for it",
+    "Yes, please do it now",
   ])("allows %j", (said) => {
     expect(reasonFor(afterReadBack(said), said)).toBe("allowed");
   });
 
-  it("tells the model what to do next when it refuses", () => {
-    const decision = checkSave(afterReadBack("Hmm"), "Hmm");
+  it("refuses a quote that is not itself the permission", () => {
+    const state = afterReadBack("Save it");
 
-    expect(decision.allowed).toBe(false);
-    expect(decision.allowed ? "" : decision.message).not.toBe("");
+    expect(reasonFor(state, "it")).toBe("not_a_confirmation");
   });
+
+  // The tool's name is a contract with the model: a refusal names it only when the user has
+  // not heard the current details, so an unclear answer does not cost a second read-back.
+  it.each([
+    ["no read-back was heard", { ...afterReadBack("Yes"), readBack: undefined }, "Yes", true],
+    ["the form changed since", { ...afterReadBack("Yes"), formVersion: 4 }, "Yes", true],
+    ["the answer was unclear", afterReadBack("Hmm, maybe"), "Hmm, maybe", false],
+    ["the quote was never said", afterReadBack("Hmm"), "Yes", false],
+    ["the quote is not the latest message", afterReadBack("Yes", "Hmm"), "Yes", false],
+  ])(
+    "when %s, tells the model whether to call read_back again",
+    (_case, state: SaveGateState, quote, again) => {
+      const decision = checkSave(state, quote);
+
+      expect(decision.allowed).toBe(false);
+      expect(decision.allowed ? "" : decision.message.includes("read_back")).toBe(again);
+    },
+  );
 });

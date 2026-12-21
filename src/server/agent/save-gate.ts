@@ -29,42 +29,94 @@ export type SaveDecision =
   | { allowed: true }
   | { allowed: false; reason: RefusalReason; message: string };
 
-const REFUSAL_WORDS = new Set([
-  "no",
-  "nope",
-  "nah",
-  "not",
-  "never",
-  "don't",
-  "dont",
-  "wait",
-  "stop",
-  "hold",
-  "cancel",
-  "change",
-]);
+/** Words that give permission to save. */
 const CONSENT_WORDS = new Set([
   "yes",
   "yeah",
   "yep",
+  "yup",
   "sure",
   "okay",
   "ok",
+  "alright",
   "correct",
+  "right",
+  "perfect",
+  "absolutely",
+  "fine",
+  "good",
   "save",
   "confirm",
+  "confirmed",
+  "ahead",
 ]);
-const CONSENT_PHRASES = [["go", "ahead"]];
-const QUESTION_WORDS = new Set(["what", "why", "how", "when", "where", "who", "which", "shall"]);
+/** Words that may sit around a consent word without changing what it means. */
+const FILLER_WORDS = new Set([
+  "please",
+  "it",
+  "now",
+  "go",
+  "on",
+  "do",
+  "that",
+  "that's",
+  "thats",
+  "this",
+  "is",
+  "it's",
+  "its",
+  "all",
+  "looks",
+  "sounds",
+  "great",
+  "the",
+  "contact",
+  "thanks",
+  "thank",
+  "you",
+  "i",
+  "so",
+  "just",
+  "everything",
+  "thing",
+]);
+/** Whole messages that give permission without a consent word. */
+const CONSENT_PHRASES = [
+  ["do", "it"],
+  ["please", "do"],
+  ["go", "for", "it"],
+];
+/** A message that opens with one of these asks something ("Is the email correct?"). */
+const QUESTION_OPENERS = new Set([
+  "is",
+  "are",
+  "am",
+  "can",
+  "could",
+  "should",
+  "would",
+  "will",
+  "do",
+  "does",
+  "did",
+  "shall",
+  "may",
+  "must",
+  "have",
+  "has",
+]);
 
-const ASK_AGAIN = "Call read_back, then ask the user whether to save, and wait for their answer.";
+const READ_BACK_FIRST =
+  "Call read_back, then ask the user whether to save, and wait for their answer.";
+const ASK_PLAINLY =
+  'The user has heard the current details, so do not read them back again: ask whether to save, and wait for a plain answer such as "Yes, save it".';
 
 const MESSAGES: Record<RefusalReason, string> = {
-  no_read_back: `Not saved: the user has not heard the current details to the end. ${ASK_AGAIN}`,
-  form_changed: `Not saved: the form changed after the last read-back, so the user has not heard what it holds now. ${ASK_AGAIN}`,
-  quote_not_found: `Not saved: no message from the user contains that quote. ${ASK_AGAIN}`,
-  not_latest: `Not saved: that quote is not from the user's latest message after the read-back. ${ASK_AGAIN}`,
-  not_a_confirmation: `Not saved: the user's latest message is not a clear permission to save. ${ASK_AGAIN}`,
+  no_read_back: `Not saved: the user has not heard the current details to the end. ${READ_BACK_FIRST}`,
+  form_changed: `Not saved: the form changed after the last read-back, so the user has not heard what it holds now. ${READ_BACK_FIRST}`,
+  quote_not_found: `Not saved: no message from the user contains that quote. ${ASK_PLAINLY}`,
+  not_latest: `Not saved: that quote is not from the user's latest message after the read-back. ${ASK_PLAINLY}`,
+  not_a_confirmation: `Not saved: the user's latest message is not a plain permission to save. ${ASK_PLAINLY}`,
 };
 
 /** Lower-case words, with punctuation dropped and apostrophes inside a word kept. */
@@ -80,15 +132,27 @@ function containsSequence(words: string[], sequence: string[]): boolean {
   return words.some((_, start) => sequence.every((word, offset) => words[start + offset] === word));
 }
 
-function refuses(words: string[]): boolean {
-  return words.some((word) => REFUSAL_WORDS.has(word) || word.endsWith("n't"));
-}
-
-function permits(words: string[]): boolean {
-  const consent =
-    words.some((word) => CONSENT_WORDS.has(word)) ||
-    CONSENT_PHRASES.some((phrase) => containsSequence(words, phrase));
-  return consent && !words.some((word) => QUESTION_WORDS.has(word));
+/**
+ * Plain permission to save: consent words or a consent phrase, with nothing beside them but
+ * filler. Anything else (a refusal, a delay, a correction, a question, a language the lists do
+ * not know) is not permission. The lists err towards refusing.
+ */
+function permits(text: string): boolean {
+  if (/[?\uFF1F]/u.test(text)) {
+    return false;
+  }
+  const words = wordsOf(text);
+  const phrases = CONSENT_PHRASES.filter((phrase) => containsSequence(words, phrase));
+  const opensWithPhrase = phrases.some((phrase) => phrase.every((word, at) => words[at] === word));
+  if (QUESTION_OPENERS.has(words[0] ?? "") && !opensWithPhrase) {
+    return false;
+  }
+  const allowed = (word: string) =>
+    CONSENT_WORDS.has(word) ||
+    FILLER_WORDS.has(word) ||
+    phrases.some((phrase) => phrase.includes(word));
+  const consents = phrases.length > 0 || words.some((word) => CONSENT_WORDS.has(word));
+  return consents && words.every(allowed);
 }
 
 function refuse(reason: RefusalReason): SaveDecision {
@@ -100,8 +164,10 @@ function refuse(reason: RefusalReason): SaveDecision {
  * 1. a read-back was heard to its end after the last change to the form;
  * 2. the quote appears in a user message received after that read-back ended;
  * 3. that message is the latest user message;
- * 4. it holds no word of refusal or delay;
- * 5. it holds a word of consent and no question word.
+ * 4. it is not a question: no question mark, and it does not open with a word such as "is"
+ *    or "can";
+ * 5. it is plain permission: a consent word or phrase, with nothing beside it but filler;
+ *    the quote is one too.
  */
 export function checkSave(state: SaveGateState, quote: string): SaveDecision {
   const { readBack, userMessages } = state;
@@ -120,8 +186,7 @@ export function checkSave(state: SaveGateState, quote: string): SaveDecision {
   if (holders[latest] !== true || latest < readBack.userMessagesBefore) {
     return refuse("not_latest");
   }
-  const words = wordsOf(userMessages[latest] ?? "");
-  if (refuses(words) || !permits(words)) {
+  if (!permits(userMessages[latest] ?? "") || !permits(quote)) {
     return refuse("not_a_confirmation");
   }
   return { allowed: true };
