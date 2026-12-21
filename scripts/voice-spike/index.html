@@ -70,9 +70,12 @@
     <p>
       Throwaway page for task group 1. Run it in Chrome twice, on laptop speakers and on headphones.
       For each run: press <b>Start listening</b>, then <b>Speak and listen</b>, stay silent for one
-      sentence, and talk over the next one. Then press <b>Build report</b> and paste the text into
-      the pull request. Changing the output or the voice starts a new run with empty counters, and
-      so does <b>New run</b>.
+      sentence, and talk over the next one with words the sentence doesn't hold (for example "no,
+      it's Hanna Petrenko"), since a result made mostly of the sentence's words counts as echo. On
+      speakers, also speak "Shall I save it?" in silence a few times and look for echo finals that
+      hold only its last words. Then press <b>Build report</b> and paste the text into the pull
+      request. Changing the output or the voice starts a new run with empty counters, and so does
+      <b>New run</b>.
     </p>
 
     <fieldset>
@@ -133,12 +136,14 @@
 
       const newStats = () => ({
         sentencesSpoken: 0,
-        voicesUsed: [],
+        // Per voice label: sentences, sentences with a boundary event, events, event names.
+        voices: new Map(),
         boundaryEvents: 0,
         sentencesWithBoundary: 0,
         echoInterim: 0,
         echoFinal: 0,
         otherInterimWhileSpeaking: 0,
+        finals: [],
         otherFinal: 0,
         lateEchoFinalDelaysMs: [],
         recognitionSelfEnds: 0,
@@ -154,16 +159,35 @@
 
       let recognition = null;
       let wantListening = false;
+      // A new run bumps this, and speech events of an earlier run are dropped.
+      let runId = 0;
       let recognitionStartedAt = 0;
       let speaking = null; // { text, startedAt, boundaries }
       let lastSpeechEndedAt = -1;
       let lastSpokenText = "";
 
+      // Recognition writes "I am" where the sentence says "I'm", and drops the possessive "'s".
+      const contractions = {
+        "i'm": "i am",
+        "it's": "it is",
+        "that's": "that is",
+        "what's": "what is",
+        "let's": "let us",
+        "don't": "do not",
+        "can't": "can not",
+        "won't": "will not",
+        "i'll": "i will",
+        "i've": "i have",
+        "you're": "you are",
+      };
       const words = (text) =>
         text
           .toLowerCase()
+          .replace(/[\u2018\u2019]/g, "'")
           .replace(/[^\p{L}\p{N}\s']/gu, " ")
           .split(/\s+/)
+          .flatMap((word) => (contractions[word] ?? word.replace(/'s$/, "")).split(" "))
+          .map((word) => word.replace(/'/g, ""))
           .filter(Boolean);
 
       // Share of the result's words that the spoken sentence holds.
@@ -195,17 +219,25 @@
       const renderCounters = () => {
         const rows = [
           ["Sentences spoken", stats.sentencesSpoken],
-          ["Voices used", stats.voicesUsed.join("; ") || "none"],
+          [
+            "Per voice: sentences / with a boundary event / boundary events (names)",
+            [...stats.voices]
+              .map(
+                ([label, v]) =>
+                  `${label}: ${v.sentences} / ${v.withBoundary} / ${v.events} (${[...v.names].join(", ") || "none"})`,
+              )
+              .join("; ") || "none",
+          ],
           ["Sentences with at least one boundary event", stats.sentencesWithBoundary],
           ["Boundary events", stats.boundaryEvents],
-          ["Interim results that match the spoken sentence (echo)", stats.echoInterim],
+          ["Phrases whose interim results matched the spoken sentence (echo)", stats.echoInterim],
           ["Final results that match the spoken sentence (echo)", stats.echoFinal],
           [
             "Delay of an echo's final result after the sentence ended, ms",
             stats.lateEchoFinalDelaysMs.join(", ") || "none",
           ],
           [
-            "Interim results with other words while speaking (barge-in)",
+            "Phrases with interim results of other words while speaking (barge-in)",
             stats.otherInterimWhileSpeaking,
           ],
           ["Final results with other words", stats.otherFinal],
@@ -249,15 +281,16 @@
         }
       };
 
-      // Stops a recognizer and drops its handlers, so its late events count nowhere.
-      const detach = (rec) => {
+      // Stops a recognizer and drops its handlers, so its late events count nowhere; its end is
+      // still logged, outside the counters.
+      const detach = (rec, reason) => {
         rec.onstart = null;
         rec.onaudiostart = null;
         rec.onspeechstart = null;
         rec.onspeechend = null;
         rec.onerror = null;
-        rec.onend = null;
         rec.onresult = null;
+        rec.onend = () => log("rec end", `${reason}, not counted`);
         rec.abort();
       };
 
@@ -267,17 +300,22 @@
           return;
         }
         if (recognition) {
-          detach(recognition);
+          detach(recognition, "replaced by a new recognizer");
         }
         const rec = new Recognition();
         recognition = rec;
         let runError = "";
+        // Chrome repeats an interim result on every update: count each phrase (result index) once.
+        let echoPhrases = new Set();
+        let otherPhrases = new Set();
         rec.continuous = true;
         rec.interimResults = true;
         rec.lang = "en-US";
         rec.onstart = () => {
           recognitionStartedAt = now();
           runError = "";
+          echoPhrases = new Set();
+          otherPhrases = new Set();
           log("rec start", "");
         };
         rec.onaudiostart = () => log("rec audiostart", "");
@@ -327,18 +365,23 @@
             const kind = result.isFinal ? "rec final" : "rec interim";
             const detail = `"${text}" overlap=${share.toFixed(2)} cover=${cover.toFixed(2)}${speaking ? " while speaking" : ` ${sinceEnd === Infinity ? "" : `${sinceEnd} ms after speech`}`}`;
             log(kind, detail, reference ? (isEcho ? "echo" : "user") : "");
+            if (result.isFinal) {
+              stats.finals.push(`${now()} ms ${isEcho ? "echo" : "other"} ${detail}`);
+            }
             if (isEcho) {
               if (result.isFinal) {
                 stats.echoFinal += 1;
                 if (!speaking) {
                   stats.lateEchoFinalDelaysMs.push(sinceEnd);
                 }
-              } else {
+              } else if (!echoPhrases.has(index)) {
+                echoPhrases.add(index);
                 stats.echoInterim += 1;
               }
             } else if (result.isFinal) {
               stats.otherFinal += 1;
-            } else if (speaking) {
+            } else if (speaking && !otherPhrases.has(index)) {
+              otherPhrases.add(index);
               stats.otherInterimWhileSpeaking += 1;
             }
           }
@@ -356,19 +399,33 @@
           utterance.voice = voice;
         }
         const state = { text, startedAt: null, boundaries: 0 };
+        const run = runId;
+        const label = voiceLabel(voice);
+        const perVoice = () => {
+          if (!stats.voices.has(label)) {
+            stats.voices.set(label, { sentences: 0, withBoundary: 0, events: 0, names: new Set() });
+          }
+          return stats.voices.get(label);
+        };
         utterance.onstart = () => {
+          if (run !== runId) {
+            return;
+          }
           state.startedAt = now();
           speaking = state;
           stats.sentencesSpoken += 1;
-          if (!stats.voicesUsed.includes(voiceLabel(voice))) {
-            stats.voicesUsed.push(voiceLabel(voice));
-          }
-          log("tts start", voiceLabel(voice));
+          perVoice().sentences += 1;
+          log("tts start", label);
           renderCounters();
         };
         utterance.onboundary = (event) => {
+          if (run !== runId) {
+            return;
+          }
           state.boundaries += 1;
           stats.boundaryEvents += 1;
+          perVoice().events += 1;
+          perVoice().names.add(event.name);
           log(
             "tts boundary",
             `${event.name} charIndex=${event.charIndex} "${text.slice(0, event.charIndex)}"`,
@@ -376,6 +433,10 @@
         };
         const finish = (kind) => (event) => {
           const code = event.error ? `${event.error}, ` : "";
+          if (run !== runId) {
+            log(kind, `${code}from an earlier run, not counted`);
+            return;
+          }
           // A queued sentence that cancel() drops was never heard: it is not an echo reference.
           if (state.startedAt === null) {
             log(kind, `${code}before it started`);
@@ -383,6 +444,7 @@
           }
           if (state.boundaries > 0) {
             stats.sentencesWithBoundary += 1;
+            perVoice().withBoundary += 1;
           }
           log(
             kind,
@@ -411,6 +473,13 @@
       $("cancel").onclick = () => speechSynthesis.cancel();
       // Counters belong to one output and one voice: a change starts a new run.
       const newRun = (reason) => {
+        // Nothing from the previous run reaches the new counters: its speech is dropped and a
+        // live recognizer is replaced.
+        runId += 1;
+        speechSynthesis.cancel();
+        speaking = null;
+        lastSpeechEndedAt = -1;
+        lastSpokenText = "";
         stats = newStats();
         $("reportText").value = "";
         log(
@@ -418,6 +487,9 @@
           `${reason}: output ${$("output").value}, voice ${voiceLabel(selectedVoice())}`,
         );
         renderCounters();
+        if (wantListening) {
+          startRecognition();
+        }
       };
       $("reset").onclick = () => newRun("New run pressed");
       $("output").onchange = () => newRun("output changed");
@@ -429,6 +501,8 @@
           ...[...$("counters").children].map(
             (row) => `${row.children[0].textContent}: ${row.children[1].textContent}`,
           ),
+          "Final results:",
+          ...(stats.finals.length > 0 ? stats.finals : ["none"]),
         ].join("\n");
       };
 

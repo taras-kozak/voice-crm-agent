@@ -11,14 +11,28 @@ const server = createServer((request, response) => {
     response.writeHead(404).end();
     return;
   }
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    response.writeHead(405, { Allow: "GET, HEAD" }).end();
+    return;
+  }
   readFile(pageUrl).then(
     (page) => {
       response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(page);
     },
-    () => {
+    (error: unknown) => {
+      console.error("Voice spike: cannot read the page:", error);
       response.writeHead(500).end();
     },
   );
+});
+
+server.on("error", (error: NodeJS.ErrnoException) => {
+  console.error(
+    error.code === "EADDRINUSE"
+      ? `Voice spike: port ${port} is in use; stop the other server (Vite preview uses it too).`
+      : `Voice spike: ${error.message}`,
+  );
+  process.exitCode = 1;
 });
 
 server.listen(port, "127.0.0.1", () => {
