@@ -32,8 +32,8 @@ The server SHALL start a new browser context and driver for a WebSocket connecti
 
 #### Scenario: Page closed mid-call
 
-- **WHEN** the WebSocket closes while the call is open
-- **THEN** the call's agent is closed, the screen stream is stopped, the browser context is closed and the call's place is free for another call, which the server log records with the session id
+- **WHEN** the WebSocket closes while the call is open and an action is running
+- **THEN** the running action is aborted, no request to the Claude API stays open, the call's agent is closed, the screen stream is stopped, the browser context is closed and the call's place is free for another call, which the server log records with the session id
 
 #### Scenario: Page leaves while the browser starts
 
@@ -185,17 +185,27 @@ When an access code is configured, the server MUST start a call only for a `star
 
 ### Requirement: A visitor may bring their own Claude key
 
-The server SHALL accept an optional Claude API key in `start_call`, SHALL check it with a request that costs nothing before it starts the browser, and SHALL hand it to that call's agent and to nothing else. It MUST keep the key in memory for that call only, MUST NOT write it to a log, a file or the transcript, and MUST NOT send it back to the page. The access code, when configured, is required for such a call too.
+The server SHALL accept an optional Claude API key in `start_call` and SHALL use it, and no other credential, for that call's requests. It MUST keep the key in memory for that call only, MUST NOT write it to a log, a file or the transcript, MUST NOT send it back to the page, and SHALL check it with a request that costs nothing before it starts the browser. Usage on a visitor's key SHALL NOT count against the daily token budget. The access code, when configured, is required for such a call too.
 
 #### Scenario: Call on the visitor's key
 
 - **WHEN** `start_call` carries a valid key and the right access code
-- **THEN** the call opens, the call's agent holds that key, and the key is in no log line and no message sent to the page
+- **THEN** the call opens, every Claude request of that call is made with that key, and the daily budget's count does not change
 
 #### Scenario: Key the API refuses
 
 - **WHEN** `start_call` carries a key that the check request refuses
 - **THEN** the page receives `key_rejected`, no browser is started, and the key is in no log line
+
+#### Scenario: Key after the call
+
+- **WHEN** a call on a visitor's key ends
+- **THEN** the server holds no copy of the key, and the next call from the same page needs it again
+
+#### Scenario: API error that quotes the request
+
+- **WHEN** the Claude API answers a request made with a visitor's key with an error
+- **THEN** the page receives the short message that the agent cannot answer right now, and the server log holds the error's type and status without the request's headers
 
 #### Scenario: Page leaves during the check
 
@@ -204,7 +214,7 @@ The server SHALL accept an optional Claude API key in `start_call`, SHALL check 
 
 ### Requirement: Limits on sessions and cost
 
-The server SHALL cap concurrent calls, end a call after an idle period and after a maximum duration, and refuse a new call on its own credential once the day's token budget is spent. When a limit ends a call, the server SHALL ask the call's agent to say so before the session closes, SHALL keep passing the page's speech reports and frame confirmations while the goodbye is spoken, and SHALL close the session once the goodbye was spoken or after 12 seconds.
+The server SHALL cap concurrent calls, end a call after an idle period and after a maximum duration, cap the number of agent turns per call, and stop starting agent turns once the day's token budget is spent. When a limit ends a call, the agent SHALL say so and say whether the contact was saved. The server SHALL keep passing the page's speech reports and frame confirmations while the goodbye is spoken, and SHALL close the session once the goodbye was spoken or after 12 seconds.
 
 #### Scenario: Capacity reached
 
@@ -214,7 +224,7 @@ The server SHALL cap concurrent calls, end a call after an idle period and after
 #### Scenario: Idle call
 
 - **WHEN** no user message arrives for the configured idle period
-- **THEN** the agent is asked to say the call is ending, the page receives `call_ended` with the reason, and the session is closed
+- **THEN** the agent says the call is ending, the page receives `call_ended` with the reason, and the session is closed
 
 #### Scenario: Maximum duration
 
@@ -226,10 +236,20 @@ The server SHALL cap concurrent calls, end a call after an idle period and after
 - **WHEN** the agent says a goodbye as the call ends, and the page reports it spoken
 - **THEN** the screen keeps updating until then, and the page receives `call_ended` right after the report
 
+#### Scenario: Turn cap reached with an unsaved form
+
+- **WHEN** the call reaches its turn cap while the create form is filled and not saved
+- **THEN** the agent says the call is ending and that the contact was not saved, and the session is closed
+
 #### Scenario: Day's budget spent before a call
 
 - **WHEN** the day's token budget is spent and a page starts a call without a visitor's key
 - **THEN** the page receives `budget_spent` with the configured video address and no browser is started, while a call that carries a visitor's key opens
+
+#### Scenario: Day's budget spent during a call
+
+- **WHEN** the tokens used since midnight UTC reach the configured budget while calls are open
+- **THEN** open calls end with a spoken message, and no request is sent with the server's credential until the next day or until the server restarts, since the count is kept in memory
 
 ### Requirement: Static files stay inside the public folder
 
@@ -244,3 +264,12 @@ The server MUST serve only files inside `public/`, MUST answer any path that res
 
 - **WHEN** a file in `public/` is a link to a file outside it
 - **THEN** a request for it is answered with 404
+
+### Requirement: No secrets reach the client
+
+The server MUST NOT send the Claude credential, a visitor's key, raw API errors or server stack traces to the page.
+
+#### Scenario: API error
+
+- **WHEN** the Claude API returns an error
+- **THEN** the page receives a short message that the agent cannot answer right now, and the details are only in the server log
