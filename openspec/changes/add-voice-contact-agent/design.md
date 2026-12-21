@@ -7,7 +7,7 @@ Facts about the target, checked on the demo:
 - The login page has a user select preset to Administrator, no password, and a Login button (`#btn-login`).
 - The create form lives at `#Contact/create`. Its inputs carry stable `data-name` attributes: `firstName`, `lastName` (Name is required), `salutationName` (a selectize control), `emailAddress`, `phoneNumber` (with a type select, default Mobile), `addressStreet` / `addressCity` / `addressState` / `addressPostalCode` / `addressCountry`, `description`. Buttons use `data-action="save"` and `data-action="cancel"`.
 - The account field on the create form is "Accounts" (`data-name="accounts"`), a list of links with one text input. The input is an autocomplete that reacts only to real key presses; setting the value from a script does not open the suggestions. Each key press sends `GET api/v1/Account?…&q=<text typed so far>`, and a chosen entry becomes an item with a remove button (`data-action="clearLink"`). The driver keeps at most one account linked. The demo has a dozen accounts (Stratabiz, Janeville, Intelacard and others).
-- Record ids are 17 letters and digits. Save on an empty form shows a popover ("Last Name is required") and marks the cell `has-error`. Saving a name that exists opens a dialog ("The record you are creating might already exist") that lists the existing contacts, with Create and Cancel buttons. Cancel on a changed form leaves it without a second question.
+- Record ids on the demo are 17 letters and digits; EspoCRM's id column allows up to 24, which is the limit the driver checks. Save on an empty form shows a popover ("Last Name is required") and marks the cell `has-error`. Saving a name that exists opens a dialog ("The record you are creating might already exist") that lists the existing contacts, with Create and Cancel buttons. Cancel on a changed form leaves it without a second question.
 - After login the address holds `?l=en_US`, so the driver moves between pages by setting the address fragment, which never reloads the application.
 - After login, `fetch('api/v1/Contact/<id>', {headers: {'X-Requested-With': 'XMLHttpRequest'}})` from the page returns the record using the session cookies, so the saved record can be read back without separate credentials. `GET api/v1/Account` lists the accounts the same way, and `DELETE api/v1/Contact/<id>` removes a record: a later `GET` still answers 200, with `"deleted": true`, and the list no longer finds it.
 - The demo's Content Security Policy blocks inline scripts, which an injected overlay needs.
@@ -25,7 +25,7 @@ On the model side: `claude-opus-5-5` cannot turn thinking off; effort is the onl
 - What the agent says about the result comes from what the CRM stored.
 - Runs on a laptop with `pnpm install`, `pnpm exec playwright install chromium` and `pnpm dev`.
 - The first spoken sentence starts within 2 seconds (median) of the user's last word.
-- The reviewers get one link that opens the demo. Only people who hold that link can start a call, and what they can spend of the maintainer's credits is capped. A reviewer can run a call on their own Claude key instead.
+- The reviewers get one link that opens the demo. Only people who hold that link can start a call, and a call runs on the reviewer's own Claude key; the maintainer's credits pay only for the maintainer's own testing and are capped.
 
 **Non-Goals:**
 
@@ -33,7 +33,7 @@ On the model side: `claude-opus-5-5` cannot turn thinking off; effort is the onl
 - Remote control of the CRM by the user: the screen stream is view-only.
 - Server-side speech (Deepgram, ElevenLabs, a speech-to-speech model). Browser speech is enough for the prototype; see Open Questions.
 - Accounts, persistence between calls, multi-user authentication.
-- An open public demo. The maintainer pays for the Claude tokens, so the hosted demo is for the reviewers only, behind an access code and a spending cap. See "A link for the reviewers".
+- An open public demo. The hosted demo is for the reviewers only, behind an access code: it drives a shared CRM in a browser on the maintainer's machine. Reviewers' calls run on their own keys; see "A link for the reviewers" and "Whose key pays".
 
 ## Decisions
 
@@ -123,7 +123,7 @@ Alternative: repository and video only, each reviewer running it with their own 
 
 The maintainer's credits are for the maintainer's own testing. The reviewers are not owed a paid demo: they read the code, watch the video, and, if they want to talk to the agent, bring a Claude key of their own. So a call can run on either of two credentials:
 
-- The server's, from the environment, when there is one and the daily budget is not spent. On the hosted machine it is there for the maintainer's own testing only: before the link goes to the reviewers, the maintainer deletes the key from the deploy secrets and deploys again, so every reviewer call runs on the reviewer's own key.
+- The server's, from `ANTHROPIC_API_KEY` or a stored `ant auth login` profile, when there is one and the daily budget is not spent. On the hosted machine it is there for the maintainer's own testing only: before the link goes to the reviewers, the maintainer deletes the key from the deploy secrets and deploys again, so every reviewer call runs on the reviewer's own key.
 - The visitor's: `start_call` may carry a Claude API key, and that call's requests then use a client made for it. The server starts without a credential of its own; every call then needs a visitor's key.
 
 A stranger's key is a duty, and the rules for it are short. It travels only in `start_call`, over HTTPS. It lives in memory for that call and is dropped when the call ends. It is never written to a log, a file or the transcript, and never sent back to the page; error text from the API is not passed on, since it could quote the key. Before the browser starts, the server checks the key with a request that costs nothing (listing models), so a mistyped key fails in a second and not after a login to the CRM. Usage on a visitor's key does not count against the daily budget. The page keeps the key in a password field, in no storage, and says in plain words where it goes; it advises a key made for this trial, with a spend limit, revoked afterwards.
@@ -176,16 +176,16 @@ Alternative: React with Vite. Rejected: more dependencies under the supply-chain
 
 No new dependency. The ones already declared get their first users:
 
-| Package             | Purpose                                          | Rejected alternative                                                                                                           |
-| ------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| `@anthropic-ai/sdk` | Claude streaming, tool types                     | Raw `fetch`: re-implements streaming and types                                                                                 |
-| `playwright`        | Chromium control, CDP session for the screencast | Puppeteer: weaker locators and auto-waiting                                                                                    |
-| `ws`                | WebSocket server                                 | Socket.IO: own protocol and a larger tree for one socket                                                                       |
-| `zod`               | Tool input and message schemas                   | Hand-written guards: no schema to share with the tool definitions                                                              |
-| `dotenv`            | `.env` loading                                   | Node's `--env-file-if-exists`: works for the server too; if it covers the scripts and tests, dotenv is removed in the first PR |
-| `esbuild` (dev)     | Client bundle                                    | Vite: a dev server and plugins the page does not need                                                                          |
-| `tsx` (dev)         | Running TypeScript in development, with watch    | Node's built-in type stripping with `--watch`: same check in the first PR; tsx is removed if Node alone is enough              |
-| `vitest` (dev)      | Unit tests                                       | Node's test runner: weaker mocking of the stream                                                                               |
+| Package             | Purpose                                          | Rejected alternative                                                                                                                           |
+| ------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@anthropic-ai/sdk` | Claude streaming, tool types                     | Raw `fetch`: re-implements streaming and types                                                                                                 |
+| `playwright`        | Chromium control, CDP session for the screencast | Puppeteer: weaker locators and auto-waiting                                                                                                    |
+| `ws`                | WebSocket server                                 | Socket.IO: own protocol and a larger tree for one socket                                                                                       |
+| `zod`               | Tool input and message schemas                   | Hand-written guards: no schema to share with the tool definitions                                                                              |
+| `dotenv`            | `.env` loading                                   | Node's `--env-file-if-exists`: works for the server too; if it covers the scripts and tests, dotenv is removed in the PR of group 2 (task 2.1) |
+| `esbuild` (dev)     | Client bundle                                    | Vite: a dev server and plugins the page does not need                                                                                          |
+| `tsx` (dev)         | Running TypeScript in development, with watch    | Node's built-in type stripping with `--watch`: checked in the PR of group 3 (task 3.7); tsx is removed if Node alone is enough                 |
+| `vitest` (dev)      | Unit tests                                       | Node's test runner: weaker mocking of the stream                                                                                               |
 
 ### Testing
 
@@ -234,7 +234,7 @@ New code only. Rollback is reverting the pull requests; nothing else depends on 
   - An ARM image. The Playwright image is built for arm64 as well; the image is built on the machine.
   - Chromium's sandbox under Docker as a non-root user needs Playwright's seccomp profile passed to the container. On a machine the maintainer controls this is a setting, not a blocker.
 
-  State on 2026-12-21: sign-up asked for a payment card (a 1 euro hold, no charge). The home region is UK South (London). The ARM shape was out of capacity in AD-1 and AD-2, and the machine that exists is a `VM.Standard.E5.Flex` (x86_64, 1 OCPU, 12 GB, Oracle Linux 9) in AD-3. It is not Always Free: it runs on the trial's credits, costs the maintainer nothing, and stops when the trial ends, about 30 days after sign-up. The maintainer keeps it for the trial and the ARM machine is tried again from time to time; when one is created, the deploy moves to it and this one is deleted. Docker and Compose are installed, and ports 80 and 443 are open in the security list and in the machine's firewall. The points above about the ARM image apply to the later machine only.
+  State on 2026-12-21: the ARM shape was out of capacity in AD-1 and AD-2, and the machine that exists is a `VM.Standard.E5.Flex` (x86_64, 1 OCPU, 12 GB, Oracle Linux 9) in AD-3. It is not Always Free: it runs on the trial's credits, costs the maintainer nothing, and stops when the trial ends, about 30 days after sign-up. The maintainer keeps it for the trial and the ARM machine is tried again from time to time; when one is created, the deploy moves to it and this one is deleted. Docker and Compose are installed, and ports 80 and 443 are open in the security list and in the machine's firewall. The points above about the ARM image apply to the later machine only.
 
 - Oracle may reclaim an Always Free machine that stays idle for 7 days (processor, network and memory all under 20%). A demo that waits for reviewers is idle. The link is checked on the day the form is sent and every few days after, and the video is in the submission in any case.
 - The daily token budget is counted in memory and starts again when the server restarts. The provider's spending limit on the key is the cap that holds across restarts. Keeping the count in a store is not built.

@@ -102,7 +102,7 @@ The driver SHALL save only through the form's Save button. It SHALL read the for
 
 ### Requirement: Navigation stays inside the demo
 
-The driver MUST accept a record id only when it matches the EspoCRM id format (letters and digits, up to 24 characters), MUST encode search text before it enters a URL, and MUST NOT navigate to an address outside the configured EspoCRM URL.
+The driver MUST accept a record id only when it matches the EspoCRM id format (letters and digits, up to 24 characters; the demo's ids have 17), MUST encode search text before it enters a URL, and MUST NOT navigate to an address outside the configured EspoCRM URL.
 
 #### Scenario: Id that is not an id
 
