@@ -51,6 +51,8 @@ export class InMemoryCrm implements CrmDriver {
   actionMs = 0;
   /** How long the CRM takes to store a record after the Save click, in milliseconds. */
   storeMs = 0;
+  /** Lets a test make the save stall after the click, so that nothing confirms it. */
+  storeFails = false;
   /** Lets a test make the CRM store a value differently from the form, as EspoCRM may. */
   storeAs: (form: ContactSnapshot) => ContactSnapshot = copy;
 
@@ -143,6 +145,9 @@ export class InMemoryCrm implements CrmDriver {
     }
     // Clicked: from here on the save goes through, whatever the signal says.
     await sleep(this.storeMs);
+    if (this.storeFails) {
+      return { ok: false, reason: "unknown", error: "The save did not finish: timed out." };
+    }
     if (this.form.fields.lastName === "") {
       return { ok: false, reason: "validation", error: "Last Name is required", fields: ["name"] };
     }

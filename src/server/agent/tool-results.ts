@@ -131,6 +131,15 @@ export function describeSave(outcome: SaveOutcome): ToolOutcome {
       ),
     };
   }
+  if (outcome.reason === "unknown") {
+    return {
+      text: withData(
+        "Save was clicked, but the CRM did not confirm it, so the contact may be saved. Do not save again. Tell the user that you could not confirm the save, and offer to look for the contact. The page said:",
+        { message: outcome.error, ...(outcome.id === undefined ? {} : { id: outcome.id }) },
+      ),
+      isError: true,
+    };
+  }
   const what =
     outcome.reason === "validation" ? "the CRM did not accept the form" : "the save failed";
   return {

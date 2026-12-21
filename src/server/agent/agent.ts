@@ -46,6 +46,11 @@ export interface AgentTiming {
   speechMsPerCharacter: number;
   /** After an interruption without words: how long until the agent asks whether to go on. */
   noWordsMs: number;
+  /**
+   * After an interruption: how long the agent waits for the interrupted action to report
+   * before it goes on without that action's result.
+   */
+  actionReportMs: number;
   /** How long the closing sentence of a call may take. */
   goodbyeMs: number;
   /** How long the closing sentence waits for a save that was already clicked. */
@@ -56,6 +61,7 @@ const DEFAULT_TIMING: AgentTiming = {
   speechWaitMs: 6000,
   speechMsPerCharacter: 80,
   noWordsMs: 5000,
+  actionReportMs: 5000,
   goodbyeMs: 10_000,
   saveWaitMs: 5000,
 };
@@ -72,6 +78,8 @@ const GREETING =
   "Hi! I can create a contact in the CRM for you while you watch. Who is the contact?";
 const CANNOT_ANSWER = "Sorry, I can't answer right now. Please try again in a moment.";
 const COULD_NOT_FINISH = "Sorry, I could not finish that step. Could you say that again?";
+const UNREPORTED =
+  "The action did not report in time after the user interrupted, so its outcome is not known yet. Do not repeat it: a note in a later message gives its result once it arrives.";
 
 const LIMIT_SENTENCES: Partial<Record<EndReason, string>> = {
   idle: "I haven't heard anything for a while, so I'm ending the call.",
@@ -184,6 +192,12 @@ class ContactAgent implements CallAgent {
   private unsavedForm = false;
   /** A save in progress: past its click it finishes even when the call stops. */
   private saving: Promise<unknown> | undefined;
+  /** Save was clicked and nothing confirmed it: the contact may exist. */
+  private saveUnconfirmed = false;
+  /** Actions that did not report in time and may still drive the browser. */
+  private stalledTools: Promise<void> | undefined;
+  /** Results of those actions, for the next user message. */
+  private lateNotes: ContentBlock[] = [];
   private turn: TurnClock | undefined;
 
   constructor(deps: AgentDeps, context: AgentContext) {
@@ -329,6 +343,9 @@ class ContactAgent implements CallAgent {
 
   /** Whether the contact was saved, for the sentence that ends a call at a limit. */
   private savedSentence(): string {
+    if (this.saveUnconfirmed) {
+      return "I could not confirm whether the contact was saved.";
+    }
     if (this.unsavedForm) {
       const earlier = this.savedName === undefined ? "" : ` ${this.savedName} was saved earlier.`;
       return `The contact on the form was not saved.${earlier}`;
@@ -449,8 +466,9 @@ class ContactAgent implements CallAgent {
       this.context.requestEnd(limit);
       return;
     }
-    this.history.push({ role: "user", content: this.pending });
+    this.history.push({ role: "user", content: [...this.pending, ...this.lateNotes] });
     this.pending = [];
+    this.lateNotes = [];
     this.phase = "requesting";
     this.requests += 1;
     this.requestSerial += 1;
@@ -552,23 +570,16 @@ class ContactAgent implements CallAgent {
     const abort = new AbortController();
     this.toolAbort = abort;
     const results: ContentBlock[] = [];
-    for (const use of uses) {
-      const outcome = await this.runTool(use, abort.signal);
-      results.push({
-        type: "tool_result",
-        tool_use_id: use.id,
-        content: outcome.text,
-        ...(outcome.isError === true ? { is_error: true } : {}),
-      });
-      if (outcome.action !== undefined) {
-        this.context.port.action(outcome.action);
-      }
+    const started = new Set<string>();
+    const ran = this.runEach(uses, abort.signal, results, started);
+    const reported = await this.reportedInTime(ran, abort.signal);
+    if (this.toolAbort === abort) {
+      this.toolAbort = undefined;
     }
-    this.toolAbort = undefined;
     if (this.isEnded()) {
       return;
     }
-    this.pending.push(...results);
+    this.pending.push(...(reported ? results : this.withUnreported(uses, results, started, ran)));
     if (this.interruption === undefined) {
       await this.sendRequest();
       return;
@@ -580,6 +591,107 @@ class ContactAgent implements CallAgent {
     }
     // The action reported; the user's words are still on their way.
     this.phase = "idle";
+  }
+
+  private async runEach(
+    uses: ToolUse[],
+    signal: AbortSignal,
+    results: ContentBlock[],
+    started: Set<string>,
+  ): Promise<void> {
+    // An action that did not report earlier may still drive the browser: wait for it first.
+    await this.stalledTools;
+    for (const use of uses) {
+      started.add(use.id);
+      const outcome = await this.runTool(use, signal);
+      results.push({
+        type: "tool_result",
+        tool_use_id: use.id,
+        content: outcome.text,
+        ...(outcome.isError === true ? { is_error: true } : {}),
+      });
+      if (outcome.action !== undefined) {
+        this.context.port.action(outcome.action);
+      }
+    }
+  }
+
+  /**
+   * True once every tool reported. False when an interruption came and the action in
+   * progress did not report within `actionReportMs` after it: the call goes on without it.
+   */
+  private reportedInTime(ran: Promise<void>, signal: AbortSignal): Promise<boolean> {
+    return new Promise((resolve, reject) => {
+      let timer: NodeJS.Timeout | undefined;
+      const onAbort = () => {
+        timer = setTimeout(() => {
+          resolve(false);
+        }, this.timing.actionReportMs);
+      };
+      const settle = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", onAbort);
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      if (signal.aborted) {
+        onAbort();
+      }
+      ran.then(
+        () => {
+          settle();
+          resolve(true);
+        },
+        (error: unknown) => {
+          settle();
+          reject(error instanceof Error ? error : new Error("A tool run failed."));
+        },
+      );
+    });
+  }
+
+  /**
+   * The results to send when the interrupted action did not report: one for each tool, the
+   * stalled one saying its outcome is not known. Its real result follows as a note.
+   */
+  private withUnreported(
+    uses: ToolUse[],
+    results: ContentBlock[],
+    started: Set<string>,
+    ran: Promise<void>,
+  ): ContentBlock[] {
+    const answered = new Set(results.map((result) => result["tool_use_id"]));
+    const missing = uses.filter((use) => !answered.has(use.id));
+    const stalled = new Set(missing.filter((use) => started.has(use.id)).map((use) => use.id));
+    this.deps.log("action_report_missing", {
+      session: this.context.sessionId,
+      tools: missing
+        .filter((use) => stalled.has(use.id))
+        .map((use) => use.name)
+        .join(","),
+    });
+    const delivered: ContentBlock[] = [
+      ...results,
+      ...missing.map((use) => ({
+        type: "tool_result",
+        tool_use_id: use.id,
+        content: stalled.has(use.id) ? UNREPORTED : NOT_EXECUTED,
+        ...(stalled.has(use.id) ? { is_error: true } : {}),
+      })),
+    ];
+    const settled = () => {
+      this.stalledTools = undefined;
+    };
+    this.stalledTools = ran.then(() => {
+      for (const late of results.filter((result) => stalled.has(result["tool_use_id"] as string))) {
+        this.lateNotes.push(
+          textBlock(
+            `[An action that had not reported when you were last asked has finished now. Its result: ${String(late["content"])}]`,
+          ),
+        );
+      }
+      settled();
+    }, settled);
+    return delivered;
   }
 
   private async runTool(use: ToolUse, signal: AbortSignal): Promise<ToolOutcome> {
@@ -750,7 +862,10 @@ class ContactAgent implements CallAgent {
     this.saving = undefined;
     if (outcome.ok) {
       this.savedName = contactName(outcome.stored) || "you gave me";
+      this.saveUnconfirmed = false;
       this.formChanged(false);
+    } else if (outcome.reason === "unknown") {
+      this.saveUnconfirmed = true;
     }
     return describeSave(outcome);
   }
