@@ -104,7 +104,10 @@ class Usage {
           (reply) => {
             this.tokens += reply.tokens;
           },
-          () => undefined,
+          () => {
+            // A failed request still used tokens before it stopped.
+            this.tokens += request.tokensSoFar();
+          },
         );
         return request;
       },
