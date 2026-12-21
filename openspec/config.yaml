@@ -1,20 +1,22 @@
 schema: spec-driven
 
-# Project context (optional)
-# This is shown to AI when creating artifacts.
-# Add your tech stack, conventions, style guides, domain knowledge, etc.
-# Example:
-#   context: |
-#     Tech stack: TypeScript, React, Node.js
-#     We use conventional commits
-#     Domain: e-commerce platform
+# Project context, shown to AI when creating artifacts.
+context: |
+  Product: a voice-driven agent that guides a user through one EspoCRM workflow (creating a contact)
+  in EspoCRM's public demo (https://demo.us.espocrm.com/), acting in a real browser while it speaks.
+  Built as a job application demo; reviewers talk to it, check the saved record and interrupt it.
+  Stack: TypeScript on Node 26 (ESM), pnpm 12. Server: Playwright drives Chromium and streams the
+  screen over WebSocket (ws); the agent uses the Anthropic SDK (claude-opus-5-5, effort low) with a
+  manual streaming tool loop. Client: plain TypeScript bundled by esbuild; browser Web Speech API for
+  recognition and speechSynthesis for speech. Tests: vitest.
+  Dependencies follow the pnpm supply-chain policy in pnpm-workspace.yaml (3-day release age,
+  provenance check, build scripts off, exact versions). Commits use Conventional Commits.
+  Artifacts are written in English.
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always include a "Non-goals" section
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+rules:
+  proposal:
+    - Name what the reviewers of the demo gain, not only what the code does
+  design:
+    - For every new dependency, give its purpose and the alternative that was rejected
+  tasks:
+    - Group tasks by the pull request they land in
