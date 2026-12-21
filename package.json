@@ -4,9 +4,13 @@
   "private": true,
   "description": "Voice-driven agent that walks a user through creating a contact in EspoCRM's public demo, on screen.",
   "type": "module",
-  "engines": {
-    "node": ">=26.15.1",
-    "pnpm": ">=12.29.0"
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "lint": "oxlint --type-aware --deny-warnings",
+    "deps:check": "knip && node scripts/check-dependency-specifiers.ts",
+    "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.22.0",
@@ -19,8 +23,17 @@
     "@types/node": "26.6.12",
     "@types/ws": "8.18.2",
     "esbuild": "0.28.2",
+    "knip": "6.55.0",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.78.0",
+    "oxlint-tsgolint": "7.0.2001",
     "tsx": "4.23.16",
     "typescript": "7.1.2",
     "vitest": "5.1.2"
-  }
+  },
+  "engines": {
+    "node": ">=26.15.1",
+    "pnpm": ">=12.29.0"
+  },
+  "packageManager": "pnpm@12.29.0"
 }
