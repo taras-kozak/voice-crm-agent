@@ -7,7 +7,7 @@ The driver SHALL open the configured EspoCRM URL in Chromium, log in as the demo
 #### Scenario: Login succeeds
 
 - **WHEN** the driver starts against `https://demo.us.espocrm.com/`
-- **THEN** the login form is submitted, the navbar link to `#Contact` is visible, and the driver returns `ready`
+- **THEN** the login form is submitted, the navbar link to `#Contact` is visible, and the driver returns the logged-in session
 
 #### Scenario: Demo unreachable
 
@@ -33,6 +33,21 @@ The driver SHALL provide these actions: open the Contacts list, start a new cont
 - **WHEN** `fillForm` is called while the browser is not on `#Contact/create`
 - **THEN** the action fails with an error that names the current page, and nothing is typed
 
+#### Scenario: Value the field cannot take
+
+- **WHEN** `fillForm` receives a value longer than 500 characters, a control character, or a line break for a field other than the street and the description
+- **THEN** that field is reported as not filled with the reason, nothing is typed into it, and the other fields are still filled
+
+#### Scenario: Typing fails part-way
+
+- **WHEN** typing into a field fails (the page stops answering, or the browser is closed)
+- **THEN** the action fails, naming that field, the fields filled before it and the fields not reached, and returns the form as it stands when it can still be read
+
+#### Scenario: Leaving a changed form
+
+- **WHEN** `openContacts` or `openRecord` is called while the form holds changes, and EspoCRM asks whether to leave it
+- **THEN** the question is answered yes, and the action reports the page it reached
+
 ### Requirement: Filling a field replaces its value
 
 `fillForm` SHALL clear a field before typing into it, so the field holds exactly the new value, and SHALL clear a field that receives an empty value.
@@ -49,7 +64,7 @@ The driver SHALL provide these actions: open the Contacts list, start a new cont
 
 ### Requirement: Account selection through the autocomplete
 
-The driver SHALL link an account only by choosing an existing account from the EspoCRM autocomplete, typing the name with real key presses. Selecting an account while another is linked SHALL replace the link, and `clearAccount` SHALL remove it.
+The driver SHALL link an account only by choosing an existing account from the EspoCRM autocomplete, typing the name with real key presses, and only the entry whose name equals the requested one, ignoring case and outer spaces. Selecting an account while another is linked SHALL replace the link once the new one is linked, and `clearAccount` SHALL remove it.
 
 #### Scenario: One match
 
@@ -58,8 +73,8 @@ The driver SHALL link an account only by choosing an existing account from the E
 
 #### Scenario: No match or several matches
 
-- **WHEN** the autocomplete offers no entry, or several entries match
-- **THEN** nothing is chosen, the field is cleared, and the result lists the entries offered so the agent can ask the user
+- **WHEN** the autocomplete offers no entry with exactly that name ("Strata" offers only "Stratabiz"), or several entries carry it
+- **THEN** nothing is chosen, the typed text is cleared, an account linked before stays linked, and the result lists the entries offered so the agent can ask the user
 
 #### Scenario: Account changed
 
@@ -69,7 +84,7 @@ The driver SHALL link an account only by choosing an existing account from the E
 #### Scenario: Account names for a misheard name
 
 - **WHEN** `listAccounts` is called
-- **THEN** it returns the names of the demo's accounts, read through EspoCRM's REST API in the same browser session, at most 50
+- **THEN** it returns the names of the demo's accounts, read through EspoCRM's REST API in the same browser session, at most 50, with the number of accounts the CRM has
 
 ### Requirement: Save and verify
 
@@ -100,38 +115,53 @@ The driver SHALL save only through the form's Save button. It SHALL read the for
 - **WHEN** EspoCRM shows its duplicate dialog
 - **THEN** the dialog is closed without creating the record, and the result lists the existing contacts it named
 
+#### Scenario: No outcome in time
+
+- **WHEN** after the click neither the record view, a validation message nor the duplicate dialog shows within the action timeout, or the record view shows but reading the record back fails
+- **THEN** the result is `unknown`: it says the contact may be stored, carries the record id when the browser showed one, and is never reported as a plain failure that invites a second save
+
 ### Requirement: Navigation stays inside the demo
 
-The driver MUST accept a record id only when it matches the EspoCRM id format (letters and digits, up to 24 characters; the demo's ids have 17), MUST encode search text before it enters a URL, and MUST NOT navigate to an address outside the configured EspoCRM URL.
+The driver MUST accept a record id only when it matches the EspoCRM id format (letters and digits, up to 24 characters; the demo's ids have 17), MUST encode search text before it enters a URL, and MUST NOT navigate to an address outside the configured EspoCRM URL, by a redirect either.
 
 #### Scenario: Id that is not an id
 
 - **WHEN** `openRecord` receives `../../Admin` or a full URL
 - **THEN** the action fails with "not a record id", and the browser does not navigate
 
+#### Scenario: Redirect out of the CRM
+
+- **WHEN** a page inside the CRM answers a main-frame navigation with a redirect, at any hop, to an address outside the configured EspoCRM URL
+- **THEN** the navigation is blocked before the browser follows it
+
 ### Requirement: Waits target page state
 
-The driver MUST wait for a locator, URL or network response to decide that the application is ready. Fixed delays SHALL be used only to pace the visible cursor and typing.
+The driver MUST wait for a locator, URL or network response to decide that the application is ready. Fixed delays SHALL be used only to pace the visible cursor and typing. A REST call the driver makes SHALL end at the action timeout, its body included.
 
 #### Scenario: Slow demo
 
-- **WHEN** the demo takes 8 seconds to render the create form and the action timeout is 15 seconds
-- **THEN** the action succeeds without retrying
+- **WHEN** every request to the demo takes 1.5 seconds longer and the action timeout is 15 seconds
+- **THEN** starting a form, the duplicate dialog, the validation message and leaving a changed form are each reported without a retry
 
 ### Requirement: Visible cursor and highlight
 
-The driver SHALL show a cursor overlay inside the page that moves to each element before the driver clicks or types there, and SHALL be able to outline an element on request.
+The driver SHALL show a cursor overlay inside the page that moves to each element before the driver clicks or types there, and SHALL be able to outline an element on request. The page's Content Security Policy SHALL stay in force: the overlay is installed through the DevTools protocol, which the policy does not govern.
 
-#### Scenario: Click is shown
+#### Scenario: Cursor on the element acted on
 
-- **WHEN** the driver clicks the "Create Contact" button
-- **THEN** the overlay cursor is at the button's position in the frame captured just before the click
+- **WHEN** the driver has typed into the phone field
+- **THEN** the overlay cursor stands in the middle of that field
 
 ### Requirement: Live check leaves the demo clean
 
-The live check SHALL create its contact under a name that is unique to the run, and SHALL delete that contact through EspoCRM's REST API after verifying it, unless it is asked to keep the record.
+The live check SHALL create its contact under a last name that is unique to the run, and SHALL delete every contact with that last name through EspoCRM's REST API at the end, whether the check passed or failed, unless it is asked to keep the records.
 
 #### Scenario: Three runs in a row
 
 - **WHEN** `pnpm check:live` runs three times in a row
-- **THEN** no run meets the duplicate dialog, and no contact of the three stays in the demo
+- **THEN** each run meets the duplicate dialog only for the contact it created itself, and no contact of the three stays in the demo
+
+#### Scenario: A check fails after the save
+
+- **WHEN** a check fails once the contact is stored (a stored value differs, a later action fails)
+- **THEN** the contact is still deleted, and the check's own error is the one reported

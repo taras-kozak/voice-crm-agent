@@ -73,8 +73,8 @@ reached without one is a design problem, and the design is changed so a fake can
 
 The real driver against the real CRM is not part of the suite: a hand-made copy of EspoCRM's
 pages would prove little. `pnpm check:live` runs the driver against the public demo instead, and
-`pnpm check:agent` runs a typed conversation through the real model. Neither runs in the hooks
-or in CI: one needs the network, the other costs tokens.
+`pnpm check:agent` (planned, not added yet) will run a typed conversation through the real
+model. Neither runs in the hooks or in CI: one needs the network, the other costs tokens.
 
 ## Wording stays out of assertions
 
@@ -100,4 +100,4 @@ restored. Tests share no state and pass in any order.
 | ------------------ | ----------------------------------------------------------- |
 | `pnpm test`        | Unit and integration tests, offline, in well under a minute |
 | `pnpm check:live`  | The driver against the public EspoCRM demo, no model        |
-| `pnpm check:agent` | A typed conversation through the real model (costs tokens)  |
+| `pnpm check:agent` | Planned: a typed conversation through the real model        |

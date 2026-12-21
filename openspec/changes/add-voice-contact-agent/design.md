@@ -180,7 +180,7 @@ No new dependency. `dotenv` and `tsx` were removed in the driver slice: Node's `
 ### Testing
 
 `docs/testing.md` holds the approach. A test proves an outcome its caller receives and reaches it the way the caller does, so most tests are integration tests in Given / When / Then form: the call server driven by a real WebSocket client on a real port, the agent driven by the messages the page sends. Only what lies outside the process is faked, and a fake is passed in, never patched in: a scripted model for the Claude API, an in-memory CRM with the driver's interface, fake timers, stand-ins for browser speech. Unit tests are kept for pure functions with an input space worth spanning (the echo guard, the confirmation check, the environment parser, the id check). Sentences the code writes are not matched in assertions.
-The real driver is checked by `pnpm check:live` against the demo (archived slice), and `pnpm check:agent` runs a typed conversation through the real model and costs tokens; neither runs in the pre-push hook or CI.
+The real driver is checked by `pnpm check:live` against the demo (archived slice), and `pnpm check:agent` (task 4.10, not added yet) runs a typed conversation through the real model and costs tokens; neither runs in the pre-push hook or CI.
 Alternative: unit tests per module with its neighbours mocked. Rejected: they pin the structure, break on every refactor, and pass while the modules disagree with each other.
 
 ## Risks / Trade-offs
