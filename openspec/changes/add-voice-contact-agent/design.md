@@ -92,9 +92,7 @@ Alternative: the reviewers' calls always on the maintainer's credential. Rejecte
 
 ### Deploys come from GitHub
 
-A GitHub Actions workflow deploys on every push to `main`: it connects to the machine over SSH, updates the checkout to the pushed commit and runs `docker compose up -d --build`, then asks the server's health address whether the new version answers. The workflow uses its own SSH key, kept as an Actions secret and allowed on the machine for the deploy user only; the machine's host key is pinned in a secret too, so the workflow never accepts an unknown host. Actions are pinned by commit, as the repository's supply-chain rules ask. The maintainer's Claude key and the access code are GitHub Actions secrets, in an environment that only `main` can deploy to. The workflow writes them into the machine's `.env` (readable by the deploy user only) on each deploy, sending them over the SSH connection's input and never as a command argument or a log line. The maintainer sets the secrets in the repository's settings; nobody else, the assistant included, handles the values. With no Claude key secret set, the server starts without a credential and every call needs a visitor's key.
-Alternative: the key typed into `.env` on the machine by hand. Rejected by the maintainer: one place for secrets, set in the browser, and a new machine (the move to ARM) gets them on its first deploy.
-Alternative: build the image in Actions and push it to a registry. Rejected for now: a registry and its credentials for one machine; building on the machine takes a few minutes and needs nothing else. Alternative: the machine polls the repository. Rejected: a deploy nobody sees fail.
+Done and archived as `2026-12-21-add-voice-contact-agent-deploy`: a workflow that sends each push to `main` to the machine over SSH, with a deploy key held to one program, a pinned host key, and the secrets in an environment only `main` may deploy to. `docs/deploy.md` describes it.
 
 ### Names, email and accounts from speech
 
@@ -107,7 +105,7 @@ Done and archived as `2026-12-21-add-voice-contact-agent-agent-tools` and `2026-
 
 ### Local by default, and still protected
 
-Built and archived as `2026-12-21-add-voice-contact-agent-call-server`, except the cap on turns and the count of tokens against the daily budget (agent loop) and the sandbox in the container (packaging).
+Built and archived as `2026-12-21-add-voice-contact-agent-call-server`, except the cap on turns and the count of tokens against the daily budget (agent loop) and the sandbox in the container (`2026-12-21-add-voice-contact-agent-deploy`).
 
 Without configuration the server listens on `127.0.0.1` and needs no access code: this is the development run, on the credential of whoever starts it. `HOST` opens it to the network (the container sets `0.0.0.0`), and then the access code is required. A local server still needs guarding: any website open in the same browser can reach `ws://localhost`, and a loop that runs away spends the credential's quota. So the server has:
 
