@@ -5,11 +5,11 @@
   "description": "Voice-driven agent that walks a user through creating a contact in EspoCRM's public demo, on screen.",
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint": "oxlint --type-aware --deny-warnings",
-    "deps:check": "knip && node scripts/check-dependency-specifiers.ts",
+    "deps:check": "node scripts/check-dependency-specifiers.ts; specifiers=$?; knip --treat-config-hints-as-errors && exit $specifiers",
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
