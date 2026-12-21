@@ -1,0 +1,39 @@
+## Context
+
+Slice 8 of `add-voice-contact-agent`: speech recognition, barge-in by voice and the echo guard. Speech output is slice 7 (`2026-12-21-add-voice-contact-agent-voice-speech`); the agent that receives `interrupt`, `activity` and `user_text` is slice 5.
+
+Browser speech recognition has no echo cancellation setting: on laptop speakers the recognizer hears the agent. The voice spike page (`scripts/voice-spike/`) exists to measure how often and how late; those runs need a person and have not been done.
+
+## Decisions
+
+### Voice in the browser
+
+Web Speech API `SpeechRecognition` (continuous, interim results) and `speechSynthesis`. Barge-in triggers on an interim result that passes the echo guard; speech is cancelled on the page before the interrupt reaches the server. The echo guard ignores results, interim and final, whose words are mostly contained in the sentence being spoken, and keeps doing so for one second after the sentence ends, because the final result of an echo arrives late. In that second a result is ignored only if it also holds most of the sentence's words: a late echo is the whole sentence, while a short answer to it ("save it" after "Shall I save it?") passes. A result with words the sentence does not hold ("no, Hanna Kovalenko" over "The contact is Anna Kovalenko") passes. Recognition is restarted when the browser ends it after a silence. The page recommends headphones and offers the Interrupt button and Escape.
+Alternative: Deepgram streaming STT and a TTS API. Rejected for now: two more paid services, and two more keys for anyone who runs the demo. It is the fallback only if the voice spike shows browser speech cannot hold a call on laptop speakers: `getUserMedia` audio has echo cancellation, which browser speech recognition does not offer as a setting. Alternative: a speech-to-speech model. Rejected: it would replace the Claude tool loop the task is about.
+
+What the code does where the paragraph above leaves room:
+
+- "Mostly" is 70 % of the words, compared without case and punctuation. The tail is one second. Both are the spike page's defaults and constants in `echo-guard.ts`.
+- While the agent speaks, the sentence that ended less than a second earlier counts as part of the sentence being spoken: narration sentences follow each other closely, and one recognition result can span the end of one and the start of the next.
+- A sentence that was cut off leaves only its spoken part for the tail: that is all the microphone could have heard.
+- The guard runs on interim results too, so an echo never stops the agent. An interim result that passes stops speech at once; the final result brings the words.
+- Recognition activity goes to the server at most every 500 milliseconds. The agent uses it to keep waiting for the user's words after an interruption.
+
+### The listener gives up instead of looping
+
+The browser ends recognition after a silence, and the page starts a new run at once. A run that ends within a second of its start did not listen: after three of those in a row (a network without access to the recognition service, for example) the page stops, shows the microphone as off and says why. A refused or missing microphone stops it at once. The user can press the control to try again, and the text input works throughout.
+
+### One interrupt path
+
+The user's voice, the Interrupt button, Escape and a typed line all call the same function: it cancels speech, which reports each sentence's end to the server, and then sends `interrupt` with the spoken prefix. While the agent is silent there is nothing to cancel: the user's final words go to the server as `user_text`, which the agent treats as an interruption of a running action.
+
+### Testing
+
+The echo guard is a pure function with unit tests for the plan's examples. The page tests install a stand-in recognizer next to the stand-in synthesizer: the test says what the recognizer hears, when a run ends and how it fails. They assert what the server receives, what the stand-ins were asked to do, and what the transcript and the microphone control show.
+Fourteen deliberate breakages each failed a test, among them: the guard switched off, a tail that drops short answers, no tail, a tail that never ends, voice that does not stop the agent, no restart after a silence, a microphone kept after the call, endless retries, and interim words sent as the user's text.
+
+## Risks / Trade-offs
+
+- The guard's numbers are not measured. On loud speakers an echo may come back with enough wrong words to pass, and the agent then interrupts itself; headphones avoid it, and the page recommends them.
+- A split echo ("save it" alone, a moment after "Shall I save it?") would pass the tail and could satisfy the Save check. Task 1.2 of the parent records whether the recognizer returns echoes that way; if it does, the tail rule or the Save check changes (task 1.4).
+- A user who answers with words that are mostly the agent's own while it still speaks is taken for an echo until they add a word of their own.
