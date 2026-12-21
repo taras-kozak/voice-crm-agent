@@ -1,2 +1,24 @@
+# Supply-chain policy. Applies to every install: local, CI and Docker.
+# Do not loosen, remove or work around these settings.
+
+# Only install package versions published at least 3 days ago (value in minutes).
+# Compromised releases are usually caught and removed from the registry within a day or two, so a
+# longer wait mostly delays fixes.
+minimumReleaseAge: 4320
+
+# Block dependencies resolved from anything other than the configured registry (e.g. git/tarball
+# URLs standing in for a registry package), a common supply-chain smuggling vector.
+blockExoticSubdeps: true
+
+# Refuse a version that lost the provenance or trusted-publisher evidence an earlier version had,
+# which is what a publish from a stolen token looks like.
+trustPolicy: no-downgrade
+
+# Only apply that check to versions published within the last 30 days. It must stay well above
+# minimumReleaseAge or the two windows never overlap and the check silently never runs.
+trustPolicyIgnoreAfter: 43200
+
+# Dependency build scripts stay off unless a script is explicitly approved. esbuild works without
+# its postinstall: the platform binary comes from its optional per-platform package.
 allowBuilds:
-  esbuild: true
+  esbuild: false
