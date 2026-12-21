@@ -6,7 +6,7 @@ Slice 4 of `add-voice-contact-agent`: the agent's parts that need no model. The 
 
 ### One schema per tool
 
-Each tool's input is a zod schema. `z.toJSONSchema` turns it into the definition the model gets, and the same schema checks the call before anything runs, so the two cannot drift apart. What JSON Schema cannot say (an email that is an address, an id that is an id, at least one field) is still enforced by the check. A refused call names the field, so the model can correct it in its next step.
+Each tool's input is a zod schema. `z.toJSONSchema` turns it into the definition the model gets, and the same schema checks the call before anything runs, so the two cannot drift apart. The definition carries the same limits the check applies: a pattern for a record id, `minProperties` for at least one field, `additionalProperties: false` for a key the tool does not take. Each schema is strict, so the check refuses an unknown key instead of dropping it. A refused call names the field, so the model can correct it in its next step.
 The tool list is the whole surface the model has in the CRM: there is no tool that edits or deletes a saved record.
 
 ### Save gate in code
@@ -16,14 +16,14 @@ The tool list is the whole surface the model has in the CRM: there is no tool th
 1. A read-back was heard to its end after the last form change.
 2. The quote is found (case- and punctuation-insensitive) in a user message newer than that read-back.
 3. That message is the latest user message.
-4. That message holds no word of refusal or delay ("no", "not", "don't", "wait", "stop", "hold", "cancel", "change").
-5. That message gives permission: it holds a word of consent ("yes", "yeah", "yep", "sure", "okay", "ok", "correct", "save", "go ahead", "confirm") and no question word ("what", "why", "how", "when", "where", "who", "which", "shall").
+4. That message is not a question: no question mark, and it does not open with a word that asks ("is", "can", "should", "do", …) unless it opens with a consent phrase ("do it").
+5. That message, and the quote, give plain permission: a consent word ("yes", "yup", "alright", "correct", "save", "go ahead", …) or phrase ("do it", "please do", "go for it"), with nothing beside it but short filler words ("please", "it", "that's", "thanks").
 
-The read-back is a tool, `read_back`: the driver reads the form and the server builds the sentence from those values, so the user confirms what the form holds, not what the model remembers. A rejected save returns an error result that names the failed condition and tells the model to read the details back and ask.
-A substring check alone is not enough: "Don't save it yet" contains "save it", "What happens next?" is the latest message but no permission, and the agent's own "Shall I save it?" can come back through the microphone as a user message. Condition 4 stops the first, condition 5 the second; the echo guard's one-second tail and condition 5 ("shall") stop the third. A late echo of the last words alone ("save it") would pass both; the voice spike records whether echo finals come back split like that (task 1.2), and if they do, the tail rule is revisited before the voice group. The word lists err towards refusing: "No problem, save it" and "Yes, what's next?" are rejected and the agent asks once more, which costs a sentence, while a wrong save cannot be undone here.
+The read-back is a tool, `read_back`: the driver reads the form and the server builds the sentence from those values, so the user confirms what the form holds, not what the model remembers. A rejected save returns an error result that names the failed condition. It tells the model to read the details back only when the user has not heard the current ones; after an unclear answer it asks again without a second read-back, which would cost the user the whole form again.
+A substring check alone is not enough: "Don't save it yet" contains "save it", "What happens next?" is the latest message but no permission, and the agent's own "Shall I save it?" can come back through the microphone as a user message. A check that looks for one consent word and a list of words that block it is not enough either: "Is the email correct?", "Yes, but the phone is wrong" and "Save it later" each hold a consent word and none of a short block list. So condition 5 is an allow-list for the whole message: every word must be a consent word or filler. A refusal, a delay, a correction or a question holds some other word and is refused, without that word being listed. Condition 4 stops a question built only from allowed words ("Is that correct"). The echo guard's one-second tail and condition 4 ("shall") stop the agent's own question. A late echo of the last words alone ("save it") would pass; the voice spike records whether echo finals come back split like that (task 1.2), and if they do, the tail rule is revisited before the voice group. The lists err towards refusing: "No problem, save it", "It looks fine to me" and any language the lists do not know are refused, and the agent asks once more, which costs a sentence, while a wrong save cannot be undone here.
 Alternative: a prompt instruction only. Rejected: the reviewers will test exactly this case, and a prompt is not a guarantee.
 
-The words are compared as whole words, lower-cased, with punctuation dropped and apostrophes kept, so "save item" does not hold the quote "save it", and any word ending in "n't" counts as a refusal.
+The words are compared as whole words, lower-cased, with punctuation dropped and apostrophes kept (curly ones made straight), so "save item" does not hold the quote "save it". The quote must give permission on its own as well, so a quote such as "it" taken from "Save it" is refused.
 
 ### The read-back is built from the form
 
@@ -31,7 +31,7 @@ The words are compared as whole words, lower-cased, with punctuation dropped and
 
 ### CRM text in a data block
 
-Values from the CRM go to the model as JSON inside `<crm_data>` tags, each string cut to 200 characters. `<` is written as an escape, so a value cannot close the block and continue as plain text. The tag name is a contract with the system prompt, which the loop slice adds.
+Values from the CRM go to the model as JSON inside `<crm_data>` tags, each string cut to at most 200 characters as a reader counts them (grapheme clusters), the closing "…" included, so an emoji is never split. `<` and its fullwidth and small lookalikes are written as escapes, so a value cannot close the block and continue as plain text. The tag name is a contract with the system prompt, which the loop slice adds.
 
 ### Testing
 

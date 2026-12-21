@@ -30,13 +30,13 @@ The sentence the user hears before a save SHALL be built by the server from the 
 
 ### Requirement: Save only after the user's confirmation
 
-The server SHALL decide in code whether a save may run, from the form's changes, the read-backs the user heard to their end, the user's messages and the quote the model gives. The save is allowed only when all of these hold; otherwise the decision SHALL name the failed condition and tell the model to read the details back and ask:
+The server SHALL decide in code whether a save may run, from the form's changes, the read-backs the user heard to their end, the user's messages and the quote the model gives. The save is allowed only when all of these hold; otherwise the decision SHALL name the failed condition and tell the model what to do: read the details back when the user has not heard the current ones (no read-back heard, or the form changed since), and otherwise ask again without a second read-back:
 
 1. A read-back was spoken to its end after the last change to the form.
 2. The quote appears (ignoring case and punctuation) in a user message received after that read-back ended.
 3. That message is the latest user message.
-4. That message holds no word of refusal or delay: "no", "not", "don't", "do not", "wait", "stop", "hold", "cancel", "change".
-5. That message holds a word of consent ("yes", "yeah", "yep", "sure", "okay", "ok", "correct", "save", "go ahead", "confirm") and no question word ("what", "why", "how", "when", "where", "who", "which", "shall").
+4. That message is not a question: it holds no question mark, and it does not open with a word that asks ("is", "are", "am", "can", "could", "should", "would", "will", "do", "does", "did", "shall", "may", "must", "have", "has") unless it opens with a consent phrase.
+5. That message, and the quote too, gives plain permission: it holds a word of consent ("yes", "yeah", "yep", "yup", "sure", "okay", "ok", "alright", "correct", "right", "perfect", "absolutely", "fine", "good", "save", "confirm", "confirmed", "go ahead") or a consent phrase ("do it", "please do", "go for it"), and every other word is a short filler word such as "please", "it", "that's", "all", "sounds", "thanks". A word of refusal, delay, correction or question ("no", "don't", "later", "wait", "but", "change", "what's") is neither, so a message that holds one is refused.
 
 #### Scenario: Confirmed
 
@@ -63,6 +63,16 @@ The server SHALL decide in code whether a save may run, from the form's changes,
 - **WHEN** the read-back was heard to its end, the user then asked "What happens next?", and the quote is "What happens next?"
 - **THEN** the save is refused because the message is not a confirmation
 
+#### Scenario: Question that holds a word of consent
+
+- **WHEN** the read-back was heard to its end, the user then asked "Is the email correct", and the quote is "correct"
+- **THEN** the save is refused because the message is not a confirmation
+
+#### Scenario: Consent with a delay
+
+- **WHEN** the read-back was heard to its end, the user then said "Save it later", and the quote is "Save it"
+- **THEN** the save is refused because the message is not a confirmation
+
 #### Scenario: No read-back heard
 
 - **WHEN** no read-back was spoken to its end
@@ -70,7 +80,7 @@ The server SHALL decide in code whether a save may run, from the form's changes,
 
 ### Requirement: CRM text is data
 
-Text read from the CRM (account names, duplicate entries, search results, stored values) SHALL be given to the model only inside a marked data block, each value cut to 200 characters, written so that no value can end the block.
+Text read from the CRM (account names, duplicate entries, search results, stored values) SHALL be given to the model only inside a marked data block, each value cut to at most 200 characters, the closing "…" included, written so that no value can end the block, not even with a lookalike of `<`.
 
 #### Scenario: Value that tries to close the block
 

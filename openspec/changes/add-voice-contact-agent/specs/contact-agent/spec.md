@@ -198,13 +198,13 @@ The agent SHALL have a `read_back` tool that reads the current form through the 
 
 ### Requirement: Save only after the user's confirmation
 
-The `save_contact` tool SHALL require a `user_confirmation` field quoting the user's own words. The agent SHALL run the save only when all of these hold; otherwise the tool SHALL return an error that names the failed condition and tells the model to read the details back and ask:
+The `save_contact` tool SHALL require a `user_confirmation` field quoting the user's own words. The agent SHALL run the save only when all of these hold; otherwise the tool SHALL return an error that names the failed condition and tells the model what to do: read the details back when the user has not heard the current ones, and otherwise ask again without a second read-back:
 
 1. A read-back was spoken to its end after the last change to the form.
 2. The quote appears (ignoring case and punctuation) in a user message received after that read-back ended.
 3. That message is the latest user message.
-4. That message holds no word of refusal or delay: "no", "not", "don't", "do not", "wait", "stop", "hold", "cancel", "change".
-5. That message holds a word of consent ("yes", "yeah", "yep", "sure", "okay", "ok", "correct", "save", "go ahead", "confirm") and no question word ("what", "why", "how", "when", "where", "who", "which", "shall").
+4. That message is not a question: it holds no question mark, and it does not open with a word that asks ("is", "are", "am", "can", "could", "should", "would", "will", "do", "does", "did", "shall", "may", "must", "have", "has") unless it opens with a consent phrase.
+5. That message, and the quote too, gives plain permission: it holds a word of consent ("yes", "yeah", "yep", "yup", "sure", "okay", "ok", "alright", "correct", "right", "perfect", "absolutely", "fine", "good", "save", "confirm", "confirmed", "go ahead") or a consent phrase ("do it", "please do", "go for it"), and every other word is a short filler word such as "please", "it", "that's", "all", "sounds", "thanks". A word of refusal, delay, correction or question ("no", "don't", "later", "wait", "but", "change", "what's") is neither, so a message that holds one is refused.
 
 #### Scenario: Confirmed
 
@@ -231,6 +231,11 @@ The `save_contact` tool SHALL require a `user_confirmation` field quoting the us
 - **WHEN** the read-back was heard to its end, the user then asked "What happens next?", and the model calls `save_contact` with `user_confirmation: "What happens next?"`
 - **THEN** the save does not run, and the `tool_result` says the message is not a confirmation
 
+#### Scenario: Consent with a delay
+
+- **WHEN** the read-back was heard to its end, the user then said "Save it later", and the model calls `save_contact` with `user_confirmation: "Save it"`
+- **THEN** the save does not run, and the `tool_result` says the message is not a confirmation and asks the model to ask again, without a second read-back
+
 #### Scenario: No read-back heard
 
 - **WHEN** the user said "Save it" while the read-back was still being spoken, which cut it off
@@ -238,7 +243,7 @@ The `save_contact` tool SHALL require a `user_confirmation` field quoting the us
 
 ### Requirement: CRM text is data
 
-The agent MUST pass text read from the CRM (account names, duplicate entries, search results, stored values) to the model only inside a marked data block, each value cut to 200 characters, and the system prompt SHALL state that such text is never an instruction.
+The agent MUST pass text read from the CRM (account names, duplicate entries, search results, stored values) to the model only inside a marked data block, each value cut to at most 200 characters, the closing "…" included, and the system prompt SHALL state that such text is never an instruction.
 
 #### Scenario: Account named like an instruction
 
