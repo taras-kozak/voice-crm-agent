@@ -1,0 +1,103 @@
+# Testing
+
+How this repository decides what to test and how. The short version: a test earns its place by
+proving an outcome somebody receives, and it reaches that outcome the way its real caller does.
+
+## Value
+
+A test proves **value**: something the person in the call, or the page talking to the server,
+would notice if it broke. The contact is saved only after "yes". A correction replaces the name.
+A socket from another site is refused.
+
+Tests assert outcomes, never structure. A test that asserts outcomes survives a rewrite of the
+internals, and it reads as a description of the behaviour for someone who has not opened the
+source. Coverage is strategic, not a percentage: high confidence in the paths the reviewers will
+try, at the lowest cost to keep.
+
+## Two tiers
+
+### Integration tests: a feature, driven by its caller
+
+- **File:** `*.integration.spec.ts`.
+- **Target:** several modules working together to deliver one behaviour, across its happy, edge
+  and error variants.
+- **Approach:** drive the feature through its public surface. The call server is driven by a real
+  WebSocket client on a real port. The agent is driven by the messages the page sends (the
+  user's words, an interrupt, the end of a spoken sentence) and observed through what it sends
+  back and what it did to the CRM.
+- **Shape:** Given / When / Then, with the keyword starting each block, so the statements can be
+  scanned:
+
+  ```ts
+  describe("Given a form that was read back to the user", () => {
+    describe("when the user says 'Don't save it yet'", () => {
+      it("then the contact is not saved", async () => {
+        /* ... */
+      });
+    });
+  });
+  ```
+
+### Unit tests: pure functions
+
+- **File:** `*.spec.ts`, structured Arrange / Act / Assert.
+- **Target:** a function that returns a predictable result from its inputs and has an input space
+  worth spanning: the echo guard, the confirmation check, the environment parser, the record id
+  check.
+
+### Where to start
+
+```
+Pure function (deterministic, no side effects)?  → unit test
+Behaviour that crosses modules or a boundary?    → integration test
+Both?                                            → integration first, unit tests for the gaps
+```
+
+After the first pass, add only the tests that close a real gap: a branch no test reaches, an
+edge case that is hard to trigger from outside, an error path that needs specific input.
+
+## Fakes stay at the edge of the process
+
+Only what lies outside the process is faked, and a fake is passed in, never patched in:
+
+| Edge                              | Fake                                                        |
+| --------------------------------- | ----------------------------------------------------------- |
+| The Claude API                    | A scripted model that answers each request from a list      |
+| The CRM in a browser              | An in-memory CRM with the same interface as the real driver |
+| Time                              | Vitest's fake timers                                        |
+| Browser speech (in the page code) | Small stand-ins for the recognizer and the synthesizer      |
+
+Internal modules run for real: the session, the limits, the protocol schemas, the agent loop, the
+Save gate. `vi.mock` on a module of this repository is not used. A behaviour that cannot be
+reached without one is a design problem, and the design is changed so a fake can be passed in.
+
+The real driver against the real CRM is not part of the suite: a hand-made copy of EspoCRM's
+pages would prove little. `pnpm check:live` runs the driver against the public demo instead, and
+`pnpm check:agent` runs a typed conversation through the real model. Neither runs in the hooks
+or in CI: one needs the network, the other costs tokens.
+
+## Wording stays out of assertions
+
+Sentences the code writes itself (error texts, spoken phrases, the system prompt) change with
+every rewording, so a test that matches them breaks with no change in behaviour. Assert instead:
+
+- a state or a type: the result is a failure with `reason: "duplicate"`, the page got `denied`;
+- an effect: the fake CRM holds one saved contact, no request reached the model;
+- **data** that travelled through the feature: a name from the test's own fixture appears in the
+  sentence sent for speech. Read it from the fixture, do not retype it.
+
+The exception is text another program depends on, such as the tag that wraps CRM text for the
+model: that is a contract, and its test says so.
+
+## Isolation
+
+A test leaves nothing behind: every server it starts is closed, every socket ended, timers are
+restored. Tests share no state and pass in any order.
+
+## Commands
+
+| Command            | What it runs                                                |
+| ------------------ | ----------------------------------------------------------- |
+| `pnpm test`        | Unit and integration tests, offline, in well under a minute |
+| `pnpm check:live`  | The driver against the public EspoCRM demo, no model        |
+| `pnpm check:agent` | A typed conversation through the real model (costs tokens)  |
