@@ -2,6 +2,21 @@ import { describe, expect, it } from "vitest";
 
 import { ConfigError, loadConfig } from "./config.ts";
 
+const CODE = "0123456789abcdefghij";
+
+/** The variables a refused environment names, or an empty list when it loads. */
+function refused(environment: Record<string, string>): string[] {
+  try {
+    loadConfig(environment);
+    return [];
+  } catch (error) {
+    if (error instanceof ConfigError) {
+      return error.variables;
+    }
+    throw error;
+  }
+}
+
 describe("loadConfig", () => {
   it("gives a local run its defaults", () => {
     const config = loadConfig({});
@@ -28,28 +43,40 @@ describe("loadConfig", () => {
     expect(config.videoUrl).toBeUndefined();
   });
 
-  it("refuses a network host without an access code, naming the variable to set", () => {
-    const load = () => loadConfig({ HOST: "0.0.0.0" });
-
-    expect(load).toThrow(ConfigError);
-    expect(load).toThrow("ACCESS_CODE");
+  it.each(["127.0.0.1", "localhost", "::1"])("runs on loopback host %s without a code", (host) => {
+    expect(refused({ HOST: host })).toEqual([]);
   });
+
+  it.each(["0.0.0.0", "::", "[::1]", "192.168.1.10"])(
+    "refuses network host %s without an access code, naming the variable to set",
+    (host) => {
+      expect(refused({ HOST: host })).toEqual(["ACCESS_CODE"]);
+    },
+  );
 
   it("refuses an access code shorter than 20 characters, on any host", () => {
     const short = "x".repeat(19);
 
-    expect(() => loadConfig({ HOST: "0.0.0.0", ACCESS_CODE: short })).toThrow(ConfigError);
-    expect(() => loadConfig({ ACCESS_CODE: short })).toThrow("ACCESS_CODE");
+    expect(refused({ HOST: "0.0.0.0", ACCESS_CODE: short })).toEqual(["ACCESS_CODE"]);
+    expect(refused({ ACCESS_CODE: short })).toEqual(["ACCESS_CODE"]);
   });
+
+  it.each(["0123456789abcdefghi&", "0123456789abcdefghi#", "0123456789 abcdefghij"])(
+    "refuses access code %j, which a link would not carry as is",
+    (code) => {
+      expect(refused({ ACCESS_CODE: code })).toEqual(["ACCESS_CODE"]);
+    },
+  );
 
   it("accepts a network host with a long code and the public origin", () => {
     const config = loadConfig({
       HOST: "0.0.0.0",
-      ACCESS_CODE: "0123456789abcdefghij",
+      ACCESS_CODE: `${CODE}-_XYZ`,
       ALLOWED_ORIGINS: "https://demo.example.org/, https://other.example.org",
     });
 
     expect(config.host).toBe("0.0.0.0");
+    expect(config.accessCode).toBe(`${CODE}-_XYZ`);
     expect(config.allowedOrigins).toEqual([
       "https://demo.example.org",
       "https://other.example.org",
@@ -57,8 +84,8 @@ describe("loadConfig", () => {
   });
 
   it("names the variable that does not parse", () => {
-    expect(() => loadConfig({ PORT: "eighty" })).toThrow("PORT");
-    expect(() => loadConfig({ CLAUDE_EFFORT: "extreme" })).toThrow("CLAUDE_EFFORT");
+    expect(refused({ PORT: "eighty" })).toEqual(["PORT"]);
+    expect(refused({ CLAUDE_EFFORT: "extreme" })).toEqual(["CLAUDE_EFFORT"]);
   });
 
   it("adds the closing slash the driver's addresses rely on", () => {
@@ -66,4 +93,11 @@ describe("loadConfig", () => {
       "https://crm.example.org/espo/",
     );
   });
+
+  it.each(["https://crm.example.org/espo?l=en_US", "https://crm.example.org/espo#Contact"])(
+    "refuses CRM address %s, whose query or fragment would hide the path",
+    (address) => {
+      expect(refused({ ESPOCRM_URL: address })).toEqual(["ESPOCRM_URL"]);
+    },
+  );
 });

@@ -3,6 +3,8 @@ import { z } from "zod";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 const MIN_ACCESS_CODE_LENGTH = 20;
+// The code travels in a link (`#code=<code>`), so it keeps to characters a link carries as is.
+const ACCESS_CODE_CHARACTERS = /^[A-Za-z0-9_-]+$/;
 
 function integer(defaultValue: number, min: number, max: number) {
   return z.coerce.number().int().min(min).max(max).default(defaultValue);
@@ -19,6 +21,7 @@ const environmentSchema = z.object({
   ACCESS_CODE: z
     .string()
     .min(MIN_ACCESS_CODE_LENGTH, `must be at least ${MIN_ACCESS_CODE_LENGTH} characters`)
+    .regex(ACCESS_CODE_CHARACTERS, "may hold only letters, digits, - and _")
     .optional(),
   VIDEO_URL: z.url().optional(),
   MAX_CONCURRENT_CALLS: integer(2, 1, 20),
@@ -49,7 +52,15 @@ export interface Config {
   headless: boolean;
 }
 
-export class ConfigError extends Error {}
+export class ConfigError extends Error {
+  /** The environment variables to fix. */
+  readonly variables: string[];
+
+  constructor(message: string, variables: string[]) {
+    super(message);
+    this.variables = variables;
+  }
+}
 
 function withoutEmptyValues(environment: Record<string, string | undefined>) {
   return Object.fromEntries(
@@ -67,6 +78,24 @@ function parseOrigins(value: string | undefined, port: number): string[] {
     .filter((origin) => origin !== "");
 }
 
+/**
+ * The CRM address with a path that ends in a slash, so `api/v1/...` resolves under it. A query
+ * or fragment would sit between the path and that slash, so neither is accepted.
+ */
+function crmBase(value: string): string {
+  const url = new URL(value);
+  if (url.search !== "" || url.hash !== "") {
+    throw new ConfigError(
+      "Invalid environment:\n  ESPOCRM_URL: must not hold a query or a fragment",
+      ["ESPOCRM_URL"],
+    );
+  }
+  if (!url.pathname.endsWith("/")) {
+    url.pathname = `${url.pathname}/`;
+  }
+  return url.href;
+}
+
 /** An empty value counts as unset, so `ACCESS_CODE=` in `.env` means "no code". */
 export function loadConfig(environment: Record<string, string | undefined>): Config {
   const parsed = environmentSchema.safeParse(withoutEmptyValues(environment));
@@ -74,17 +103,23 @@ export function loadConfig(environment: Record<string, string | undefined>): Con
     const problems = parsed.error.issues.map(
       (issue) => `${issue.path.join(".")}: ${issue.message}`,
     );
-    throw new ConfigError(`Invalid environment:\n  ${problems.join("\n  ")}`);
+    throw new ConfigError(
+      `Invalid environment:\n  ${problems.join("\n  ")}`,
+      parsed.error.issues.map((issue) => issue.path.join(".")),
+    );
   }
   const values = parsed.data;
+  // Only the bind address is known here: a reverse proxy that puts a loopback HOST on the
+  // network needs ACCESS_CODE set as well, which `.env.example` says.
   if (!LOOPBACK_HOSTS.has(values.HOST) && values.ACCESS_CODE === undefined) {
     throw new ConfigError(
       `An access code is required to listen on the network: HOST is ${values.HOST}, so set ` +
         `ACCESS_CODE to ${MIN_ACCESS_CODE_LENGTH} or more random characters.`,
+      ["ACCESS_CODE"],
     );
   }
   return {
-    espoUrl: values.ESPOCRM_URL.endsWith("/") ? values.ESPOCRM_URL : `${values.ESPOCRM_URL}/`,
+    espoUrl: crmBase(values.ESPOCRM_URL),
     host: values.HOST,
     port: values.PORT,
     model: values.CLAUDE_MODEL,
