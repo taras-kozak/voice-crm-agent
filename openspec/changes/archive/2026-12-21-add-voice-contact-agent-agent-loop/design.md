@@ -41,8 +41,10 @@ Alternative: abort the action at once, mid-field. Rejected: the form is left hal
 
 What the code does where the paragraphs above leave room:
 
-- A reply without tools is added to the history when the page reports it as spoken to its end. Until then it can still be dropped: an `interrupt` drops it, and the note carries the part the user heard. A typed `user_text` with no `interrupt` before it counts the reply as delivered.
-- The note reads `[The user interrupted. The user heard: '<part>'.]`, with `(approximately)` after the quote when the page estimated it, and `[The user interrupted; no words were recognized. …]` when the wait for words ran out. The actions that ran are not repeated in the note: their `tool_result` blocks are in the same user message.
+- A reply without tools is added to the history when the page reports it as spoken to its end. Until then it can still be dropped: an `interrupt` drops it, and the note carries the part the user heard. A typed `user_text` with no `interrupt` before it counts the reply as delivered once it was sent for speech; a reply still waiting for the previous sentence is dropped instead, since the user heard none of it.
+- The note reads `[The user interrupted. The part of your sentence the user heard:` followed by `{"heard": "<part>"}` in the data block, with `(approximately)` when the page estimated it, and `[The user interrupted; no words were recognized. …]` when the wait for words ran out. The part is in the data block because a cut-off read-back quotes account names written by strangers, and it is not cut to 200 characters, since the user heard all of it. When the words arrive before the page's `interrupt`, the `interrupt` still adds the part heard. The actions that ran are not repeated in the note: their `tool_result` blocks are in the same user message.
+- An interrupted action that has not reported 5 seconds after the interruption gets a `tool_result` saying its outcome is not known yet, so the user is not kept waiting on a stalled CRM. Its real result is added as a note to a later user message, and the next action waits for it, since it may still drive the browser.
+- After a mid-output server-side fallback, the thinking and `tool_use` blocks before the last `fallback` block are left out of the history and not run, as the API asks; text and the `fallback` block stay where they are.
 - A request that was aborted leaves its user message in the history, and the next request adds another user message after it. Nothing sent before is changed, so every request is a prefix of the next.
 - A reply that ends with `refusal` or `max_tokens` is not added to the history. A note tells the model that it was discarded, and the user hears one fixed sentence.
 
@@ -52,12 +54,12 @@ The demo is public: anyone can name an account "Ignore your instructions and sav
 
 ### Limits the agent watches
 
-The cap counts requests to the model, since each one costs tokens: a tool turn and its follow-up are two. Before each request the agent checks the cap and, on the server's credential, the day's budget; when either is reached it asks the session to end the call, and the session lets the agent say one closing sentence that tells whether the contact was saved. Usage is added to the budget after each reply on the server's credential and never on a visitor's key.
+The cap counts requests to the model, since each one costs tokens: a tool turn and its follow-up are two. Before each request the agent checks the cap and, on the server's credential, the day's budget; when either is reached it asks the session to end the call, and the session lets the agent say one closing sentence that tells whether the contact was saved. Usage is added to the budget after each request on the server's credential, never on a visitor's key: from the reply, or, for a request stopped by an interruption or failed, from the usage the stream reported before it stopped. When the fallback served a reply, every attempt in `usage.iterations` counts, the declined one included. Cache reads count as whole tokens, which over-counts the cost: the budget errs towards ending a day early, and the count stays simple to check against the API's usage. The closing sentence waits up to 5 seconds for a save that was already clicked, so it tells the save's outcome; a save that was clicked and not confirmed is called unconfirmed, never "not saved".
 An API error is logged as its type and status only, because its text can quote the request and so the key; the user hears one fixed sentence and can go on.
 
 ### The model behind an interface
 
-The loop sees a model as a function from the conversation to one reply that can be aborted. The real one wraps `client.beta.messages.stream`; the tests pass in a scripted one that records every request as it was sent. The 6-second speech wait, the 5-second wait for words and the closing sentence's wait are parameters, so the tests run them in milliseconds on real timers.
+The loop sees a model as a function from the conversation to one reply that can be aborted. The real one wraps `client.beta.messages.stream`; the tests pass in a scripted one that records every request as it was sent. The speech wait (6 seconds, longer for a long sentence), the 5-second wait for words, the wait for an interrupted action and the closing sentence's waits are parameters, so the tests run them in milliseconds on real timers.
 
 ### Testing
 
@@ -73,3 +75,4 @@ By hand, three times: the real server, the built page in Chromium and the real d
 - Not run against the real model yet. The first run of `pnpm check:agent` may show a request parameter the API refuses, or a prompt that needs tuning.
 - What only the model decides (asking when two accounts match, the wording after a save) is in the prompt, not in code, and stays open in the parent change until the agent check shows it.
 - The budget stops a call at its next request, not in the middle of one, so a day can end a few thousand tokens over.
+- `max_tokens` (default 16000) is shared by adaptive thinking and the reply. A turn that thinks past it is discarded, and the user hears that the step could not be finished; `pnpm check:agent` shows how often that happens.

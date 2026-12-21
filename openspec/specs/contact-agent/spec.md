@@ -141,7 +141,7 @@ Text read from the CRM (account names, duplicate entries, search results, stored
 
 ### Requirement: Streaming tool loop
 
-The agent SHALL call the Claude API with streaming, a tool definition for each driver action, adaptive thinking, the configured effort and a `max_tokens` limit, and SHALL run the tools a response requests, in order, before the next request. No tool SHALL start before its response has ended with `stop_reason: "tool_use"`.
+The agent SHALL call the Claude API with streaming, a tool definition for each driver action, adaptive thinking, the configured effort and a `max_tokens` limit, and SHALL run the tools a response requests, in order, before the next request. No tool SHALL start before its response has ended with `stop_reason: "tool_use"`. When the server-side fallback handed a response to another model partway through, the thinking and `tool_use` blocks before the last `fallback` block SHALL be left out: those tools do not run and the blocks are not sent back.
 
 #### Scenario: Tool turn
 
@@ -153,9 +153,14 @@ The agent SHALL call the Claude API with streaming, a tool definition for each d
 - **WHEN** a response ends with `stop_reason` `refusal` or `max_tokens`
 - **THEN** no tool from that response runs, none of its `say` sentences is spoken, and the agent tells the user it could not finish that step
 
+#### Scenario: Model switch partway through a response
+
+- **WHEN** the server-side fallback handed a response to another model partway through, and the response holds a `tool_use` block before its `fallback` block and another one after it
+- **THEN** only the tool after the `fallback` block runs, the response is sent back without the first model's thinking and `tool_use` blocks, with the `fallback` block in its place, and the next user message holds one `tool_result`
+
 ### Requirement: Narrated actions
 
-Every tool that changes the screen SHALL require a `say` field: one short sentence the agent speaks while the action runs. The sentence SHALL be sent for speech at the moment its action starts, and never earlier. The agent SHALL start the next screen-changing action only after the page reported the previous action's sentence as finished or cut off, or after a timeout of 6 seconds without that report.
+Every tool that changes the screen SHALL require a `say` field: one short sentence the agent speaks while the action runs. The sentence SHALL be sent for speech at the moment its action starts, and never earlier. The agent SHALL start the next screen-changing action only after the page reported the previous action's sentence as finished or cut off, or after a timeout without that report: 6 seconds, and for a long sentence such as a read-back as long as it takes to speak at a slow rate, 80 milliseconds per character.
 
 #### Scenario: Action with speech
 
@@ -169,8 +174,13 @@ Every tool that changes the screen SHALL require a `say` field: one short senten
 
 #### Scenario: Speech report lost
 
-- **WHEN** the page never reports the end of a sentence
+- **WHEN** the page never reports the end of a short sentence
 - **THEN** the next action starts 6 seconds after the previous one finished, and the server log records the missing report
+
+#### Scenario: Long sentence not reported
+
+- **WHEN** the page never reports the end of a read-back of 150 characters
+- **THEN** the next action starts 12 seconds after the read-back was sent, not 6
 
 ### Requirement: Append-only history
 
@@ -192,12 +202,22 @@ The agent SHALL treat as an interruption both an `interrupt` message and a `user
 
 ### Requirement: Interruption while the agent speaks or streams
 
-When the user interrupts, the agent SHALL abort the stream in progress, SHALL NOT add the partial assistant message to the history, and SHALL add to the next user message a note that quotes the part of the reply the user heard. When the page could only estimate that part, the note SHALL say it is approximate.
+When the user interrupts, the agent SHALL abort the stream in progress, SHALL NOT add the partial assistant message to the history, and SHALL add to the next user message a note with the part of the reply the user heard. That part SHALL be inside the data block, since a cut-off read-back quotes values from the CRM, and SHALL NOT be cut. When the page could only estimate that part, the note SHALL say it is approximate. A reply that still waits for the previous sentence to end SHALL be dropped the same way when the user types, since the user heard none of it.
 
 #### Scenario: Interrupted mid-sentence
 
 - **WHEN** the agent is saying "The contact is ready, shall I save it?" and the user says "Wait, it's Hanna" after "The contact is ready"
-- **THEN** the next request contains no assistant message for the aborted reply, and its last user message holds the note "The user heard: 'The contact is ready'" followed by "Wait, it's Hanna"
+- **THEN** the next request contains no assistant message for the aborted reply, and its last user message holds the interruption note with "The contact is ready" inside the data block, followed by "Wait, it's Hanna"
+
+#### Scenario: Typed before the reply was spoken
+
+- **WHEN** the reply waits for the sentence of the action before it, and the user types "Anna Kovalenko" before that sentence ended
+- **THEN** the reply is never spoken, and the next request holds no assistant message for it
+
+#### Scenario: Cut-off read-back that names an account
+
+- **WHEN** the user interrupts the read-back after it said an account named like an instruction
+- **THEN** the name reaches the model only inside the data block
 
 ### Requirement: Interruption between actions
 
@@ -220,7 +240,7 @@ When the user interrupts while tools run, the action in progress SHALL stop at i
 
 ### Requirement: The next request waits for the user's words
 
-After an interruption the agent SHALL send the next request as soon as both the user's words have arrived as `user_text` and the interrupted action has reported its result at its safe point, and SHALL NOT wait for anything else. When no `user_text` arrives within 5 seconds of the last recognition activity the page reported, the agent SHALL send the request, once the action has reported, with a note that the user interrupted and no words were recognized.
+After an interruption the agent SHALL send the next request as soon as both the user's words have arrived as `user_text` and the interrupted action has reported its result at its safe point, and SHALL NOT wait for anything else. When no `user_text` arrives within 5 seconds of the last recognition activity the page reported, the agent SHALL send the request, once the action has reported, with a note that the user interrupted and no words were recognized. The agent SHALL wait for that report at most 5 seconds after the interruption: an action that has not reported by then gets a `tool_result` that says its outcome is not known yet, its result follows as a note in a later user message, and the next action waits until it has finished.
 
 #### Scenario: Words arrive
 
@@ -232,6 +252,11 @@ After an interruption the agent SHALL send the next request as soon as both the 
 - **WHEN** the user's words arrive while `fill_form` is still typing the field it was on when the interruption came
 - **THEN** the next request starts within 200 milliseconds of `fill_form` reporting its result, and carries that result and the user's words
 
+#### Scenario: Action that does not report
+
+- **WHEN** the user interrupts and the action in progress does not report within 5 seconds
+- **THEN** the next request carries a `tool_result` that says the outcome is not known yet, the next action starts only once that action has finished, and its result reaches the model as a note in a later user message
+
 #### Scenario: Interruption with no words
 
 - **WHEN** the page sends `interrupt` and no `user_text` follows for 5 seconds
@@ -239,9 +264,14 @@ After an interruption the agent SHALL send the next request as soon as both the 
 
 ### Requirement: Interruption before and after Save
 
-The agent SHALL cancel a save when the interruption arrives before the driver clicks Save, and SHALL let a save finish once Save was clicked. After a save the agent SHALL NOT claim it can change the saved record; this change has no edit action.
+The agent SHALL cancel a save when the interruption arrives before the driver clicks Save, and SHALL let a save finish once Save was clicked. When Save was clicked and the CRM did not confirm the save, the `tool_result` SHALL say that the contact may be saved and must not be saved again, and nothing SHALL tell the user it was not saved. After a save the agent SHALL NOT claim it can change the saved record; this change has no edit action.
 
 #### Scenario: Interrupted before the click
 
 - **WHEN** the cursor is moving to the Save button and the user says "Wait"
 - **THEN** Save is not clicked, and the `tool_result` says "Not saved: the user interrupted"
+
+#### Scenario: Save not confirmed
+
+- **WHEN** Save was clicked and reading the stored record back fails
+- **THEN** the `tool_result` says the contact may be saved and is not to be saved again, and a closing sentence at a limit says the save could not be confirmed

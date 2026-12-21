@@ -214,7 +214,7 @@ The server SHALL accept an optional Claude API key in `start_call` and SHALL use
 
 ### Requirement: Limits on sessions and cost
 
-The server SHALL cap concurrent calls, end a call after an idle period and after a maximum duration, cap the number of agent turns per call, and stop starting agent turns once the day's token budget is spent. When a limit ends a call, the agent SHALL say so and say whether the contact was saved. The server SHALL keep passing the page's speech reports and frame confirmations while the goodbye is spoken, and SHALL close the session once the goodbye was spoken or after 12 seconds.
+The server SHALL cap concurrent calls, end a call after an idle period and after a maximum duration, cap the number of agent turns per call, and stop starting agent turns once the day's token budget is spent. When a limit ends a call, the agent SHALL say so and say whether the contact was saved, after waiting up to 5 seconds for a save that was already clicked. The budget SHALL count every request made with the server's credential: one stopped by an interruption or failed counts with the tokens it used before it stopped, and one the server-side fallback served counts every model that ran. The server SHALL keep passing the page's speech reports and frame confirmations while the goodbye is spoken, and SHALL close the session once the goodbye was spoken or after 12 seconds.
 
 #### Scenario: Capacity reached
 
@@ -241,6 +241,11 @@ The server SHALL cap concurrent calls, end a call after an idle period and after
 - **WHEN** the call reaches its turn cap while the create form is filled and not saved
 - **THEN** the agent says the call is ending and that the contact was not saved, and the session is closed
 
+#### Scenario: Limit during a save
+
+- **WHEN** a limit ends the call after the agent clicked Save and before the CRM stored the record
+- **THEN** the closing sentence says the contact was saved
+
 #### Scenario: Day's budget spent before a call
 
 - **WHEN** the day's token budget is spent and a page starts a call without a visitor's key
@@ -250,6 +255,11 @@ The server SHALL cap concurrent calls, end a call after an idle period and after
 
 - **WHEN** the tokens used since midnight UTC reach the configured budget while calls are open
 - **THEN** open calls end with a spoken message, and no request is sent with the server's credential until the next day or until the server restarts, since the count is kept in memory
+
+#### Scenario: Interrupted request on the server's credential
+
+- **WHEN** the user interrupts a request made with the server's credential while it streams
+- **THEN** the tokens it used before it stopped count against the day's budget
 
 ### Requirement: Static files stay inside the public folder
 

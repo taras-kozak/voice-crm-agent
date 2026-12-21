@@ -86,7 +86,7 @@ The agent SHALL log for every turn the time from the user's final words to the s
 
 ### Requirement: The next request waits for the user's words
 
-After an interruption the agent SHALL send the next request as soon as both the user's words have arrived as `user_text` and the interrupted action has reported its result at its safe point, and SHALL NOT wait for anything else. When no `user_text` arrives within 5 seconds of the last recognition activity the page reported, the agent SHALL send the request, once the action has reported, with a note that the user interrupted and no words were recognized.
+After an interruption the agent SHALL send the next request as soon as both the user's words have arrived as `user_text` and the interrupted action has reported its result at its safe point, and SHALL NOT wait for anything else. When no `user_text` arrives within 5 seconds of the last recognition activity the page reported, the agent SHALL send the request, once the action has reported, with a note that the user interrupted and no words were recognized. The agent SHALL wait for that report at most 5 seconds after the interruption: an action that has not reported by then gets a `tool_result` that says its outcome is not known yet, its result follows as a note in a later user message, and the next action waits until it has finished.
 
 #### Scenario: Words arrive
 
@@ -98,6 +98,11 @@ After an interruption the agent SHALL send the next request as soon as both the 
 - **WHEN** the user's words arrive while `fill_form` is still typing the field it was on when the interruption came
 - **THEN** the next request starts within 200 milliseconds of `fill_form` reporting its result, and carries that result and the user's words
 
+#### Scenario: Action that does not report
+
+- **WHEN** the user interrupts and the action in progress does not report within 5 seconds
+- **THEN** the next request carries a `tool_result` that says the outcome is not known yet, the next action starts only once that action has finished, and its result reaches the model as a note in a later user message
+
 #### Scenario: Interruption with no words
 
 - **WHEN** the page sends `interrupt` and no `user_text` follows for 5 seconds
@@ -105,12 +110,17 @@ After an interruption the agent SHALL send the next request as soon as both the 
 
 ### Requirement: Interruption before and after Save
 
-The agent SHALL cancel a save when the interruption arrives before the driver clicks Save, and SHALL let a save finish once Save was clicked. After a save the agent SHALL NOT claim it can change the saved record; this change has no edit action.
+The agent SHALL cancel a save when the interruption arrives before the driver clicks Save, and SHALL let a save finish once Save was clicked. When Save was clicked and the CRM did not confirm the save, the `tool_result` SHALL say that the contact may be saved and must not be saved again, and nothing SHALL tell the user it was not saved. After a save the agent SHALL NOT claim it can change the saved record; this change has no edit action.
 
 #### Scenario: Interrupted before the click
 
 - **WHEN** the cursor is moving to the Save button and the user says "Wait"
 - **THEN** Save is not clicked, and the `tool_result` says "Not saved: the user interrupted"
+
+#### Scenario: Save not confirmed
+
+- **WHEN** Save was clicked and reading the stored record back fails
+- **THEN** the `tool_result` says the contact may be saved and is not to be saved again, and a closing sentence at a limit says the save could not be confirmed
 
 #### Scenario: Correction after the save
 
