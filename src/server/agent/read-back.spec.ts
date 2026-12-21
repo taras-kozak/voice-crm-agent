@@ -37,15 +37,23 @@ describe("readBackSentence", () => {
     expect(after).not.toMatch(/\bAnna\b/);
   });
 
-  it("leaves out the fields that are empty", () => {
-    const filled = readBackSentence(form({ lastName: "Kovalenko" }));
-    const withCity = readBackSentence(form({ lastName: "Kovalenko", addressCity: "Lviv" }));
+  it.each(["", "   "])("leaves out a field that holds %j", (blank) => {
+    const without = readBackSentence(form({ lastName: "Kovalenko" }));
 
-    expect(withCity.length).toBeGreaterThan(filled.length);
-    expect(filled).not.toContain("Lviv");
+    expect(readBackSentence(form({ lastName: "Kovalenko", addressCity: blank }))).toBe(without);
   });
 
-  it("says something for an empty form", () => {
-    expect(readBackSentence(form({}))).not.toBe("");
+  it("says a value that ends in a full stop with only one", () => {
+    const sentence = readBackSentence(form({ lastName: "Kovalenko" }, ["Acme Inc."]));
+
+    expect(sentence).toContain("Acme Inc.");
+    expect(sentence).not.toContain("..");
+  });
+
+  it("says a whole sentence for an empty form", () => {
+    const sentence = readBackSentence(form({}));
+
+    expect(sentence).toMatch(/\w.*\.$/u);
+    expect(sentence).not.toBe(readBackSentence(form({ lastName: "Kovalenko" })));
   });
 });

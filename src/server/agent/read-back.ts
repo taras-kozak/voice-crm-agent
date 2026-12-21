@@ -15,13 +15,18 @@ const SPOKEN_LABELS: Record<ContactField, string> = {
   description: "Description",
 };
 
+/** A value as one spoken item: its own closing full stop is dropped, the sentence adds one. */
+function spoken(value: string): string {
+  return value.trim().replace(/[.\s]+$/u, "");
+}
+
 /** Empty fields are left out; an empty form is said to be empty. */
 export function readBackSentence(form: ContactSnapshot): string {
-  const parts = CONTACT_FIELDS.filter((field) => form.fields[field].trim() !== "").map(
-    (field) => `${SPOKEN_LABELS[field]}: ${form.fields[field].trim()}.`,
+  const parts = CONTACT_FIELDS.filter((field) => spoken(form.fields[field]) !== "").map(
+    (field) => `${SPOKEN_LABELS[field]}: ${spoken(form.fields[field])}.`,
   );
   if (form.accounts.length > 0) {
-    parts.push(`Account: ${form.accounts.join(", ")}.`);
+    parts.push(`Account: ${form.accounts.map(spoken).join(", ")}.`);
   }
   if (parts.length === 0) {
     return "The form is empty so far.";
