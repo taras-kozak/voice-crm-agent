@@ -1,2 +1,33 @@
+# Supply-chain policy. Applies to every install: local, CI and Docker.
+# Do not loosen, remove or work around these settings.
+
+# Only install package versions published at least 3 days ago (value in minutes).
+# Compromised releases are usually caught and removed from the registry within a day or two, so a
+# longer wait mostly delays fixes.
+minimumReleaseAge: 4320
+
+# Transitive dependencies must come from the configured registry: a git or tarball URL standing in
+# for a registry package is a common supply-chain smuggling vector. Direct dependencies in
+# package.json can still use such URLs, so review any non-registry specifier there by hand.
+blockExoticSubdeps: true
+
+# Refuse a version that lost the provenance or trusted-publisher evidence an earlier version had,
+# which is what a publish from a stolen token looks like.
+trustPolicy: no-downgrade
+
+# Only apply that check to versions published within the last 30 days. It must stay well above
+# minimumReleaseAge or the two windows never overlap and the check silently never runs.
+trustPolicyIgnoreAfter: 43200
+
+# Fail the install when Node or pnpm is outside the `engines` range, instead of warning.
+# pnpm 12 reads this only here: `engine-strict` in .npmrc is ignored and only warns.
+engineStrict: true
+
+# `pnpm add` writes exact versions ("1.2.3", no ^ or ~), so a version only changes on purpose.
+# Same as above: `save-exact` in .npmrc is ignored by pnpm 12.
+saveExact: true
+
+# Dependency build scripts stay off unless a script is explicitly approved. esbuild works without
+# its postinstall: the platform binary comes from its optional per-platform package.
 allowBuilds:
-  esbuild: true
+  esbuild: false
