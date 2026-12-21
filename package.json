@@ -11,11 +11,11 @@
     "lint": "oxlint --type-aware --deny-warnings",
     "deps:check": "node scripts/check-dependency-specifiers.ts; specifiers=$?; knip --treat-config-hints-as-errors && exit $specifiers",
     "test": "vitest run --passWithNoTests",
-    "spike:voice": "node scripts/voice-spike/serve.ts"
+    "spike:voice": "node scripts/voice-spike/serve.ts",
+    "check:live": "node --env-file-if-exists=.env scripts/check-live.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.23.0",
-    "dotenv": "18.0.10",
     "playwright": "1.66.1",
     "ws": "8.23.4",
     "zod": "4.6.7"
@@ -28,7 +28,6 @@
     "oxfmt": "0.83.0",
     "oxlint": "1.98.0",
     "oxlint-tsgolint": "7.1.2000",
-    "tsx": "4.23.16",
     "typescript": "7.1.2",
     "vitest": "5.1.2"
   },
