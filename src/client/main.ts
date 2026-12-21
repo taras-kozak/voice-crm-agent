@@ -5,18 +5,21 @@ import { takeAccessCode } from "./access.ts";
 import { BrowserSpeaker } from "./browser-speaker.ts";
 import { CallConnection } from "./connection.ts";
 import { FrameView } from "./frame-view.ts";
+import { Listener, recognitionOf, type ListenerFailure } from "./listener.ts";
 import { pageLocators } from "./locators.ts";
 import {
   BUDGET_SPENT_WITH_VIDEO,
   CONNECTION_LOST,
   ENDINGS,
   KEY_MALFORMED,
+  MICROPHONE,
   NO_ANSWER,
   NOT_SECURE,
   REFUSALS,
 } from "./messages.ts";
 import { SilentSpeaker, type Speaker } from "./speaker.ts";
 import { Transcript } from "./transcript.ts";
+import { VoiceInput } from "./voice-input.ts";
 
 function byId<T extends HTMLElement>(id: string, kind: new () => T): T {
   const found = document.getElementById(id);
@@ -38,6 +41,7 @@ const ui = {
   keyPanel: byId(pageLocators.keyPanel, HTMLElement),
   key: byId(pageLocators.key, HTMLInputElement),
   transcript: byId(pageLocators.transcript, HTMLElement),
+  microphone: byId(pageLocators.microphone, HTMLButtonElement),
   microphoneReason: byId(pageLocators.microphoneReason, HTMLElement),
   textForm: byId(pageLocators.textForm, HTMLFormElement),
   textInput: byId(pageLocators.textInput, HTMLInputElement),
@@ -112,6 +116,59 @@ function send(message: ClientMessage): void {
   connection?.send(message);
 }
 
+const voice = new VoiceInput({
+  speaker,
+  transcript,
+  listening: () => listening,
+  interrupt,
+  send,
+});
+
+const Recognition = recognitionOf(window);
+const listener =
+  Recognition === undefined
+    ? undefined
+    : new Listener(Recognition, {
+        interim: (text) => {
+          voice.interim(text);
+        },
+        final: (text) => {
+          voice.final(text);
+        },
+        runEnded: () => {
+          voice.dropPending();
+        },
+        failed: (reason) => {
+          showMicrophone(reason);
+        },
+      });
+
+/** The microphone button and the line next to it. "idle": no call, so nothing to turn on. */
+function showMicrophone(state: "idle" | "on" | "off" | ListenerFailure): void {
+  if (listener === undefined) {
+    ui.microphone.disabled = true;
+    ui.microphoneReason.textContent = MICROPHONE.unsupported;
+    return;
+  }
+  ui.microphone.disabled = state === "idle";
+  ui.microphone.setAttribute("aria-pressed", String(state === "on"));
+  ui.microphoneReason.textContent = state === "idle" || state === "on" ? "" : MICROPHONE[state];
+}
+
+function toggleMicrophone(): void {
+  if (listener === undefined || !listening) {
+    return;
+  }
+  if (listener.on) {
+    listener.stop();
+    voice.dropPending();
+    showMicrophone("off");
+  } else {
+    listener.start();
+    showMicrophone("on");
+  }
+}
+
 /**
  * Back to the state before a call. Before a call, the note says why none started; after one,
  * why it ended.
@@ -121,6 +178,10 @@ function leaveCall(note: string | undefined, by: "user" | "server" = "server"): 
   inCall = false;
   listening = false;
   speaker.cancel();
+  // Releases the microphone: the browser's indicator goes off.
+  listener?.stop();
+  voice.reset();
+  showMicrophone("idle");
   connection?.close();
   connection = undefined;
   frames.clear();
@@ -162,6 +223,7 @@ function refuse(type: keyof typeof REFUSALS, videoUrl?: string): void {
 function sayAloud(id: string, text: string): void {
   const line = transcript.add("agent", text);
   speaker.say(text, (result) => {
+    voice.sentenceEnded(result.spoken);
     // Only an interruption shortens the line. A sentence the end of the call cut off stays whole:
     // a goodbye may be the only word on whether the contact was saved.
     if (!result.complete && listening) {
@@ -192,6 +254,8 @@ function onServerMessage(message: ServerMessage): void {
       listening = true;
       setControls("listening");
       setStatus("In call.");
+      listener?.start();
+      showMicrophone("on");
       ui.textInput.focus();
       break;
     case "call_ending": {
@@ -300,7 +364,7 @@ function startCall(): void {
   connection = own;
 }
 
-/** The same path for the button, the Escape key and (later) the user's voice. */
+/** The same path for the button, the Escape key and the user's voice. */
 function interrupt(): void {
   if (!listening) {
     return;
@@ -359,6 +423,7 @@ ui.textForm.addEventListener("submit", (event) => {
   sendTypedText();
 });
 ui.interrupt.addEventListener("click", interrupt);
+ui.microphone.addEventListener("click", toggleMicrophone);
 ui.endCall.addEventListener("click", () => {
   send({ type: "end_call" });
   leaveCall(ENDINGS.user, "user");
@@ -373,4 +438,4 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
   }
 });
-ui.microphoneReason.textContent = "The microphone is not connected in this build: type instead.";
+showMicrophone("idle");

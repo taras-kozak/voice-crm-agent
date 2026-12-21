@@ -23,11 +23,14 @@ export interface Speaker {
   cancel(stopped?: (heard: SpeechResult | undefined) => void): void;
   /** True while a sentence is being spoken or waits in the queue. */
   readonly speaking: boolean;
+  /** The sentence being spoken aloud now, if any. */
+  readonly current: string | undefined;
 }
 
 /** Speaks nothing and reports every sentence as heard: for a browser without speech output. */
 export class SilentSpeaker implements Speaker {
   readonly speaking = false;
+  readonly current = undefined;
 
   say(text: string, done: (result: SpeechResult) => void): void {
     queueMicrotask(() => {

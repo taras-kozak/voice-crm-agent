@@ -41,3 +41,14 @@ export const NOT_SECURE =
 
 export const KEY_MALFORMED =
   "This does not look like a Claude API key. Check that the whole key is pasted and try again.";
+
+/** What the line next to the microphone says in each state where it is not simply on. */
+export const MICROPHONE = {
+  unsupported:
+    "This browser has no speech recognition. Use Chrome or Edge to talk, or type instead.",
+  blocked:
+    "The microphone is blocked for this page. Allow it in the browser's site settings and press Microphone, or type instead.",
+  no_microphone: "No microphone was found. Connect one and press Microphone, or type instead.",
+  failing: "Speech recognition keeps stopping. Press Microphone to try again, or type instead.",
+  off: "The microphone is off. Press Microphone to talk again, or type instead.",
+} as const;

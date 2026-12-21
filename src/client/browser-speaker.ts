@@ -26,7 +26,7 @@ function longestSpeechMs(text: string): number {
 export class BrowserSpeaker implements Speaker {
   private readonly synthesis: SpeechSynthesis;
   private readonly queue: { text: string; done: Done }[] = [];
-  private current: Sentence | undefined;
+  private sentence: Sentence | undefined;
 
   constructor(synthesis: SpeechSynthesis) {
     this.synthesis = synthesis;
@@ -34,8 +34,12 @@ export class BrowserSpeaker implements Speaker {
     synthesis.getVoices();
   }
 
+  get current(): string | undefined {
+    return this.sentence?.text;
+  }
+
   get speaking(): boolean {
-    return this.current !== undefined || this.queue.length > 0;
+    return this.sentence !== undefined || this.queue.length > 0;
   }
 
   say(text: string, done: Done): void {
@@ -44,14 +48,14 @@ export class BrowserSpeaker implements Speaker {
   }
 
   cancel(stopped?: (heard: SpeechResult | undefined) => void): void {
-    const current = this.current;
+    const current = this.sentence;
     const waiting = this.queue.splice(0);
     if (current === undefined) {
       stopped?.(undefined);
       return;
     }
     // Cleared first: the browser's own events for the cancelled sentence find nothing to end.
-    this.current = undefined;
+    this.sentence = undefined;
     clearTimeout(current.watchdog);
     this.synthesis.cancel();
     const heard = heardOf(current);
@@ -63,7 +67,7 @@ export class BrowserSpeaker implements Speaker {
   }
 
   private speakNext(): void {
-    if (this.current !== undefined) {
+    if (this.sentence !== undefined) {
       return;
     }
     const next = this.queue.shift();
@@ -76,7 +80,7 @@ export class BrowserSpeaker implements Speaker {
       boundary: undefined,
       watchdog: undefined,
     };
-    this.current = sentence;
+    this.sentence = sentence;
     const utterance = new SpeechSynthesisUtterance(next.text);
     utterance.lang = "en-US";
     const voice = pickVoice(this.synthesis.getVoices());
@@ -110,13 +114,13 @@ export class BrowserSpeaker implements Speaker {
 
   /** Reports a sentence as spoken and starts the next one, after `release` freed the browser. */
   private finish(sentence: Sentence, release?: () => void): void {
-    if (this.current !== sentence) {
+    if (this.sentence !== sentence) {
       return;
     }
     clearTimeout(sentence.watchdog);
     // Cleared before the release: Safari sends the error event inside its `cancel()` and then
     // forgets the utterance it holds, which must not be the next one yet.
-    this.current = undefined;
+    this.sentence = undefined;
     release?.();
     sentence.done({ complete: true, spoken: sentence.text, approximate: false });
     this.speakNext();
