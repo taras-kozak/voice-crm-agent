@@ -1,9 +1,10 @@
 // The agent's tools: one per driver action, plus the read-back. Each input is described once,
 // as a zod schema; the definition sent to the model and the check before a tool runs both come
 // from it. The tool list is all the model can do in the CRM.
+import type { Anthropic } from "@anthropic-ai/sdk";
 import { z } from "zod";
 
-import { isRecordId } from "../crm/driver.ts";
+import { RECORD_ID } from "../crm/driver.ts";
 import { HIGHLIGHT_TARGETS } from "../crm/types.ts";
 
 const say = z
@@ -18,14 +19,18 @@ const say = z
 const text = z.string().trim().max(300);
 
 const contactFields = z
-  .object({
+  .strictObject({
     firstName: text.optional(),
     lastName: text.optional(),
     emailAddress: z
-      .union([
-        z.literal(""),
-        z.email("is not a valid email address; write it in the form name@example.com"),
-      ])
+      .string()
+      .trim()
+      .pipe(
+        z.union([
+          z.literal(""),
+          z.email("is not a valid email address; write it in the form name@example.com"),
+        ]),
+      )
       .optional(),
     phoneNumber: text.optional(),
     addressStreet: text.optional(),
@@ -36,22 +41,23 @@ const contactFields = z
     description: z.string().trim().max(2000).optional(),
   })
   .refine((fields) => Object.keys(fields).length > 0, "name at least one field to fill")
+  .meta({ minProperties: 1 })
   .describe(
     "The fields to fill, each with its whole new value. A field named here is replaced; an empty string empties it. Fields left out keep their value.",
   );
 
 const toolSchemas = {
-  open_contacts: z.object({ say }),
-  start_new_contact: z.object({ say }),
-  fill_form: z.object({ say, fields: contactFields }),
-  select_account: z.object({
+  open_contacts: z.strictObject({ say }),
+  start_new_contact: z.strictObject({ say }),
+  fill_form: z.strictObject({ say, fields: contactFields }),
+  select_account: z.strictObject({
     say,
     name: z.string().trim().min(1).max(200).describe("The account's name, or its beginning."),
   }),
-  clear_account: z.object({ say }),
-  list_accounts: z.object({}),
-  read_back: z.object({}),
-  save_contact: z.object({
+  clear_account: z.strictObject({ say }),
+  list_accounts: z.strictObject({}),
+  read_back: z.strictObject({}),
+  save_contact: z.strictObject({
     say,
     user_confirmation: z
       .string()
@@ -60,18 +66,18 @@ const toolSchemas = {
       .max(300)
       .describe("The user's own words that told you to save, quoted exactly."),
   }),
-  cancel_form: z.object({ say }),
-  find_contacts: z.object({
+  cancel_form: z.strictObject({ say }),
+  find_contacts: z.strictObject({
     say,
     query: z.string().trim().min(1).max(200).describe("A name or part of one."),
   }),
-  open_record: z.object({
+  open_record: z.strictObject({
     say,
     id: z
       .string()
-      .refine(isRecordId, "is not a record id; use the id from save_contact or find_contacts"),
+      .regex(RECORD_ID, "is not a record id; use the id from save_contact or find_contacts"),
   }),
-  highlight: z.object({ say, target: z.enum(HIGHLIGHT_TARGETS) }),
+  highlight: z.strictObject({ say, target: z.enum(HIGHLIGHT_TARGETS) }),
 } as const;
 
 export type ToolName = keyof typeof toolSchemas;
@@ -104,19 +110,13 @@ export type ToolCall = {
   [Name in ToolName]: { name: Name; input: z.infer<(typeof toolSchemas)[Name]> };
 }[ToolName];
 
-interface ToolDefinition {
-  name: ToolName;
-  description: string;
-  input_schema: { type: "object"; [key: string]: unknown };
-}
-
-function inputSchema(name: ToolName): ToolDefinition["input_schema"] {
+function inputSchema(name: ToolName): Anthropic.Tool.InputSchema {
   const { $schema: _dialect, ...schema } = z.toJSONSchema(toolSchemas[name]);
   return { ...schema, type: "object" };
 }
 
 /** The tools as the Messages API takes them. */
-export const TOOL_DEFINITIONS: ToolDefinition[] = TOOL_NAMES.map((name) => ({
+export const TOOL_DEFINITIONS: Anthropic.Tool[] = TOOL_NAMES.map((name) => ({
   name,
   description: DESCRIPTIONS[name],
   input_schema: inputSchema(name),

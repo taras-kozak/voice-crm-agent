@@ -56,6 +56,28 @@ describe("parseToolCall", () => {
     },
   );
 
+  it("accepts an email with spaces around it, as the user's words often have", () => {
+    const parsed = parseToolCall("fill_form", {
+      say: SAY,
+      fields: { emailAddress: " anna@example.com " },
+    });
+
+    expect(parsed).toMatchObject({
+      ok: true,
+      call: { input: { fields: { emailAddress: "anna@example.com" } } },
+    });
+  });
+
+  it("refuses a field the form does not have, naming it", () => {
+    const fields = { firstName: "Anna", nickname: "Annie" };
+
+    expect(errorOf("fill_form", { say: SAY, fields })).toContain("nickname");
+  });
+
+  it("refuses an input key the tool does not take, naming it", () => {
+    expect(errorOf("open_contacts", { say: SAY, force: true })).toContain("force");
+  });
+
   it("accepts an empty email, which empties the field", () => {
     const parsed = parseToolCall("fill_form", { say: SAY, fields: { emailAddress: "" } });
 
@@ -66,12 +88,11 @@ describe("parseToolCall", () => {
     expect(parseToolCall("fill_form", { say: SAY, fields: {} }).ok).toBe(false);
   });
 
-  it.each(["../../Account/1", "#Contact/view/1", "6a1b2c3d4e5f60718?x=1", "", "a b"])(
-    "refuses %j as a record id",
-    (id) => {
-      expect(errorOf("open_record", { say: SAY, id })).toContain("id");
-    },
-  );
+  const BAD_IDS = ["../../Account/1", "#Contact/view/1", "6a1b2c3d4e5f60718?x=1", "", "a b"];
+
+  it.each(BAD_IDS)("refuses %j as a record id, naming the field", (id) => {
+    expect(errorOf("open_record", { say: SAY, id })).toMatch(/\bid: /);
+  });
 
   it("refuses a highlight target the screen does not have", () => {
     expect(parseToolCall("highlight", { say: SAY, target: "logoutButton" }).ok).toBe(false);
@@ -98,6 +119,18 @@ describe("TOOL_DEFINITIONS", () => {
     for (const tool of TOOL_DEFINITIONS) {
       expect(tool.input_schema.type).toBe("object");
       expect(tool.description).not.toBe("");
+    }
+  });
+
+  // The model sees the definition, the server applies the check: a call the definition allows
+  // and the check refuses costs a turn.
+  it("describes the record id to the model as the check accepts it", () => {
+    const properties = TOOL_DEFINITIONS.find((tool) => tool.name === "open_record")?.input_schema
+      .properties as { id: { pattern: string } } | undefined;
+    const pattern = properties?.id.pattern ?? "";
+
+    for (const id of [RECORD_ID, "../../Account/1", "#Contact/view/1", "", "a b"]) {
+      expect(new RegExp(pattern).test(id)).toBe(parseToolCall("open_record", { say: SAY, id }).ok);
     }
   });
 
