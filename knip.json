@@ -5,7 +5,6 @@
     "dotenv",
     "playwright",
     "ws",
-    "zod",
     "@types/ws",
     "esbuild",
     "tsx"
