@@ -17,6 +17,8 @@ const VISITOR_KEY = "sk-ant-visitor-key-for-this-test-only";
 
 let server: TestServer | undefined;
 
+type Crm = Awaited<ReturnType<typeof openCall>>["crm"];
+
 interface CallOptions extends TestServerOptions {
   /** The test reports the end of each sentence itself, after the greeting. */
   manualSpeech?: boolean;
@@ -26,6 +28,7 @@ interface CallOptions extends TestServerOptions {
 /** Opens a call on the real agent, driven by this scripted model, and waits for the greeting. */
 async function openCall(model: ScriptedModel, options: CallOptions = {}) {
   const started = await startTestServer({
+    ...options,
     model,
     agentTiming: {
       speechWaitMs: 2000,
@@ -34,7 +37,6 @@ async function openCall(model: ScriptedModel, options: CallOptions = {}) {
       goodbyeMs: 50,
       ...options.agentTiming,
     },
-    ...options,
   });
   server = started;
   const page = await started.connect();
@@ -689,6 +691,33 @@ describe("Given the agent is typing four fields", () => {
     });
   });
 
+  describe("when the interrupted action fails after it changed the form", () => {
+    it("then its result differs from that of the action that never started", async () => {
+      const model = new ScriptedModel(
+        calls(
+          toolUse("fill_form", { say: SAY, fields: ANNA }),
+          toolUse("highlight", { say: SAY, target: "lastName" }),
+        ),
+        replies("What should I change?"),
+      );
+      const { crm, say, requestNumber } = await openCall(model);
+      crm.page = "create";
+      crm.fieldMs = 200;
+      crm.fillBreaks = "fails";
+
+      say("Anna Kovalenko");
+      await until(() => crm.actions.includes("fillForm"));
+      await wait(50);
+      say("Wait");
+      await requestNumber(2);
+
+      const [fill, highlight] = resultsOf(lastMessage(model.requests[1]));
+      expect(crm.form.fields.firstName).toBe(ANNA.firstName);
+      expect(fill?.["is_error"]).toBe(true);
+      expect(String(fill?.["content"])).not.toBe(String(highlight?.["content"]));
+    });
+  });
+
   describe("when the interrupted action does not report in time", () => {
     it("then the next request goes without its result, the next action waits for it, and its result follows as a note", async () => {
       const model = new ScriptedModel(
@@ -880,6 +909,37 @@ describe("Given a form that was read back to the user", () => {
     });
   });
 
+  describe.each(["fails", "throws"] as const)(
+    "when a correction %s after it changed the form",
+    (breaks) => {
+      it("then the earlier read-back no longer counts, and 'Yes, save it' does not save", async () => {
+        const model = new ScriptedModel(
+          ...readBackThenAsk(),
+          calls(toolUse("fill_form", { say: SAY, fields: { lastName: "Kowalenko" } })),
+          replies("That did not work."),
+          calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes, save it" })),
+          replies("Let me read it again."),
+        );
+        const { crm, say, requestNumber, page } = await openCall(model);
+        withAnnaOnTheForm(crm);
+        say("That's everything");
+        await page.sentence(3);
+        await wait(10);
+        crm.fillBreaks = breaks;
+
+        say("Spell it with a w");
+        await requestNumber(4);
+        await page.sentence(5);
+        await wait(10);
+        say("Yes, save it");
+        await requestNumber(6);
+
+        expect(crm.form.fields.lastName).toBe("Kowalenko");
+        expect(crm.actions).not.toContain("save");
+      });
+    },
+  );
+
   describe("when the CRM does not confirm the save after the click", () => {
     /** Runs the save to a failure, then lets the call end at its idle limit. */
     async function failedSave(afterClick: boolean) {
@@ -945,6 +1005,33 @@ describe("Given a form that was read back to the user", () => {
 
       expect(crm.actions).toContain("save");
       expect(crm.saved).toHaveLength(0);
+    });
+  });
+});
+
+describe("Given a read-back whose form is still being read", () => {
+  describe("when the user interrupts before the read finished", () => {
+    it("then the form is never read aloud, and a later 'Yes, save it' does not save", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        replies("Okay, go on."),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes, save it" })),
+        replies("Let me read it first."),
+      );
+      const { page, crm, say, requestNumber } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      crm.readMs = 300;
+
+      say("That's everything");
+      await until(() => crm.actions.includes("readForm"));
+      say("Wait");
+      await requestNumber(2);
+      await wait(400);
+      say("Yes, save it");
+      await requestNumber(4);
+
+      expect(page.said().some((sentence) => sentence.text.includes(ANNA.lastName))).toBe(false);
+      expect(crm.actions).not.toContain("save");
     });
   });
 });
@@ -1137,6 +1224,44 @@ describe("Given a call near its limits", () => {
       expect(ended.reason).toBe("idle");
       expect(crm.saved).toHaveLength(1);
       expect(page.said().at(-1)?.text).toContain(`${ANNA.firstName} ${ANNA.lastName}`);
+    });
+  });
+
+  describe("when the save is still running as the wait for it runs out", () => {
+    /** Runs a save, lets the call end at its idle limit, and returns the closing sentence. */
+    async function closingAfterSave(prepare: (crm: Crm) => void) {
+      const model = new ScriptedModel(
+        ...readBackThenAsk(),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes" })),
+        replies("Saved."),
+      );
+      const { page, crm, say } = await openCall(model, {
+        config: { idleMs: 300 },
+        agentTiming: { saveWaitMs: 100 },
+      });
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      await page.sentence(3);
+      await wait(10);
+      prepare(crm);
+
+      say("Yes");
+      await page.next("call_ended");
+      const closing = page.said().at(-1)?.text;
+      await server?.close();
+      server = undefined;
+      return closing;
+    }
+
+    it("then the closing sentence says the outcome is not known, as for an unconfirmed save", async () => {
+      const running = await closingAfterSave((crm) => {
+        crm.storeMs = 1500;
+      });
+      const unconfirmed = await closingAfterSave((crm) => {
+        crm.storeFails = true;
+      });
+
+      expect(running).toBe(unconfirmed);
     });
   });
 

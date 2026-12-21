@@ -80,6 +80,17 @@ const CANNOT_ANSWER = "Sorry, I can't answer right now. Please try again in a mo
 const COULD_NOT_FINISH = "Sorry, I could not finish that step. Could you say that again?";
 const UNREPORTED =
   "The action did not report in time after the user interrupted, so its outcome is not known yet. Do not repeat it: a note in a later message gives its result once it arrives.";
+const STOPPED_PARTWAY =
+  "The user interrupted while this action was running, and it failed, so it may have partly happened. Do not assume either way: read the form before relying on what it holds.";
+
+/** Actions that can change the form, so a read-back given before them no longer holds. */
+const FORM_ACTIONS: ReadonlySet<ToolCall["name"]> = new Set<ToolCall["name"]>([
+  "start_new_contact",
+  "fill_form",
+  "select_account",
+  "clear_account",
+  "cancel_form",
+]);
 
 const LIMIT_SENTENCES: Partial<Record<EndReason, string>> = {
   idle: "I haven't heard anything for a while, so I'm ending the call.",
@@ -343,7 +354,8 @@ class ContactAgent implements CallAgent {
 
   /** Whether the contact was saved, for the sentence that ends a call at a limit. */
   private savedSentence(): string {
-    if (this.saveUnconfirmed) {
+    // A save still running when the wait ran out may yet store the contact.
+    if (this.saveUnconfirmed || this.saving !== undefined) {
       return "I could not confirm whether the contact was saved.";
     }
     if (this.unsavedForm) {
@@ -746,9 +758,15 @@ class ContactAgent implements CallAgent {
     if (!(await this.narrate(call.input.say, signal))) {
       return { text: NOT_EXECUTED };
     }
+    if (FORM_ACTIONS.has(call.name)) {
+      // Before the driver runs: a failure partway can leave the form changed.
+      this.gate.formVersion += 1;
+    }
     const outcome = await this.act(call, signal);
-    // A one-step action that the interruption stopped before it began.
-    return outcome.isError === true && signal.aborted ? { text: NOT_EXECUTED } : outcome;
+    // The action had started, so a failure after the interruption says nothing of what it did.
+    return outcome.isError === true && signal.aborted
+      ? { text: STOPPED_PARTWAY, isError: true }
+      : outcome;
   }
 
   private async act(
@@ -836,6 +854,9 @@ class ContactAgent implements CallAgent {
       return { text: NOT_EXECUTED };
     }
     const read = await this.context.driver.readForm();
+    if (signal.aborted) {
+      return { text: NOT_EXECUTED };
+    }
     if (!read.ok) {
       return failed(read);
     }

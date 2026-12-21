@@ -49,6 +49,10 @@ export class InMemoryCrm implements CrmDriver {
   /** How long typing one field takes, and how long any other action takes, in milliseconds. */
   fieldMs = 0;
   actionMs = 0;
+  /** How long reading the form takes, in milliseconds. */
+  readMs = 0;
+  /** Lets a test make fill_form break after it typed its fields, by a failure or a throw. */
+  fillBreaks: "fails" | "throws" | undefined = undefined;
   /** How long the CRM takes to store a record after the Save click, in milliseconds. */
   storeMs = 0;
   /** Lets a test make the save stall after the click, so that nothing confirms it. */
@@ -93,6 +97,12 @@ export class InMemoryCrm implements CrmDriver {
         notFilled.push({ field: name, reason: "the form has no such field" });
       }
     }
+    if (this.fillBreaks === "throws") {
+      throw new Error("The page stopped answering.");
+    }
+    if (this.fillBreaks === "fails") {
+      return { ok: false, error: "The page stopped answering." };
+    }
     return { ok: true, filled, notFilled, interrupted: signal.aborted, form: copy(this.form) };
   }
 
@@ -127,6 +137,7 @@ export class InMemoryCrm implements CrmDriver {
 
   async readForm(): Promise<ActionResult<{ form: ContactSnapshot }>> {
     this.actions.push("readForm");
+    await sleep(this.readMs);
     if (this.page !== "create") {
       return { ok: false, error: `Not on the new contact form: the browser shows ${this.page}.` };
     }
