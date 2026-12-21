@@ -24,11 +24,23 @@ export interface ClaudeAccess {
 const CHECK_TIMEOUT_MS = 10_000;
 
 /** What may be logged about an API error: its kind and status, never its text or headers. */
-function describeApiError(error: unknown): { errorType: string; status: number } {
+export function describeApiError(error: unknown): { errorType: string; status: number } {
   if (error instanceof APIError) {
     return { errorType: error.type ?? error.name, status: error.status ?? 0 };
   }
   return { errorType: error instanceof Error ? error.name : "unknown", status: 0 };
+}
+
+/**
+ * The client a call's requests go through: made for the visitor's key when they brought one
+ * (that key and nothing from the environment), else the server's own credential. Nothing
+ * keeps a visitor's client after the call.
+ */
+export function claudeClient(visitorKey: string | undefined): Anthropic {
+  const options = { maxRetries: 1, timeout: 60_000 };
+  return visitorKey === undefined
+    ? new Anthropic(options)
+    : new Anthropic({ ...options, apiKey: visitorKey, authToken: null });
 }
 
 /**

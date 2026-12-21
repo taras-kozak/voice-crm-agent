@@ -1,0 +1,693 @@
+// The agent of one call. It sends the conversation to the model, runs the tools a reply asks
+// for, speaks, and keeps the books when the user interrupts.
+//
+// The history only grows. A reply the user did not hear to its end is never added to it; a
+// note in the next user message says what they heard instead.
+import type { AgentContext, CallAgent, CreateAgent } from "../call-agent.ts";
+import { describeApiError } from "../claude.ts";
+import type { Config } from "../config.ts";
+import type { DailyBudget } from "../limits.ts";
+import type { Logger } from "../log.ts";
+import type { EndReason } from "../protocol.ts";
+import type {
+  ContentBlock,
+  HistoryMessage,
+  Model,
+  ModelFor,
+  ModelReply,
+  ModelRequest,
+} from "./model.ts";
+import { readBackSentence } from "./read-back.ts";
+import { checkSave, type SaveGateState } from "./save-gate.ts";
+import { SpeechTrack, type Sentence } from "./speech.ts";
+import {
+  contactName,
+  describeAccount,
+  describeAccountNames,
+  describeContacts,
+  describeFill,
+  describeForm,
+  describeSave,
+  failed,
+  NOT_EXECUTED,
+  type ToolOutcome,
+} from "./tool-results.ts";
+import { parseToolCall, type ToolCall } from "./tools.ts";
+
+export interface AgentTiming {
+  /** How long the next action waits for the page to report the previous sentence. */
+  speechWaitMs: number;
+  /** After an interruption without words: how long until the agent asks whether to go on. */
+  noWordsMs: number;
+  /** How long the closing sentence of a call may take. */
+  goodbyeMs: number;
+}
+
+const DEFAULT_TIMING: AgentTiming = { speechWaitMs: 6000, noWordsMs: 5000, goodbyeMs: 10_000 };
+
+export interface AgentDeps {
+  config: Config;
+  log: Logger;
+  budget: DailyBudget;
+  modelFor: ModelFor;
+  timing?: Partial<AgentTiming>;
+}
+
+const GREETING =
+  "Hi! I can create a contact in the CRM for you while you watch. Who is the contact?";
+const CANNOT_ANSWER = "Sorry, I can't answer right now. Please try again in a moment.";
+const COULD_NOT_FINISH = "Sorry, I could not finish that step. Could you say that again?";
+
+const LIMIT_SENTENCES: Partial<Record<EndReason, string>> = {
+  idle: "I haven't heard anything for a while, so I'm ending the call.",
+  duration: "This call has reached its time limit, so I'm ending it.",
+  turns: "This call has reached its limit of steps, so I'm ending it.",
+  budget: "Today's budget for this demo is used up, so I'm ending the call.",
+};
+
+type Phase = "idle" | "requesting" | "tools" | "speaking" | "ended";
+
+interface Interruption {
+  /** The part of the agent's sentence the user heard, when the page knew it. */
+  heard: string | undefined;
+  approximate: boolean;
+  /** What the user said since, in order. */
+  words: string[];
+  /** True once the wait for words ran out. */
+  expired: boolean;
+}
+
+interface FinalReply {
+  message: HistoryMessage;
+  sentence: Sentence | undefined;
+}
+
+interface ToolUse {
+  id: string;
+  name: string;
+  input: unknown;
+}
+
+interface TurnClock {
+  startedAt: number;
+  requestAt: number | undefined;
+  firstSentenceAt: number | undefined;
+}
+
+function textBlock(text: string): ContentBlock {
+  return { type: "text", text };
+}
+
+function toolUsesOf(content: readonly ContentBlock[]): ToolUse[] {
+  return content
+    .filter((block) => block.type === "tool_use")
+    .map((block) => ({
+      id: String(block["id"]),
+      name: String(block["name"]),
+      input: block["input"],
+    }));
+}
+
+function textOf(content: readonly ContentBlock[]): string {
+  return content
+    .filter((block) => block.type === "text" && typeof block["text"] === "string")
+    .map((block) => block["text"] as string)
+    .join(" ")
+    .trim();
+}
+
+/** The fields the model named, without the keys it left out. */
+function definedOnly(fields: Record<string, string | undefined>): Record<string, string> {
+  const named: Record<string, string> = {};
+  for (const [name, value] of Object.entries(fields)) {
+    if (value !== undefined) {
+      named[name] = value;
+    }
+  }
+  return named;
+}
+
+function interruptionNote(interruption: Interruption): string {
+  const heard =
+    interruption.heard === undefined
+      ? ""
+      : ` The user heard: '${interruption.heard}'${interruption.approximate ? " (approximately)" : ""}.`;
+  if (interruption.words.length === 0) {
+    return `[The user interrupted; no words were recognized.${heard}]`;
+  }
+  return `[The user interrupted.${heard}]\n${interruption.words.join(" ")}`;
+}
+
+class ContactAgent implements CallAgent {
+  private readonly deps: AgentDeps;
+  private readonly context: AgentContext;
+  private readonly timing: AgentTiming;
+  private readonly model: Model;
+  private readonly speech: SpeechTrack;
+  /** Committed messages: sent to the model before, and sent again unchanged. */
+  private readonly history: HistoryMessage[] = [];
+  /** Blocks for the next user message: tool results first, then notes and the user's words. */
+  private pending: ContentBlock[] = [];
+  private phase: Phase = "idle";
+  private request: ModelRequest | undefined;
+  /** Grows whenever the request in flight stops being the one whose reply counts. */
+  private requestSerial = 0;
+  private requests = 0;
+  private toolAbort: AbortController | undefined;
+  private interruption: Interruption | undefined;
+  private noWordsTimer: NodeJS.Timeout | undefined;
+  private finalReply: FinalReply | undefined;
+  private readonly gate: SaveGateState = { formVersion: 0, readBack: undefined, userMessages: [] };
+  /** The sentence of each read-back, with the version of the form it described. */
+  private readonly readBacks = new Map<string, number>();
+  private savedName: string | undefined;
+  private unsavedForm = false;
+  private turn: TurnClock | undefined;
+
+  constructor(deps: AgentDeps, context: AgentContext) {
+    this.deps = deps;
+    this.context = context;
+    this.timing = { ...DEFAULT_TIMING, ...deps.timing };
+    this.model = deps.modelFor(context.visitorKey);
+    this.speech = new SpeechTrack((id, text) => {
+      context.port.say(id, text);
+    });
+  }
+
+  start(): void {
+    this.speech.say(GREETING);
+    this.pending.push(
+      textBlock(`[The call has started. You greeted the user with: "${GREETING}"]`),
+    );
+  }
+
+  userText(text: string): void {
+    if (this.phase === "ended") {
+      return;
+    }
+    this.gate.userMessages.push(text);
+    this.turn = { startedAt: Date.now(), requestAt: undefined, firstSentenceAt: undefined };
+    if (this.phase === "tools") {
+      // The action stops at its next safe point; the request follows its report.
+      this.interrupted(undefined, false).words.push(text);
+      this.toolAbort?.abort();
+      return;
+    }
+    if (this.phase === "requesting") {
+      this.abortRequest();
+      this.interrupted(undefined, false);
+    }
+    if (this.phase === "speaking") {
+      // Typed over the reply without an interrupt: the reply counts as delivered.
+      this.commitFinalReply();
+    }
+    if (this.interruption === undefined) {
+      this.pending.push(textBlock(text));
+    } else {
+      this.interruption.words.push(text);
+      this.flushInterruption();
+    }
+    this.run(this.sendRequest());
+  }
+
+  interrupt(spoken: string, approximate: boolean): void {
+    if (this.phase === "ended" || this.phase === "idle") {
+      return;
+    }
+    const heard = spoken.trim();
+    this.interrupted(heard === "" ? undefined : heard, approximate);
+    if (this.phase === "tools") {
+      this.toolAbort?.abort();
+    } else {
+      // A reply being streamed or spoken is dropped: the note says what the user heard of it.
+      this.abortRequest();
+      this.finalReply = undefined;
+      this.phase = "idle";
+    }
+    this.armNoWordsTimer();
+  }
+
+  activity(): void {
+    if (this.interruption?.expired === false && this.interruption.words.length === 0) {
+      this.armNoWordsTimer();
+    }
+  }
+
+  speechDone(id: string, complete: boolean, spoken: string, approximate: boolean): void {
+    const sentence = this.speech.report(id, { complete, spoken, approximate });
+    if (sentence === undefined) {
+      return;
+    }
+    const formVersion = this.readBacks.get(id);
+    if (formVersion !== undefined && complete) {
+      this.gate.readBack = { formVersion, userMessagesBefore: this.gate.userMessages.length };
+    }
+    if (this.phase === "speaking" && this.finalReply?.sentence === sentence) {
+      if (complete) {
+        this.commitFinalReply();
+      } else {
+        this.interrupt(spoken, approximate);
+      }
+    }
+  }
+
+  async end(reason: EndReason): Promise<void> {
+    if (this.phase === "ended") {
+      return;
+    }
+    this.stop();
+    const limit = LIMIT_SENTENCES[reason];
+    if (limit === undefined) {
+      return;
+    }
+    const sentence = this.speech.say(`${limit} ${this.savedSentence()}`);
+    await this.speech.ended(this.timing.goodbyeMs, undefined, sentence);
+  }
+
+  close(): void {
+    this.stop();
+  }
+
+  private isEnded(): boolean {
+    return this.phase === "ended";
+  }
+
+  private stop(): void {
+    this.phase = "ended";
+    this.abortRequest();
+    this.toolAbort?.abort();
+    clearTimeout(this.noWordsTimer);
+    this.finalReply = undefined;
+  }
+
+  /** Whether the contact was saved, for the sentence that ends a call at a limit. */
+  private savedSentence(): string {
+    if (this.unsavedForm) {
+      const earlier = this.savedName === undefined ? "" : ` ${this.savedName} was saved earlier.`;
+      return `The contact on the form was not saved.${earlier}`;
+    }
+    return this.savedName === undefined
+      ? "No contact was saved."
+      : `The contact ${this.savedName} is saved.`;
+  }
+
+  /** Unexpected failures end the call instead of leaving it silent. */
+  private run(work: Promise<void>): void {
+    work.catch((error: unknown) => {
+      this.deps.log("agent_error", {
+        session: this.context.sessionId,
+        error: error instanceof Error ? error.name : "unknown",
+      });
+      this.context.requestEnd("error");
+    });
+  }
+
+  private interrupted(heard: string | undefined, approximate: boolean): Interruption {
+    this.interruption ??= { heard, approximate, words: [], expired: false };
+    return this.interruption;
+  }
+
+  private armNoWordsTimer(): void {
+    clearTimeout(this.noWordsTimer);
+    this.noWordsTimer = setTimeout(() => {
+      if (this.interruption === undefined || this.isEnded()) {
+        return;
+      }
+      this.interruption.expired = true;
+      if (this.phase === "idle") {
+        this.flushInterruption();
+        this.run(this.sendRequest());
+      }
+    }, this.timing.noWordsMs);
+  }
+
+  /** Moves the interruption into the next user message: the note, then the user's words. */
+  private flushInterruption(): void {
+    if (this.interruption === undefined) {
+      return;
+    }
+    clearTimeout(this.noWordsTimer);
+    this.pending.push(textBlock(interruptionNote(this.interruption)));
+    this.interruption = undefined;
+  }
+
+  private abortRequest(): void {
+    this.requestSerial += 1;
+    this.request?.abort();
+    this.request = undefined;
+  }
+
+  private commitFinalReply(): void {
+    if (this.finalReply !== undefined) {
+      this.history.push(this.finalReply.message);
+      this.finalReply = undefined;
+    }
+    if (this.phase === "speaking") {
+      this.phase = "idle";
+    }
+  }
+
+  private say(text: string): Sentence {
+    if (this.turn !== undefined) {
+      this.turn.firstSentenceAt ??= Date.now();
+    }
+    return this.speech.say(text);
+  }
+
+  private logTurn(): void {
+    const turn = this.turn;
+    if (turn === undefined) {
+      return;
+    }
+    this.turn = undefined;
+    const now = Date.now();
+    this.deps.log("turn_timing", {
+      session: this.context.sessionId,
+      toRequestMs: (turn.requestAt ?? now) - turn.startedAt,
+      toFirstSentenceMs: (turn.firstSentenceAt ?? now) - turn.startedAt,
+      toEndMs: now - turn.startedAt,
+    });
+  }
+
+  /** Whether a limit stops the next request. The session then ends the call. */
+  private limitReached(): EndReason | undefined {
+    if (this.requests >= this.deps.config.maxTurns) {
+      return "turns";
+    }
+    if (this.context.visitorKey === undefined && this.deps.budget.spent()) {
+      return "budget";
+    }
+    return undefined;
+  }
+
+  private async sendRequest(): Promise<void> {
+    if (this.phase === "ended") {
+      return;
+    }
+    const limit = this.limitReached();
+    if (limit !== undefined) {
+      this.context.requestEnd(limit);
+      return;
+    }
+    this.history.push({ role: "user", content: this.pending });
+    this.pending = [];
+    this.phase = "requesting";
+    this.requests += 1;
+    this.requestSerial += 1;
+    const serial = this.requestSerial;
+    if (this.turn !== undefined) {
+      this.turn.requestAt ??= Date.now();
+    }
+    const request = this.model.request(this.history);
+    this.request = request;
+    let reply: ModelReply;
+    try {
+      reply = await request.reply;
+    } catch (error) {
+      if (serial === this.requestSerial) {
+        this.request = undefined;
+        this.failTurn(error);
+      }
+      return;
+    }
+    if (serial !== this.requestSerial) {
+      return;
+    }
+    this.request = undefined;
+    if (this.context.visitorKey === undefined) {
+      this.deps.budget.add(reply.tokens);
+    }
+    await this.handleReply(reply);
+  }
+
+  /** The API failed. The user hears a short sentence; the details stay in the log. */
+  private failTurn(error: unknown): void {
+    this.deps.log("model_error", { session: this.context.sessionId, ...describeApiError(error) });
+    this.phase = "idle";
+    this.say(CANNOT_ANSWER);
+    this.logTurn();
+  }
+
+  private async handleReply(reply: ModelReply): Promise<void> {
+    const message: HistoryMessage = { role: "assistant", content: reply.content };
+    if (reply.stopReason === "tool_use") {
+      this.history.push(message);
+      await this.runTools(toolUsesOf(reply.content));
+      return;
+    }
+    if (reply.stopReason !== "end_turn" && reply.stopReason !== "stop_sequence") {
+      this.discardReply(reply.stopReason);
+      return;
+    }
+    const text = textOf(reply.content);
+    if (text === "") {
+      this.history.push(message);
+      this.phase = "idle";
+      this.logTurn();
+      return;
+    }
+    // The reply is added to the history only once the user heard it to its end.
+    const final: FinalReply = { message, sentence: undefined };
+    this.finalReply = final;
+    this.phase = "speaking";
+    await this.previousSentenceEnded();
+    if (this.finalReply !== final) {
+      return;
+    }
+    final.sentence = this.say(text);
+    this.logTurn();
+  }
+
+  /** A refusal or a reply cut at the token limit: nothing of it is spoken or run. */
+  private discardReply(stopReason: string | null): void {
+    this.deps.log("reply_discarded", {
+      session: this.context.sessionId,
+      stopReason: stopReason ?? "none",
+    });
+    this.pending.push(
+      textBlock(
+        `[Your last reply ended with "${stopReason ?? "no stop reason"}" and was discarded: none of it was spoken and none of its actions ran.]`,
+      ),
+    );
+    this.phase = "idle";
+    this.say(COULD_NOT_FINISH);
+    this.logTurn();
+  }
+
+  private async previousSentenceEnded(signal?: AbortSignal): Promise<void> {
+    const outcome = await this.speech.ended(this.timing.speechWaitMs, signal);
+    if (outcome === "timeout") {
+      this.deps.log("speech_report_missing", { session: this.context.sessionId });
+    }
+  }
+
+  private async runTools(uses: ToolUse[]): Promise<void> {
+    this.phase = "tools";
+    const abort = new AbortController();
+    this.toolAbort = abort;
+    const results: ContentBlock[] = [];
+    for (const use of uses) {
+      const outcome = await this.runTool(use, abort.signal);
+      results.push({
+        type: "tool_result",
+        tool_use_id: use.id,
+        content: outcome.text,
+        ...(outcome.isError === true ? { is_error: true } : {}),
+      });
+      if (outcome.action !== undefined) {
+        this.context.port.action(outcome.action);
+      }
+    }
+    this.toolAbort = undefined;
+    if (this.isEnded()) {
+      return;
+    }
+    this.pending.push(...results);
+    if (this.interruption === undefined) {
+      await this.sendRequest();
+      return;
+    }
+    if (this.interruption.words.length > 0 || this.interruption.expired) {
+      this.flushInterruption();
+      await this.sendRequest();
+      return;
+    }
+    // The action reported; the user's words are still on their way.
+    this.phase = "idle";
+  }
+
+  private async runTool(use: ToolUse, signal: AbortSignal): Promise<ToolOutcome> {
+    if (signal.aborted) {
+      return { text: NOT_EXECUTED };
+    }
+    const parsed = parseToolCall(use.name, use.input);
+    if (!parsed.ok) {
+      return { text: parsed.error, isError: true };
+    }
+    try {
+      return await this.execute(parsed.call, signal);
+    } catch (error) {
+      this.deps.log("tool_failed", {
+        session: this.context.sessionId,
+        tool: parsed.call.name,
+        error: error instanceof Error ? error.name : "unknown",
+      });
+      return {
+        text: "The action failed unexpectedly. Tell the user, and ask whether to try again.",
+        isError: true,
+      };
+    }
+  }
+
+  /** Speaks the action's sentence once the previous one has ended. False when interrupted. */
+  private async narrate(sentence: string, signal: AbortSignal): Promise<boolean> {
+    await this.previousSentenceEnded(signal);
+    if (signal.aborted) {
+      return false;
+    }
+    this.say(sentence);
+    return true;
+  }
+
+  private formChanged(open: boolean): void {
+    this.gate.formVersion += 1;
+    this.unsavedForm = open;
+  }
+
+  private async execute(call: ToolCall, signal: AbortSignal): Promise<ToolOutcome> {
+    if (call.name === "list_accounts") {
+      const listed = await this.context.driver.listAccounts();
+      return listed.ok ? describeAccountNames(listed.names) : failed(listed);
+    }
+    if (call.name === "read_back") {
+      return this.readBack(signal);
+    }
+    if (call.name === "save_contact") {
+      return this.save(call.input.say, call.input.user_confirmation, signal);
+    }
+    if (!(await this.narrate(call.input.say, signal))) {
+      return { text: NOT_EXECUTED };
+    }
+    const outcome = await this.act(call, signal);
+    // A one-step action that the interruption stopped before it began.
+    return outcome.isError === true && signal.aborted ? { text: NOT_EXECUTED } : outcome;
+  }
+
+  private async act(
+    call: Exclude<ToolCall, { name: "list_accounts" | "read_back" | "save_contact" }>,
+    signal: AbortSignal,
+  ): Promise<ToolOutcome> {
+    const { driver } = this.context;
+    switch (call.name) {
+      case "open_contacts": {
+        const opened = await driver.openContacts(signal);
+        return opened.ok
+          ? { text: "The Contacts list is open.", action: "Opened Contacts" }
+          : failed(opened);
+      }
+      case "start_new_contact": {
+        const started = await driver.startNewContact(signal);
+        if (!started.ok) {
+          return failed(started);
+        }
+        this.formChanged(false);
+        return {
+          text: "An empty form for a new contact is open.",
+          action: "Opened a new contact form",
+        };
+      }
+      case "fill_form": {
+        const filled = await driver.fillForm(definedOnly(call.input.fields), signal);
+        if (!filled.ok) {
+          return failed(filled);
+        }
+        this.formChanged(true);
+        return describeFill(filled);
+      }
+      case "select_account": {
+        const selected = await driver.selectAccount(call.input.name, signal);
+        if (!selected.ok) {
+          return failed(selected);
+        }
+        this.formChanged(true);
+        return describeAccount(selected);
+      }
+      case "clear_account": {
+        const cleared = await driver.clearAccount(signal);
+        if (!cleared.ok) {
+          return failed(cleared);
+        }
+        this.formChanged(true);
+        return { text: "No account is linked now.", action: "Removed the account" };
+      }
+      case "cancel_form": {
+        const cancelled = await driver.cancel(signal);
+        if (!cancelled.ok) {
+          return failed(cancelled);
+        }
+        this.formChanged(false);
+        return {
+          text: "The form was closed without saving.",
+          action: "Closed the form without saving",
+        };
+      }
+      case "find_contacts": {
+        const found = await driver.findContacts(call.input.query, signal);
+        return found.ok ? describeContacts(found.contacts, found.total) : failed(found);
+      }
+      case "open_record": {
+        const record = await driver.openRecord(call.input.id, signal);
+        return record.ok
+          ? {
+              ...describeForm("The record is open. It holds:", record.record),
+              action: "Opened the record",
+            }
+          : failed(record);
+      }
+      case "highlight": {
+        const shown = await driver.highlight(call.input.target, signal);
+        return shown.ok ? { text: "Highlighted." } : failed(shown);
+      }
+    }
+  }
+
+  /** Reads the form and speaks it. The save check later asks whether this was heard. */
+  private async readBack(signal: AbortSignal): Promise<ToolOutcome> {
+    await this.previousSentenceEnded(signal);
+    if (signal.aborted) {
+      return { text: NOT_EXECUTED };
+    }
+    const read = await this.context.driver.readForm();
+    if (!read.ok) {
+      return failed(read);
+    }
+    const sentence = this.say(readBackSentence(read.form));
+    this.readBacks.set(sentence.id, this.gate.formVersion);
+    return describeForm(
+      "The form is being read aloud to the user now, so do not repeat its values. Ask whether to save, and wait for the answer. The form holds:",
+      read.form,
+    );
+  }
+
+  private async save(sentence: string, quote: string, signal: AbortSignal): Promise<ToolOutcome> {
+    const decision = checkSave(this.gate, quote);
+    if (!decision.allowed) {
+      this.deps.log("save_refused", { session: this.context.sessionId, reason: decision.reason });
+      return { text: decision.message, isError: true };
+    }
+    if (!(await this.narrate(sentence, signal))) {
+      return { text: "Not saved: the user interrupted." };
+    }
+    const outcome = await this.context.driver.save(signal);
+    if (outcome.ok) {
+      this.savedName = contactName(outcome.stored) || "you gave me";
+      this.formChanged(false);
+    }
+    return describeSave(outcome);
+  }
+}
+
+/** Makes the agent for each call. */
+export function createContactAgent(deps: AgentDeps): CreateAgent {
+  return (context) => new ContactAgent(deps, context);
+}

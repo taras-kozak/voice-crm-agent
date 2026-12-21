@@ -1,0 +1,147 @@
+// What the model is told after each action. The first line is written here and says what
+// happened; every value read from the CRM follows inside a data block.
+import type {
+  AccountOutcome,
+  ActionFailure,
+  ContactSnapshot,
+  ContactSummary,
+  FillOutcome,
+  SaveOutcome,
+} from "../crm/types.ts";
+import { crmDataBlock } from "./crm-text.ts";
+
+export interface ToolOutcome {
+  text: string;
+  isError?: boolean;
+  /** A short line for the transcript, when the action changed something worth showing. */
+  action?: string;
+}
+
+export const NOT_EXECUTED = "Not executed: the user interrupted.";
+
+const FIELD_NAMES: Record<string, string> = {
+  firstName: "first name",
+  lastName: "last name",
+  emailAddress: "email",
+  phoneNumber: "phone",
+  addressStreet: "street",
+  addressCity: "city",
+  addressState: "state",
+  addressPostalCode: "postal code",
+  addressCountry: "country",
+  description: "description",
+};
+
+function fieldNames(fields: string[]): string {
+  return fields.map((field) => FIELD_NAMES[field] ?? field).join(", ");
+}
+
+/** The form's filled fields only: empty ones tell the model nothing. */
+function filledOf(snapshot: ContactSnapshot): Record<string, unknown> {
+  const fields = Object.fromEntries(
+    Object.entries(snapshot.fields).filter(([, value]) => value !== ""),
+  );
+  return { ...fields, accounts: snapshot.accounts };
+}
+
+function withData(text: string, values: unknown): string {
+  return `${text}\n${crmDataBlock(values)}`;
+}
+
+/** A driver action that did not succeed. Its message may quote the page, so it is data. */
+export function failed(failure: ActionFailure): ToolOutcome {
+  return {
+    text: withData("The action did not succeed. The page said:", { message: failure.error }),
+    isError: true,
+  };
+}
+
+export function describeFill(outcome: FillOutcome): ToolOutcome {
+  const filled = Object.keys(outcome.filled);
+  const skipped = outcome.notFilled.map((entry) => entry.field);
+  const parts = [filled.length > 0 ? `Filled: ${fieldNames(filled)}.` : "Filled nothing."];
+  if (skipped.length > 0) {
+    parts.push(`Not filled: ${fieldNames(skipped)}.`);
+  }
+  if (outcome.interrupted) {
+    parts.push("The user interrupted, so the fields after the one being typed were skipped.");
+  }
+  parts.push("The form now holds:");
+  return {
+    text: withData(parts.join(" "), { form: filledOf(outcome.form), notFilled: outcome.notFilled }),
+    action: filled.length > 0 ? `Filled ${fieldNames(filled)}` : undefined,
+  };
+}
+
+export function describeAccount(outcome: AccountOutcome): ToolOutcome {
+  if (outcome.linked !== null) {
+    return {
+      text: withData("Linked one account:", { linked: outcome.linked, accounts: outcome.accounts }),
+      action: `Linked the account ${outcome.linked}`,
+    };
+  }
+  if (outcome.offered.length === 0) {
+    return {
+      text: "No account matches that name, so none is linked. Call list_accounts to see the names, or ask the user.",
+    };
+  }
+  return {
+    text: withData(
+      "Several accounts match, so none is linked. Name them to the user and ask which one. The autocomplete offered:",
+      { offered: outcome.offered },
+    ),
+  };
+}
+
+export function describeForm(text: string, form: ContactSnapshot): ToolOutcome {
+  return { text: withData(text, { form: filledOf(form) }) };
+}
+
+export function describeAccountNames(names: string[]): ToolOutcome {
+  return { text: withData(`The CRM has ${names.length} accounts. Their names:`, { names }) };
+}
+
+export function describeContacts(contacts: ContactSummary[], total: number): ToolOutcome {
+  return { text: withData(`Found ${total} contacts. The first ones:`, { contacts }) };
+}
+
+export function describeSave(outcome: SaveOutcome): ToolOutcome {
+  if (outcome.ok) {
+    const differs = outcome.differences.length > 0;
+    const note = differs
+      ? "Some values were stored differently from the form: tell the user the stored values."
+      : "The stored values match the form.";
+    return {
+      text: withData(`Saved. ${note} The stored record:`, {
+        id: outcome.id,
+        stored: filledOf(outcome.stored),
+        differences: outcome.differences,
+      }),
+      action: "Saved the contact",
+    };
+  }
+  if (outcome.reason === "interrupted") {
+    return { text: "Not saved: the user interrupted." };
+  }
+  if (outcome.reason === "duplicate") {
+    return {
+      text: withData(
+        "Not saved: the CRM warns that a similar contact may already exist. Tell the user which one and ask what to do. The existing contacts:",
+        { existing: outcome.existing ?? [] },
+      ),
+    };
+  }
+  const what =
+    outcome.reason === "validation" ? "the CRM did not accept the form" : "the save failed";
+  return {
+    text: withData(`Not saved: ${what}. The page said:`, {
+      message: outcome.error,
+      fields: outcome.fields ?? [],
+    }),
+    isError: true,
+  };
+}
+
+export function contactName(snapshot: ContactSnapshot): string {
+  return `${snapshot.fields.firstName} ${snapshot.fields.lastName}`.trim();
+}
