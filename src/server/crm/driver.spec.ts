@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { isInsideCrm } from "./browser.ts";
-import { chooseSuggestion, compareSnapshots, isRecordId } from "./driver.ts";
+import { isInsideCrm, redirectTarget } from "./browser.ts";
+import {
+  chooseSuggestion,
+  compareSnapshots,
+  isRecordId,
+  MAX_VALUE_LENGTH,
+  textProblem,
+  valueProblem,
+} from "./driver.ts";
 import { CONTACT_FIELDS, type ContactField, type ContactSnapshot } from "./types.ts";
 
 function snapshot(
@@ -53,9 +60,34 @@ describe("isInsideCrm", () => {
   });
 });
 
+describe("redirectTarget", () => {
+  const from = "https://demo.us.espocrm.com/";
+
+  it("resolves a redirect against the address that answered", () => {
+    expect(redirectTarget(302, "?l=en_US", from)).toBe("https://demo.us.espocrm.com/?l=en_US");
+    expect(redirectTarget(301, "https://example.org/", from)).toBe("https://example.org/");
+  });
+
+  it("finds no redirect in any other answer", () => {
+    expect(redirectTarget(200, "https://example.org/", from)).toBeUndefined();
+    expect(redirectTarget(404, undefined, from)).toBeUndefined();
+    expect(redirectTarget(302, undefined, from)).toBeUndefined();
+  });
+
+  it("sends an unreadable target outside the CRM", () => {
+    const target = redirectTarget(302, "http://[::1", from) ?? "";
+
+    expect(isInsideCrm(target, from)).toBe(false);
+  });
+});
+
 describe("chooseSuggestion", () => {
-  it("takes the only entry offered", () => {
-    expect(chooseSuggestion("Strata", ["Stratabiz"])).toBe(0);
+  it("takes the only entry offered when it carries exactly that name", () => {
+    expect(chooseSuggestion("stratabiz", ["Stratabiz"])).toBe(0);
+  });
+
+  it("takes nothing when the only entry offered has another name", () => {
+    expect(chooseSuggestion("Strata", ["Stratabiz"])).toBe(-1);
   });
 
   it("takes the entry with exactly that name among several", () => {
@@ -96,9 +128,50 @@ describe("compareSnapshots", () => {
     ]);
   });
 
+  it("finds no difference when the accounts come back in another order", () => {
+    const form = snapshot({}, ["Stratabiz", "Janeville"]);
+    const stored = snapshot({}, ["Janeville", "Stratabiz"]);
+
+    expect(compareSnapshots(form, stored)).toEqual([]);
+  });
+
   it("names the account when the link was not stored", () => {
     expect(compareSnapshots(snapshot({}, ["Stratabiz"]), snapshot({}))).toEqual([
       { field: "account", form: "Stratabiz", stored: "" },
     ]);
   });
+});
+
+describe("valueProblem", () => {
+  it.each([
+    ["firstName", "Anna"],
+    ["firstName", ""],
+    ["addressStreet", "1 Test Street\nFlat 2"],
+    ["description", "x".repeat(MAX_VALUE_LENGTH)],
+  ] as const)("lets %s take %j", (field, value) => {
+    expect(valueProblem(field, value)).toBeUndefined();
+  });
+
+  it.each([
+    ["firstName", "An\nna"],
+    ["lastName", "Ko\tvalenko"],
+    ["description", "one\ttab"],
+    ["emailAddress", "a@example.com\u007f"],
+    ["description", "x".repeat(MAX_VALUE_LENGTH + 1)],
+  ] as const)("refuses %s %j", (field, value) => {
+    expect(valueProblem(field, value)).toBeDefined();
+  });
+});
+
+describe("textProblem", () => {
+  it("lets a name through", () => {
+    expect(textProblem("Irving's Sport Goods")).toBeUndefined();
+  });
+
+  it.each(["", "Strata\nbiz", "Strata\u0000", "x".repeat(MAX_VALUE_LENGTH + 1)])(
+    "refuses %j",
+    (value) => {
+      expect(textProblem(value)).toBeDefined();
+    },
+  );
 });

@@ -1,12 +1,13 @@
 // Scripts that run inside the CRM page. They are plain strings because the server is
 // type-checked without the DOM library, so that no server code can reach for `document`.
-// Each one is an expression; values that vary are passed through JSON.stringify by the caller.
+// Each one is an expression. The few values that vary are built in here, never by the caller:
+// numbers are rounded to integers and text goes through JSON.stringify.
 
 /**
  * Installs the visible cursor and the highlight box. Runs before the page's own scripts on every
- * document (the context has `bypassCSP`, which the demo's Content Security Policy would
- * otherwise forbid). Both elements hang off <html>, so the application re-rendering <body>
- * does not remove them.
+ * document, sent through the DevTools protocol, which the page's Content Security Policy does
+ * not govern. Both elements hang off <html>, so the application re-rendering <body> does not
+ * remove them. `position()` tells where the cursor was last sent, for the live check.
  */
 export const OVERLAY_SCRIPT = `(() => {
   if (window.__agentOverlay) {
@@ -22,6 +23,7 @@ export const OVERLAY_SCRIPT = `(() => {
   let cursor = null;
   let ring = null;
   let ringTimer = 0;
+  let at = { x: 640, y: 400 };
   const ensure = () => {
     if (!cursor) {
       cursor = make(
@@ -42,6 +44,7 @@ export const OVERLAY_SCRIPT = `(() => {
   window.__agentOverlay = {
     move(x, y) {
       ensure();
+      at = { x, y };
       cursor.style.transform = "translate(" + x + "px," + y + "px)";
     },
     highlight(x, y, width, height, milliseconds) {
@@ -54,6 +57,9 @@ export const OVERLAY_SCRIPT = `(() => {
       ringTimer = setTimeout(() => {
         ring.style.opacity = "0";
       }, milliseconds);
+    },
+    position() {
+      return at;
     },
   };
   if (document.readyState === "loading") {
@@ -116,6 +122,9 @@ export function highlightScript(
   const values = [box.x, box.y, box.width, box.height, milliseconds].map(Math.round).join(", ");
   return `window.__agentOverlay && window.__agentOverlay.highlight(${values})`;
 }
+
+/** Where the cursor was last sent, or null before the overlay is installed. */
+export const CURSOR_POSITION_SCRIPT = `window.__agentOverlay ? window.__agentOverlay.position() : null`;
 
 export function setHashScript(hash: string): string {
   return `window.location.hash = ${JSON.stringify(hash)}`;

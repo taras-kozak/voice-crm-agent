@@ -1,9 +1,10 @@
 // Drives the EspoCRM contact pages. Each action checks which page it is on, acts through the
 // attributes EspoCRM puts on its own controls, and reports what the page shows afterwards.
-import type { Locator, Page } from "playwright";
+import { errors, type Locator, type Page } from "playwright";
 import { z } from "zod";
 
 import type { Config } from "../config.ts";
+import { firstLine, NAVBAR_CONTACTS } from "./browser.ts";
 import {
   CLEAR_POPOVERS_SCRIPT,
   highlightScript,
@@ -23,7 +24,8 @@ import {
   type CrmDriver,
   type FieldDifference,
   type FieldNotFilled,
-  type FillOutcome,
+  type FillFailure,
+  type FillResult,
   type HighlightTarget,
   type SaveFailure,
   type SaveOutcome,
@@ -39,6 +41,9 @@ const FIELD_TYPING_MS = 1200;
 const HIGHLIGHT_MS = 2500;
 const MAX_ACCOUNTS = 50;
 const MAX_CONTACTS = 10;
+// Typed at 5 ms a key at the fastest, a value this long stays well inside the action timeout.
+export const MAX_VALUE_LENGTH = 500;
+const MULTILINE_FIELDS: ReadonlySet<ContactField> = new Set(["addressStreet", "description"]);
 
 const FIELD_INPUTS: Record<ContactField, string> = {
   firstName: '.record input[data-name="firstName"]',
@@ -100,7 +105,10 @@ const contactListSchema = z.object({
   list: z.array(z.object({ id: z.string(), name: text, accountName: text, emailAddress: text })),
 });
 
-const accountListSchema = z.object({ list: z.array(z.object({ name: text })) });
+const accountListSchema = z.object({
+  total: z.number().optional(),
+  list: z.array(z.object({ name: text })),
+});
 
 const contactSummarySchema = z.object({
   id: z.string(),
@@ -130,11 +138,6 @@ export function isRecordId(value: string): boolean {
 
 function fail(error: string): ActionFailure {
   return { ok: false, error };
-}
-
-function firstLine(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  return (message.split("\n")[0] ?? message).slice(0, 200);
 }
 
 function clean(value: string): string {
@@ -169,16 +172,60 @@ function toSnapshot(stored: z.infer<typeof storedContactSchema>): ContactSnapsho
   return { fields, accounts: Object.values(stored.accountsNames ?? {}) };
 }
 
-/** Picks the suggestion to click: the one with exactly this name, or the only one offered. */
+function sameName(left: string, right: string): boolean {
+  return left.trim().toLowerCase() === right.trim().toLowerCase();
+}
+
+/**
+ * Picks the suggestion to click: the one entry with exactly this name, ignoring case. A single
+ * entry with another name ("Stratabiz" for "Strata") is not taken: the agent asks instead.
+ */
 export function chooseSuggestion(name: string, offered: string[]): number {
-  const wanted = name.trim().toLowerCase();
-  const exact = offered.flatMap((entry, index) =>
-    entry.trim().toLowerCase() === wanted ? [index] : [],
-  );
-  if (exact.length === 1) {
-    return exact[0] ?? -1;
+  const exact = offered.flatMap((entry, index) => (sameName(entry, name) ? [index] : []));
+  return exact.length === 1 ? (exact[0] ?? -1) : -1;
+}
+
+function hasControlCharacter(value: string, allowLineBreak: boolean): boolean {
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    if ((code < 32 || code === 127) && !(allowLineBreak && character === "\n")) {
+      return true;
+    }
   }
-  return exact.length === 0 && offered.length === 1 ? 0 : -1;
+  return false;
+}
+
+/**
+ * Why a value cannot be typed into a field, or undefined when it can. Key presses carry control
+ * characters as keys: a line break is Enter and a tab moves the focus, so only the two text
+ * areas take a line break, and nothing takes another control character.
+ */
+export function valueProblem(field: ContactField, value: string): string | undefined {
+  if (value.length > MAX_VALUE_LENGTH) {
+    return `longer than ${MAX_VALUE_LENGTH} characters`;
+  }
+  const multiline = MULTILINE_FIELDS.has(field);
+  if (hasControlCharacter(value, multiline)) {
+    return multiline ? "holds a control character" : "holds a line break or a control character";
+  }
+  return undefined;
+}
+
+/** Why a name or search text cannot be typed, or undefined when it can. */
+export function textProblem(value: string): string | undefined {
+  if (value === "") {
+    return "is empty";
+  }
+  if (value.length > MAX_VALUE_LENGTH) {
+    return `is longer than ${MAX_VALUE_LENGTH} characters`;
+  }
+  return hasControlCharacter(value, false)
+    ? "holds a line break or a control character"
+    : undefined;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 export class EspoDriver implements CrmDriver {
@@ -193,8 +240,8 @@ export class EspoDriver implements CrmDriver {
   async openContacts(signal: AbortSignal): Promise<ActionResult<{ page: string }>> {
     return this.attempt("open the Contacts list", signal, async () => {
       if (this.hash() !== LIST_HASH) {
-        await this.click(this.page.locator('#navbar a[href="#Contact"]').first());
-        await this.leaveForm(LIST_HASH);
+        await this.click(this.page.locator(NAVBAR_CONTACTS).first());
+        await this.leaveForm(LIST_HASH, this.page.locator(CREATE_BUTTON));
       }
       await this.page.locator(CREATE_BUTTON).waitFor({ state: "visible" });
       return { ok: true, page: this.describePage() };
@@ -215,43 +262,53 @@ export class EspoDriver implements CrmDriver {
 
   /**
    * Types each field in turn, replacing what it held. The abort signal is checked between
-   * fields only: the field being typed is finished, so the form never holds half a value.
+   * fields only, so an interruption never leaves half a value. A failure while typing can: the
+   * result then names that field, keeps the fields typed before it, and reads the form back.
    */
-  async fillForm(
-    fields: Record<string, string>,
-    signal: AbortSignal,
-  ): Promise<ActionResult<FillOutcome>> {
+  async fillForm(fields: Record<string, string>, signal: AbortSignal): Promise<FillResult> {
     const wrongPage = this.requireCreateForm();
     if (wrongPage !== undefined) {
-      return wrongPage;
+      return { ...wrongPage, filled: {}, notFilled: [], form: null };
     }
     const filled: Record<string, string> = {};
     const notFilled: FieldNotFilled[] = [];
-    try {
-      for (const [name, value] of Object.entries(fields)) {
-        if (signal.aborted) {
-          notFilled.push({ field: name, reason: "not filled: the user interrupted" });
-        } else if (isContactField(name)) {
+    const entries = Object.entries(fields);
+    for (const [index, [name, raw]] of entries.entries()) {
+      const value = raw.replaceAll("\r\n", "\n");
+      const problem = isContactField(name) ? valueProblem(name, value) : undefined;
+      if (signal.aborted) {
+        notFilled.push({ field: name, reason: "not filled: the user interrupted" });
+      } else if (!isContactField(name)) {
+        notFilled.push({ field: name, reason: "the form has no such field" });
+      } else if (problem !== undefined) {
+        notFilled.push({ field: name, reason: `not filled: the value ${problem}` });
+      } else {
+        try {
           filled[name] = await this.typeInto(this.page.locator(FIELD_INPUTS[name]).first(), value);
-        } else {
-          notFilled.push({ field: name, reason: "the form has no such field" });
+        } catch (error) {
+          const later = entries.slice(index + 1).map(([field]) => field);
+          return this.fillFailed(name, error, later, filled, notFilled);
         }
       }
+    }
+    try {
+      const form = await this.snapshot();
+      return { ok: true, filled, notFilled, interrupted: signal.aborted, form };
+    } catch (error) {
       return {
-        ok: true,
+        ok: false,
+        error: `Could not read the form back: ${firstLine(error)}`,
         filled,
         notFilled,
-        interrupted: signal.aborted,
-        form: await this.snapshot(),
+        form: null,
       };
-    } catch (error) {
-      return fail(`Could not fill the form: ${firstLine(error)}`);
     }
   }
 
   /**
    * Links one existing account through the autocomplete, with real key presses (a value set
-   * from a script does not open the suggestions). An account linked before is replaced.
+   * from a script does not open the suggestions). The account linked before is replaced only
+   * once the new one is linked: with no match, or several, it stays.
    */
   async selectAccount(name: string, signal: AbortSignal): Promise<ActionResult<AccountOutcome>> {
     return this.attempt("select the account", signal, async () => {
@@ -259,34 +316,47 @@ export class EspoDriver implements CrmDriver {
       if (wrongPage !== undefined) {
         return wrongPage;
       }
-      await this.removeLinkedAccounts();
+      const wanted = clean(name);
+      const problem = textProblem(wanted);
+      if (problem !== undefined) {
+        return fail(`Not an account name: it ${problem}.`);
+      }
+      const before = await this.linkedAccounts();
+      if (before.length === 1 && sameName(before[0] ?? "", wanted)) {
+        return { ok: true, linked: before[0] ?? null, offered: [], accounts: before };
+      }
+      const earlierLinks = await this.linkIds();
       const input = this.page.locator(`${ACCOUNTS_FIELD} input.main-element`);
       await this.point(input);
       await input.click();
       await input.fill("");
       // The autocomplete asks the server on every key press; the answer to the whole name
-      // is the one that decides.
-      const answer = this.page.waitForResponse((response) => {
-        const url = new URL(response.url());
-        return url.pathname.endsWith("/api/v1/Account") && url.searchParams.get("q") === name;
-      });
-      await input.pressSequentially(name, { delay: 45 });
-      const found = accountListSchema.parse(await (await answer).json()).list.length;
-      const suggestions = this.page.locator(SUGGESTIONS);
-      if (found > 0) {
-        await suggestions.first().waitFor({ state: "visible" });
-      }
-      const offered = found > 0 ? (await suggestions.allTextContents()).map(clean) : [];
-      const choice = chooseSuggestion(name, offered);
+      // decides. Both are awaited together, so a failed key press leaves no waiter behind.
+      const [response] = await Promise.all([
+        this.page.waitForResponse((answer) => {
+          const url = new URL(answer.url());
+          return url.pathname.endsWith("/api/v1/Account") && url.searchParams.get("q") === wanted;
+        }),
+        input.pressSequentially(wanted, { delay: 45 }),
+      ]);
+      const offered = accountListSchema
+        .parse(await response.json())
+        .list.map((item) => clean(item.name));
+      const choice = chooseSuggestion(wanted, offered);
       if (choice < 0) {
         // Not Escape: on this form EspoCRM takes it as Cancel and leaves the page.
         await input.fill("");
         await input.blur();
-        await suggestions.first().waitFor({ state: "hidden" });
+        await this.page.locator(SUGGESTIONS).first().waitFor({ state: "hidden" });
         return { ok: true, linked: null, offered, accounts: await this.linkedAccounts() };
       }
-      await this.click(suggestions.nth(choice));
-      await this.page.locator(`${ACCOUNTS_FIELD} .link-container [data-id]`).first().waitFor();
+      // Clicked by its exact name, so a list still showing an earlier prefix's entries is safe.
+      const exactly = new RegExp(`^\\s*${escapeRegExp(offered[choice] ?? wanted)}\\s*$`, "i");
+      await this.click(this.page.locator(SUGGESTIONS).filter({ hasText: exactly }).first());
+      await this.linkRemover().nth(earlierLinks.length).waitFor({ state: "attached" });
+      for (const id of earlierLinks) {
+        await this.removeLink(id);
+      }
       const accounts = await this.linkedAccounts();
       return { ok: true, linked: accounts[0] ?? null, offered, accounts };
     });
@@ -304,7 +374,7 @@ export class EspoDriver implements CrmDriver {
   }
 
   /** Account names through the REST API, with the session's cookies: nothing on screen moves. */
-  async listAccounts(): Promise<ActionResult<{ names: string[] }>> {
+  async listAccounts(): Promise<ActionResult<{ names: string[]; total: number }>> {
     try {
       const query = new URLSearchParams({
         maxSize: String(MAX_ACCOUNTS),
@@ -316,8 +386,9 @@ export class EspoDriver implements CrmDriver {
       if (answer.status !== 200) {
         return fail(`The CRM answered ${answer.status} to the account list.`);
       }
-      const names = accountListSchema.parse(JSON.parse(answer.body)).list.map((item) => item.name);
-      return { ok: true, names: names.slice(0, MAX_ACCOUNTS) };
+      const found = accountListSchema.parse(JSON.parse(answer.body));
+      const names = found.list.map((item) => item.name).slice(0, MAX_ACCOUNTS);
+      return { ok: true, names, total: Math.max(found.total ?? 0, names.length) };
     } catch (error) {
       return fail(`Could not list the accounts: ${firstLine(error)}`);
     }
@@ -338,7 +409,9 @@ export class EspoDriver implements CrmDriver {
   /**
    * Saves through the form's own button. The signal is checked once more after the cursor has
    * reached the button: an interruption before the click cancels the save, one after it does
-   * not. Success is reported only after the stored record was read back and compared.
+   * not. Success is reported only after the stored record was read back and compared. When
+   * the click led nowhere visible in time, the result is `unknown`, never a plain failure: the
+   * contact may be stored, and saving again could create it twice.
    */
   async save(signal: AbortSignal): Promise<SaveOutcome> {
     const wrongPage = this.requireCreateForm();
@@ -354,8 +427,16 @@ export class EspoDriver implements CrmDriver {
         return { ok: false, reason: "interrupted", error: "Not saved: the user interrupted." };
       }
       await button.click();
-      const handle = await this.page.waitForFunction(SAVE_OUTCOME_SCRIPT);
-      const outcome = saveOutcomeSchema.parse(await handle.jsonValue());
+      const outcome = await this.saveOutcome();
+      if (outcome === undefined) {
+        return {
+          ok: false,
+          reason: "unknown",
+          error:
+            "Save was clicked, but EspoCRM showed no outcome in time: the contact may be stored. " +
+            "Search for it before saving again.",
+        };
+      }
       if (outcome.kind === "saved") {
         return await this.verifySaved(outcome.id, form);
       }
@@ -380,7 +461,7 @@ export class EspoDriver implements CrmDriver {
         return wrongPage;
       }
       await this.click(this.page.locator(CANCEL_BUTTON));
-      await this.leaveForm(LIST_HASH);
+      await this.leaveForm(LIST_HASH, this.page.locator(CREATE_BUTTON));
       return { ok: true, page: this.describePage() };
     });
   }
@@ -397,17 +478,24 @@ export class EspoDriver implements CrmDriver {
       if (this.hash() !== LIST_HASH) {
         return fail(`Not on the Contacts list: the browser shows ${this.describePage()}.`);
       }
+      const wanted = clean(query);
+      const problem = textProblem(wanted);
+      if (problem !== undefined) {
+        return fail(`Not a search: the text ${problem}.`);
+      }
       const filter = this.page.locator('.search-container input[data-name="textFilter"]');
-      await this.typeInto(filter, query, false);
-      const answer = this.page.waitForResponse((response) => {
-        const url = new URL(response.url());
-        return (
-          url.pathname.endsWith("/api/v1/Contact") &&
-          url.searchParams.get("whereGroup[0][value]") === query
-        );
-      });
-      await filter.press("Enter");
-      const found = contactListSchema.parse(await (await answer).json());
+      await this.typeInto(filter, wanted, false);
+      const [answer] = await Promise.all([
+        this.page.waitForResponse((response) => {
+          const url = new URL(response.url());
+          return (
+            url.pathname.endsWith("/api/v1/Contact") &&
+            url.searchParams.get("whereGroup[0][value]") === wanted
+          );
+        }),
+        filter.press("Enter"),
+      ]);
+      const found = contactListSchema.parse(await answer.json());
       const contacts = found.list.slice(0, MAX_CONTACTS).map((item) => ({
         id: item.id,
         name: item.name,
@@ -439,7 +527,8 @@ export class EspoDriver implements CrmDriver {
         } else {
           await this.page.evaluate(setHashScript(target));
         }
-        await this.page.waitForURL((url) => url.hash === target);
+        // From a changed form EspoCRM first asks whether to drop the changes.
+        await this.leaveForm(target, this.page.locator(RECORD_TITLE));
       }
       const title = this.page.locator(RECORD_TITLE);
       await title.waitFor({ state: "visible" });
@@ -483,6 +572,36 @@ export class EspoDriver implements CrmDriver {
         : fail("The record is still there after the delete.");
     } catch (error) {
       return fail(`Could not delete the record: ${firstLine(error)}`);
+    }
+  }
+
+  /**
+   * For the live check only: the ids of the contacts with exactly this last name, through the
+   * REST API. Each row's last name is checked here too, so a filter the CRM ignored can never
+   * hand the cleanup somebody else's contact.
+   */
+  async contactsNamed(lastName: string): Promise<ActionResult<{ ids: string[] }>> {
+    try {
+      const query = new URLSearchParams({
+        select: "id,lastName",
+        maxSize: "20",
+        "whereGroup[0][type]": "equals",
+        "whereGroup[0][attribute]": "lastName",
+        "whereGroup[0][value]": lastName,
+      });
+      const answer = await this.api(`Contact?${query.toString()}`, "GET");
+      if (answer.status !== 200) {
+        return fail(`The CRM answered ${answer.status} to the search.`);
+      }
+      const rows = z
+        .object({ list: z.array(z.object({ id: z.string(), lastName: text })) })
+        .parse(JSON.parse(answer.body)).list;
+      return {
+        ok: true,
+        ids: rows.filter((row) => row.lastName === lastName).map((row) => row.id),
+      };
+    } catch (error) {
+      return fail(`Could not search the contacts: ${firstLine(error)}`);
     }
   }
 
@@ -544,7 +663,8 @@ export class EspoDriver implements CrmDriver {
 
   /**
    * Replaces a field's value: `pressSequentially` appends, so the field is emptied first.
-   * Typing is paced so a long value takes about as long as a short one. Leaving the field
+   * Typing is paced at 45 ms a key for short values and faster for longer ones, down to 5 ms a
+   * key; `MAX_VALUE_LENGTH` keeps the longest within the action timeout. Leaving the field
    * makes EspoCRM take the value into its model.
    */
   private async typeInto(locator: Locator, value: string, leave = true): Promise<string> {
@@ -581,38 +701,105 @@ export class EspoDriver implements CrmDriver {
     return names.map(clean).filter((name) => name !== "");
   }
 
+  private linkRemover(): Locator {
+    return this.page.locator(`${ACCOUNTS_FIELD} .link-container a[data-action="clearLink"]`);
+  }
+
+  /** The ids of the linked accounts, as their remove buttons carry them. */
+  private async linkIds(): Promise<string[]> {
+    const remover = this.linkRemover();
+    const ids: string[] = [];
+    for (let index = 0; index < (await remover.count()); index += 1) {
+      ids.push((await remover.nth(index).getAttribute("data-id")) ?? "");
+    }
+    return ids;
+  }
+
+  private async removeLink(id: string): Promise<void> {
+    if (!isRecordId(id)) {
+      throw new Error("a linked account carries no record id");
+    }
+    const remove = this.linkRemover().and(this.page.locator(`[data-id="${id}"]`));
+    await this.click(remove);
+    await remove.waitFor({ state: "detached" });
+  }
+
   private async removeLinkedAccounts(): Promise<void> {
-    const remove = this.page.locator(
-      `${ACCOUNTS_FIELD} .link-container a[data-action="clearLink"]`,
-    );
-    const linked = await remove.count();
-    for (let left = linked - 1; left >= 0; left -= 1) {
-      await this.click(remove.first());
-      // One link fewer: the last position no longer exists.
-      await remove.nth(left).waitFor({ state: "detached" });
+    for (const id of await this.linkIds()) {
+      await this.removeLink(id);
+    }
+  }
+
+  private async fillFailed(
+    field: string,
+    error: unknown,
+    later: string[],
+    filled: Record<string, string>,
+    notFilled: FieldNotFilled[],
+  ): Promise<FillFailure> {
+    const skipped = later.map((name) => ({
+      field: name,
+      reason: "not reached: an earlier field failed",
+    }));
+    return {
+      ok: false,
+      error: `Could not fill ${field}: ${firstLine(error)}. It may hold part of the value; the form shows what it holds now.`,
+      filled,
+      notFilled: [...notFilled, { field, reason: "typing failed" }, ...skipped],
+      form: await this.snapshot().catch(() => null),
+    };
+  }
+
+  /** What Save led to, or undefined when nothing showed within the action timeout. */
+  private async saveOutcome(): Promise<z.infer<typeof saveOutcomeSchema> | undefined> {
+    try {
+      const handle = await this.page.waitForFunction(SAVE_OUTCOME_SCRIPT);
+      return saveOutcomeSchema.parse(await handle.jsonValue());
+    } catch (error) {
+      if (!(error instanceof errors.TimeoutError)) {
+        throw error;
+      }
+      const late: unknown = await this.page.evaluate(SAVE_OUTCOME_SCRIPT);
+      return late === false ? undefined : saveOutcomeSchema.parse(late);
     }
   }
 
   /**
-   * Waits until the browser has left the form for `hash`. EspoCRM may first ask whether to
-   * drop unsaved changes; that question is answered with yes, since the caller asked to leave.
+   * Waits until the browser shows `arrived` at `hash`. From a changed form EspoCRM moves the
+   * address first and then asks whether to leave, so the address alone does not tell; the
+   * question is answered with yes, since the caller asked to leave.
    */
-  private async leaveForm(hash: string): Promise<void> {
+  private async leaveForm(hash: string, arrived: Locator): Promise<void> {
     const confirm = this.page.locator('.modal-dialog button[data-name="confirm"]');
-    const left = this.page.waitForURL((url) => url.hash === hash);
+    const there = (async () => {
+      await this.page.waitForURL((url) => url.hash === hash);
+      await arrived.waitFor({ state: "visible" });
+      return false;
+    })();
+    // Handled here too: when the question comes first, `there` is awaited only after the click.
+    there.catch(() => undefined);
     const asked = confirm.waitFor({ state: "visible" }).then(
       () => true,
       () => false,
     );
-    const first = await Promise.race([left.then(() => false), asked]);
-    if (first) {
+    if (await Promise.race([there, asked])) {
       await this.click(confirm);
+      await there;
     }
-    await left;
   }
 
   private async verifySaved(id: string, form: ContactSnapshot): Promise<SaveOutcome> {
-    const stored = await this.readStored(id);
+    let stored: ContactSnapshot | undefined;
+    try {
+      stored = await this.readStored(id);
+    } catch (error) {
+      return {
+        ok: false,
+        reason: "unknown",
+        id,
+        error: `The browser shows contact ${id} as saved, but reading it back failed: ${firstLine(error)}`,
+      };
+    }
     if (stored === undefined) {
       return {
         ok: false,
@@ -648,18 +835,22 @@ export class EspoDriver implements CrmDriver {
     return stored.deleted === true ? undefined : toSnapshot(stored);
   }
 
-  /** A REST call from inside the page, so it carries the session's cookies. */
+  /**
+   * A REST call from inside the page, so it carries the session's cookies. `evaluate` has no
+   * timeout of its own, so the request is aborted at the action timeout, body included.
+   */
   private async api(path: string, method: "GET" | "DELETE"): Promise<ApiAnswer> {
     const address = new URL(`api/v1/${path}`, this.config.espoUrl).href;
     return this.page.evaluate(
-      async ({ url, verb }) => {
+      async ({ url, verb, timeoutMs }) => {
         const response = await fetch(url, {
           method: verb,
           headers: { "X-Requested-With": "XMLHttpRequest" },
+          signal: AbortSignal.timeout(timeoutMs),
         });
         return { status: response.status, body: await response.text() };
       },
-      { url: address, verb: method },
+      { url: address, verb: method, timeoutMs: this.config.actionTimeoutMs },
     );
   }
 

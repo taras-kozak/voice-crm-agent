@@ -42,13 +42,25 @@ export interface FieldNotFilled {
   reason: string;
 }
 
-export interface FillOutcome {
+interface FillOutcome {
   /** Field name to the value its input holds after typing, read from the page. */
   filled: Record<string, string>;
   notFilled: FieldNotFilled[];
   interrupted: boolean;
   form: ContactSnapshot;
 }
+
+/**
+ * A fill that stopped on a field it could not type. That field may hold part of its value, so
+ * the form is read back as it stands (null when even that failed).
+ */
+export interface FillFailure extends ActionFailure {
+  filled: Record<string, string>;
+  notFilled: FieldNotFilled[];
+  form: ContactSnapshot | null;
+}
+
+export type FillResult = ({ ok: true } & FillOutcome) | FillFailure;
 
 export interface AccountOutcome {
   /** The account linked by this call, or null when nothing was chosen. */
@@ -81,8 +93,11 @@ interface SaveSuccess {
 
 export interface SaveFailure {
   ok: false;
-  reason: "interrupted" | "validation" | "duplicate" | "error";
+  /** `unknown`: Save was clicked, but whether the contact is stored could not be told. */
+  reason: "interrupted" | "validation" | "duplicate" | "error" | "unknown";
   error: string;
+  /** Unknown: the id of the record EspoCRM showed, when it showed one. */
+  id?: string;
   /** Validation: the form cells EspoCRM marked. */
   fields?: string[];
   /** Duplicate: the existing contacts the dialog named. */
@@ -94,10 +109,11 @@ export type SaveOutcome = SaveSuccess | SaveFailure;
 export interface CrmDriver {
   openContacts(signal: AbortSignal): Promise<ActionResult<{ page: string }>>;
   startNewContact(signal: AbortSignal): Promise<ActionResult<{ form: ContactSnapshot }>>;
-  fillForm(fields: Record<string, string>, signal: AbortSignal): Promise<ActionResult<FillOutcome>>;
+  fillForm(fields: Record<string, string>, signal: AbortSignal): Promise<FillResult>;
   selectAccount(name: string, signal: AbortSignal): Promise<ActionResult<AccountOutcome>>;
   clearAccount(signal: AbortSignal): Promise<ActionResult<{ accounts: string[] }>>;
-  listAccounts(): Promise<ActionResult<{ names: string[] }>>;
+  /** At most 50 names; `total` says how many accounts the CRM has. */
+  listAccounts(): Promise<ActionResult<{ names: string[]; total: number }>>;
   readForm(): Promise<ActionResult<{ form: ContactSnapshot }>>;
   save(signal: AbortSignal): Promise<SaveOutcome>;
   cancel(signal: AbortSignal): Promise<ActionResult<{ page: string }>>;
