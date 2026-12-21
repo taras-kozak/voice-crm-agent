@@ -8,11 +8,14 @@ import path from "node:path";
 
 import { WebSocket, type ClientOptions as SocketOptions } from "ws";
 
+import { createContactAgent, type AgentTiming } from "../agent/agent.ts";
+import type { Model } from "../agent/model.ts";
 import type { AgentContext, CallAgent, CreateAgent } from "../call-agent.ts";
 import type { KeyCheck } from "../claude.ts";
 import { loadConfig, type Config } from "../config.ts";
 import type { CrmCall } from "../crm/call.ts";
 import { CallSlots, DailyBudget } from "../limits.ts";
+import type { Logger } from "../log.ts";
 import { messageText } from "../message-text.ts";
 import type { ClientMessage, EndReason, ServerMessage } from "../protocol.ts";
 import { FrameGate, type SendFrame } from "../screencast.ts";
@@ -207,11 +210,16 @@ export interface TestServerOptions {
   createAgent?: CreateAgent;
   /** The default agent says a goodbye when the call ends and waits until it was spoken. */
   agentSaysGoodbye?: boolean;
+  /** Run the real agent on this model instead of the recording agent. */
+  model?: Model;
+  agentTiming?: Partial<AgentTiming>;
   /** Serve this folder instead of the one-line test page, and allow the server's own origin. */
   publicDir?: string;
 }
 
 class TestPage {
+  /** Answer every sentence at once as spoken to its end, as a page without a voice does. */
+  autoSpeak = false;
   readonly messages: ServerMessage[] = [];
   readonly frames: string[] = [];
   /** Resolves with the close code once the server or the test closed the socket. */
@@ -231,7 +239,11 @@ class TestPage {
       if (isBinary) {
         this.frames.push(messageText(data));
       } else {
-        this.messages.push(JSON.parse(messageText(data)) as ServerMessage);
+        const message = JSON.parse(messageText(data)) as ServerMessage;
+        this.messages.push(message);
+        if (message.type === "say" && this.autoSpeak) {
+          this.heard(message.id);
+        }
       }
       this.wake();
     });
@@ -262,6 +274,30 @@ class TestPage {
       }
       await this.change(`"${type}"`, deadline);
     }
+  }
+
+  /** The sentences sent for speech so far, in order. */
+  said(): Extract<ServerMessage, { type: "say" }>[] {
+    return this.messages.filter((message) => message.type === "say");
+  }
+
+  /** The nth sentence sent for speech (from 1), already received or still to come. */
+  async sentence(number: number): Promise<Extract<ServerMessage, { type: "say" }>> {
+    for (;;) {
+      const found = this.said()[number - 1];
+      if (found !== undefined) {
+        return found;
+      }
+      if (this.socket.readyState === WebSocket.CLOSED) {
+        throw new Error(`The socket closed before sentence ${number} arrived.`);
+      }
+      await this.change();
+    }
+  }
+
+  /** Reports a sentence as spoken to its end. */
+  heard(id: string): void {
+    this.send({ type: "speech_done", id, complete: true, spoken: "", approximate: false });
   }
 
   /** Waits until the page holds this many frames. */
@@ -324,6 +360,8 @@ export interface TestServer {
   agents: RecordingAgent[];
   /** The keys the Claude API was asked about. */
   keysChecked: string[];
+  /** For each call on the real agent: the visitor's key its model was made with, if any. */
+  modelKeys: (string | undefined)[];
   /** Opens a WebSocket as the page would. Rejects with the HTTP status when refused. */
   connect: (origin?: string, socketOptions?: SocketOptions) => Promise<TestPage>;
   /** Everything the server logged, as one string, to search for values that must not be there. */
@@ -356,11 +394,30 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
   const crmCalls: FakeCrmCall[] = [];
   const agents: RecordingAgent[] = [];
   const keysChecked: string[] = [];
+  const modelKeys: (string | undefined)[] = [];
   const pages: TestPage[] = [];
   const budget = new DailyBudget(config.dailyTokenBudget);
   if (options.budgetSpent === true) {
     budget.add(config.dailyTokenBudget);
   }
+
+  const log: Logger = (event, fields = {}) => {
+    logs.push({ event, fields });
+  };
+  const model = options.model;
+  const realAgent =
+    model === undefined
+      ? undefined
+      : createContactAgent({
+          config,
+          log,
+          budget,
+          timing: options.agentTiming,
+          modelFor: (visitorKey) => {
+            modelKeys.push(visitorKey);
+            return model;
+          },
+        });
 
   const server = createCallServer({
     config,
@@ -372,9 +429,7 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     goodbyeTimeoutMs: options.goodbyeTimeoutMs,
     closeTimeoutMs: options.closeTimeoutMs,
     maxConnections: options.maxConnections,
-    log: (event, fields = {}) => {
-      logs.push({ event, fields });
-    },
+    log,
     claude: {
       hasServerCredential: async () => options.hasServerCredential ?? true,
       checkKey: async (key, signal) => {
@@ -393,6 +448,7 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     },
     createAgent:
       options.createAgent ??
+      realAgent ??
       ((context) => {
         const agent = new RecordingAgent(context, options.agentSaysGoodbye === true);
         agents.push(agent);
@@ -415,6 +471,7 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     crmCalls,
     agents,
     keysChecked,
+    modelKeys,
     logText: () => JSON.stringify(logs),
     connect: (origin = PAGE_ORIGIN, socketOptions = {}) =>
       new Promise((resolve, reject) => {
