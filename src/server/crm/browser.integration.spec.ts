@@ -1,0 +1,128 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+
+import type { Browser, BrowserContext, Page } from "playwright";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { loadConfig } from "../config.ts";
+import { launchBrowser, openContext } from "./browser.ts";
+
+type Handler = (request: IncomingMessage, response: ServerResponse) => void;
+
+interface Site {
+  origin: string;
+  /** Every path asked for, in order. */
+  asked: string[];
+  close(): Promise<void>;
+}
+
+async function serve(handler: Handler): Promise<Site> {
+  const asked: string[] = [];
+  const server: Server = createServer((request, response) => {
+    asked.push(request.url ?? "");
+    handler(request, response);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    origin: `http://127.0.0.1:${port}`,
+    asked,
+    close: () => new Promise((resolve) => server.close(() => resolve())),
+  };
+}
+
+function redirect(response: ServerResponse, location: string): void {
+  response.writeHead(302, { location }).end();
+}
+
+function page(response: ServerResponse, title: string): void {
+  response.writeHead(200, { "content-type": "text/html" }).end(`<title>${title}</title>`);
+}
+
+describe("Given a call's browser, whose CRM lives on one site, and another site", () => {
+  let outside: Site;
+  let crm: Site;
+  let browser: Browser;
+  let context: BrowserContext;
+  let tab: Page;
+  let nextAnswers = 0;
+
+  beforeAll(async () => {
+    outside = await serve((_, response) => page(response, "outside"));
+    crm = await serve((request, response) => {
+      const path = request.url ?? "";
+      const loop = /^\/espo\/loop\/(\d+)$/.exec(path);
+      if (path === "/espo/a") {
+        redirect(response, "/espo/b");
+      } else if (path === "/espo/start") {
+        redirect(response, "/espo/next");
+      } else if (path === "/espo/next") {
+        // Inside the CRM the first time it is asked, outside every time after.
+        nextAnswers += 1;
+        redirect(response, nextAnswers === 1 ? "/espo/landing" : `${outside.origin}/`);
+      } else if (path === "/espo/out") {
+        redirect(response, `${outside.origin}/`);
+      } else if (loop !== null) {
+        redirect(response, `/espo/loop/${Number(loop[1]) + 1}`);
+      } else {
+        page(response, path.slice("/espo/".length));
+      }
+    });
+    browser = await launchBrowser(loadConfig({ ESPOCRM_URL: `${crm.origin}/espo/` }));
+  });
+
+  afterAll(async () => {
+    await browser.close();
+    await Promise.all([crm.close(), outside.close()]);
+  });
+
+  beforeEach(async () => {
+    nextAnswers = 0;
+    outside.asked.length = 0;
+    crm.asked.length = 0;
+    const config = loadConfig({ ESPOCRM_URL: `${crm.origin}/espo/`, ACTION_TIMEOUT_MS: "5000" });
+    ({ context, page: tab } = await openContext(browser, config));
+  });
+
+  afterEach(async () => {
+    await context.close();
+  });
+
+  describe("when a CRM page redirects to another CRM page", () => {
+    it("then the browser arrives there", async () => {
+      await tab.goto(`${crm.origin}/espo/a`);
+      await tab.waitForURL(`${crm.origin}/espo/b`);
+
+      expect(await tab.title()).toBe("b");
+    });
+  });
+
+  describe("when a CRM page redirects to the other site", () => {
+    it("then the navigation is blocked and the other site is never asked", async () => {
+      await expect(tab.goto(`${crm.origin}/espo/out`)).rejects.toThrow();
+
+      expect(outside.asked).toEqual([]);
+    });
+  });
+
+  describe("when a hop answers inside the CRM once and outside the next time", () => {
+    it("then the browser follows the answer that was checked, and never leaves", async () => {
+      await tab.goto(`${crm.origin}/espo/start`);
+      await tab.waitForURL(`${crm.origin}/espo/landing`);
+
+      expect(await tab.title()).toBe("landing");
+      expect(crm.asked.filter((path) => path === "/espo/next")).toHaveLength(1);
+      expect(outside.asked).toEqual([]);
+    });
+  });
+
+  describe("when CRM pages redirect to each other without end", () => {
+    it("then the chain is stopped after five forwards", async () => {
+      const stopped = tab.waitForEvent("requestfailed");
+      await tab.goto(`${crm.origin}/espo/loop/0`);
+
+      expect((await stopped).url()).toBe(`${crm.origin}/espo/loop/5`);
+      expect(crm.asked).not.toContain("/espo/loop/6");
+    });
+  });
+});

@@ -56,33 +56,52 @@ export function redirectTarget(
   }
 }
 
+/**
+ * A page that sends the browser on to `target`. Following it is a new navigation, which the
+ * route sees and checks like any other; a redirect, Chromium would follow without asking.
+ */
+function forwardingPage(target: string): string {
+  const attribute = target
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "%27")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+  return `<!doctype html><meta http-equiv="refresh" content="0;url='${attribute}'">`;
+}
+
 function isMainFrameNavigation(route: Route): boolean {
   const request = route.request();
   return request.isNavigationRequest() && request.frame().parentFrame() === null;
 }
 
 /**
- * A page inside the CRM, opened in the main frame. Chromium follows redirects without asking
- * the route again, so the chain is walked here first, one hop at a time, and the page is
- * opened only when every hop stays inside the CRM.
+ * Answers a main-frame navigation inside the CRM with an answer that was checked: the CRM is
+ * asked here, without following redirects, and the browser never gets a redirect to follow.
+ * One inside the CRM becomes a forwarding page, one outside is blocked. Returns whether it
+ * forwarded, so the caller can stop a chain that goes on too long.
  */
-async function openInsideCrm(route: Route, context: BrowserContext, espoUrl: string) {
-  const first = await route.fetch({ maxRedirects: 0 });
-  let answer = first;
-  let from = route.request().url();
-  for (let hop = 0; ; hop += 1) {
-    const target = redirectTarget(answer.status(), answer.headers()["location"], from);
-    if (target === undefined) {
-      break;
-    }
-    if (hop === MAX_REDIRECTS || !isInsideCrm(target, espoUrl)) {
-      await route.abort("blockedbyclient");
-      return;
-    }
-    answer = await context.request.get(target, { maxRedirects: 0 });
-    from = target;
+async function openInsideCrm(route: Route, espoUrl: string, forwarded: number): Promise<boolean> {
+  const request = route.request();
+  const answer = await route.fetch({ maxRedirects: 0 });
+  const target = redirectTarget(answer.status(), answer.headers()["location"], request.url());
+  if (target === undefined) {
+    await route.fulfill({ response: answer });
+    return false;
   }
-  await route.fulfill({ response: first });
+  // 307 and 308 repeat the method and body, which a forwarding page cannot.
+  const keepsBody = request.method() !== "GET" && [307, 308].includes(answer.status());
+  if (forwarded >= MAX_REDIRECTS || keepsBody || !isInsideCrm(target, espoUrl)) {
+    await route.abort("blockedbyclient");
+    return false;
+  }
+  await route.fulfill({
+    status: 200,
+    contentType: "text/html",
+    headers: { "cache-control": "no-store", "content-security-policy": "default-src 'none'" },
+    body: forwardingPage(target),
+  });
+  return true;
 }
 
 /**
@@ -92,20 +111,24 @@ async function openInsideCrm(route: Route, context: BrowserContext, espoUrl: str
  * DevTools protocol (`addInitScript`, `evaluate`) are outside its reach. The page may load what
  * it needs from anywhere, but the main frame can only navigate inside the CRM.
  */
-async function newContext(browser: Browser, config: Config): Promise<CrmSession> {
+export async function openContext(browser: Browser, config: Config): Promise<CrmSession> {
   const context = await browser.newContext({ viewport: VIEWPORT });
   try {
     context.setDefaultTimeout(config.actionTimeoutMs);
     await context.addInitScript(OVERLAY_SCRIPT);
+    let forwards = 0;
     await context.route("**/*", async (route) => {
-      const inside = isInsideCrm(route.request().url(), config.espoUrl);
       if (!isMainFrameNavigation(route)) {
         await route.continue();
-      } else if (inside) {
+      } else if (isInsideCrm(route.request().url(), config.espoUrl)) {
         // A failed fetch must not escape the handler: it would end the process.
-        await openInsideCrm(route, context, config.espoUrl).catch(() =>
-          route.abort("failed").catch(() => undefined),
+        const forwarded = await openInsideCrm(route, config.espoUrl, forwards).catch(() =>
+          route.abort("failed").then(
+            () => false,
+            () => false,
+          ),
         );
+        forwards = forwarded ? forwards + 1 : 0;
       } else {
         await route.abort("blockedbyclient");
       }
@@ -130,7 +153,7 @@ export function firstLine(error: unknown): string {
 export async function openCrmSession(browser: Browser, config: Config): Promise<LoginResult> {
   let session: CrmSession;
   try {
-    session = await newContext(browser, config);
+    session = await openContext(browser, config);
   } catch (error) {
     return { ok: false, error: `Could not open a browser for the call (${firstLine(error)})` };
   }

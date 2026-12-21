@@ -134,6 +134,11 @@ The driver MUST accept a record id only when it matches the EspoCRM id format (l
 - **WHEN** a page inside the CRM answers a main-frame navigation with a redirect, at any hop, to an address outside the configured EspoCRM URL
 - **THEN** the navigation is blocked before the browser follows it
 
+#### Scenario: Redirect that changes its answer
+
+- **WHEN** a hop inside the CRM redirects inside the CRM the first time it is asked and outside it every time after
+- **THEN** the browser follows the answer that was checked, the hop is asked once, and the other site is never asked
+
 ### Requirement: Waits target page state
 
 The driver MUST wait for a locator, URL or network response to decide that the application is ready. Fixed delays SHALL be used only to pace the visible cursor and typing. A REST call the driver makes SHALL end at the action timeout, its body included.
