@@ -178,7 +178,6 @@ reviews:
         - The EspoCRM demo (demo.us.espocrm.com) is a shared public demo with no password for the admin user. Logging in without credentials is expected.
         - Short fixed delays in the browser driver that pace the visible cursor and typing are intentional; only waits for app state must use locators.
         - Tool inputs are validated with zod although the API sends a schema: with `eager_input_streaming` the API does not validate inputs, so the client check is required, not redundant.
-        - pnpm 12 ignores `engine-strict` and `save-exact` in `.npmrc`; they are set in `pnpm-workspace.yaml` on purpose.
 knowledge_base:
   code_guidelines:
     filePatterns:
