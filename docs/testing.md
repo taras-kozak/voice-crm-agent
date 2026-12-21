@@ -65,6 +65,7 @@ Only what lies outside the process is faked, and a fake is passed in, never patc
 | The Claude API                    | A scripted model that answers each request from a list      |
 | The CRM in a browser              | An in-memory CRM with the same interface as the real driver |
 | Time                              | Vitest's fake timers                                        |
+| The agent (in server tests)       | A recording agent behind the same interface as the real one |
 | Browser speech (in the page code) | Small stand-ins for the recognizer and the synthesizer      |
 
 Internal modules run for real: the session, the limits, the protocol schemas, the agent loop, the
