@@ -550,12 +550,12 @@ describe("Given a server whose daily budget is spent", () => {
     });
   });
 
-  describe("when the page is as narrow as a phone", () => {
-    it("then the start panel scrolls: up to its heading, down to the key field", async () => {
-      const { page } = await open(
-        { budgetSpent: true, environment: { VIDEO_URL } },
-        { viewport: { width: 390, height: 844 } },
-      );
+  describe.each([
+    { title: "as narrow as a phone", viewport: { width: 390, height: 844 } },
+    { title: "a small laptop window", viewport: { width: 800, height: 600 } },
+  ])("when the page is $title", ({ viewport }) => {
+    it("then the start panel scrolls: up to its heading, down to the key notice", async () => {
+      const { page } = await open({ budgetSpent: true, environment: { VIDEO_URL } }, { viewport });
       await $(page, ids.startCall).click();
       await $(page, ids.key).waitFor({ state: "visible" });
       const screen = page.locator("section.screen");
@@ -571,7 +571,7 @@ describe("Given a server whose daily budget is spent", () => {
 
       await pageUntil(
         page,
-        `document.getElementById(${JSON.stringify(ids.key)}).getBoundingClientRect().bottom <=
+        `document.getElementById(${JSON.stringify(ids.keyNotice)}).getBoundingClientRect().bottom <=
          document.querySelector("section.screen").getBoundingClientRect().bottom`,
       );
     });
