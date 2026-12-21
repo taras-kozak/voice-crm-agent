@@ -18,6 +18,14 @@ trustPolicy: no-downgrade
 # minimumReleaseAge or the two windows never overlap and the check silently never runs.
 trustPolicyIgnoreAfter: 43200
 
+# Fail the install when Node or pnpm is outside the `engines` range, instead of warning.
+# pnpm 12 reads this only here: `engine-strict` in .npmrc is ignored and only warns.
+engineStrict: true
+
+# `pnpm add` writes exact versions ("1.2.3", no ^ or ~), so a version only changes on purpose.
+# Same as above: `save-exact` in .npmrc is ignored by pnpm 12.
+saveExact: true
+
 # Dependency build scripts stay off unless a script is explicitly approved. esbuild works without
 # its postinstall: the platform binary comes from its optional per-platform package.
 allowBuilds:
