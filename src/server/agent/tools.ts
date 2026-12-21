@@ -1,0 +1,154 @@
+// The agent's tools: one per driver action, plus the read-back. Each input is described once,
+// as a zod schema; the definition sent to the model and the check before a tool runs both come
+// from it. The tool list is all the model can do in the CRM.
+import { z } from "zod";
+
+import { isRecordId } from "../crm/driver.ts";
+import { HIGHLIGHT_TARGETS } from "../crm/types.ts";
+
+const say = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .describe(
+    "One short sentence you say aloud while this action runs, in the present tense: what you are doing right now.",
+  );
+
+const text = z.string().trim().max(300);
+
+const contactFields = z
+  .object({
+    firstName: text.optional(),
+    lastName: text.optional(),
+    emailAddress: z
+      .union([
+        z.literal(""),
+        z.email("is not a valid email address; write it in the form name@example.com"),
+      ])
+      .optional(),
+    phoneNumber: text.optional(),
+    addressStreet: text.optional(),
+    addressCity: text.optional(),
+    addressState: text.optional(),
+    addressPostalCode: text.optional(),
+    addressCountry: text.optional(),
+    description: z.string().trim().max(2000).optional(),
+  })
+  .refine((fields) => Object.keys(fields).length > 0, "name at least one field to fill")
+  .describe(
+    "The fields to fill, each with its whole new value. A field named here is replaced; an empty string empties it. Fields left out keep their value.",
+  );
+
+const toolSchemas = {
+  open_contacts: z.object({ say }),
+  start_new_contact: z.object({ say }),
+  fill_form: z.object({ say, fields: contactFields }),
+  select_account: z.object({
+    say,
+    name: z.string().trim().min(1).max(200).describe("The account's name, or its beginning."),
+  }),
+  clear_account: z.object({ say }),
+  list_accounts: z.object({}),
+  read_back: z.object({}),
+  save_contact: z.object({
+    say,
+    user_confirmation: z
+      .string()
+      .trim()
+      .min(1)
+      .max(300)
+      .describe("The user's own words that told you to save, quoted exactly."),
+  }),
+  cancel_form: z.object({ say }),
+  find_contacts: z.object({
+    say,
+    query: z.string().trim().min(1).max(200).describe("A name or part of one."),
+  }),
+  open_record: z.object({
+    say,
+    id: z
+      .string()
+      .refine(isRecordId, "is not a record id; use the id from save_contact or find_contacts"),
+  }),
+  highlight: z.object({ say, target: z.enum(HIGHLIGHT_TARGETS) }),
+} as const;
+
+export type ToolName = keyof typeof toolSchemas;
+
+const DESCRIPTIONS: Record<ToolName, string> = {
+  open_contacts: "Open the Contacts list in the CRM.",
+  start_new_contact:
+    "Open an empty form for a new contact. The Contacts list must be open. Any unsaved form is discarded.",
+  fill_form:
+    "Type values into the new contact form. The result says what each field holds afterwards.",
+  select_account:
+    "Link an existing account to the contact through the form's autocomplete. Links the account only when one name matches; otherwise the result lists what was offered. It replaces an account linked before.",
+  clear_account: "Remove the linked account from the form.",
+  list_accounts:
+    "List the names of the accounts in the CRM. Use it when select_account finds nothing for a name the user said.",
+  read_back:
+    "Read the form's current values aloud to the user. The server builds the sentence from the form, so do not repeat the values yourself afterwards. Required before save_contact, and again after any change to the form.",
+  save_contact:
+    "Save the new contact. Runs only after the user heard read_back to its end and then told you to save in their latest message. The result holds the stored record.",
+  cancel_form: "Leave the new contact form without saving.",
+  find_contacts: "Search the Contacts list by name.",
+  open_record: "Open a saved contact's page by its id.",
+  highlight: "Draw the user's eye to one field or button on the screen, without changing it.",
+};
+
+export const TOOL_NAMES = Object.keys(toolSchemas) as ToolName[];
+
+/** A tool call whose input passed its schema. */
+export type ToolCall = {
+  [Name in ToolName]: { name: Name; input: z.infer<(typeof toolSchemas)[Name]> };
+}[ToolName];
+
+interface ToolDefinition {
+  name: ToolName;
+  description: string;
+  input_schema: { type: "object"; [key: string]: unknown };
+}
+
+function inputSchema(name: ToolName): ToolDefinition["input_schema"] {
+  const { $schema: _dialect, ...schema } = z.toJSONSchema(toolSchemas[name]);
+  return { ...schema, type: "object" };
+}
+
+/** The tools as the Messages API takes them. */
+export const TOOL_DEFINITIONS: ToolDefinition[] = TOOL_NAMES.map((name) => ({
+  name,
+  description: DESCRIPTIONS[name],
+  input_schema: inputSchema(name),
+}));
+
+function isToolName(name: string): name is ToolName {
+  return Object.hasOwn(toolSchemas, name);
+}
+
+function describeIssues(error: z.ZodError): string {
+  return error.issues
+    .map((issue) => {
+      const path = issue.path.join(".");
+      return path === "" ? issue.message : `${path}: ${issue.message}`;
+    })
+    .join("; ");
+}
+
+/**
+ * Checks a tool call the model made. A call that fails does not run; the error names the
+ * problem so the model can correct it.
+ */
+export function parseToolCall(
+  name: string,
+  input: unknown,
+): { ok: true; call: ToolCall } | { ok: false; error: string } {
+  if (!isToolName(name)) {
+    return { ok: false, error: `There is no tool called "${name.slice(0, 40)}".` };
+  }
+  const parsed = toolSchemas[name].safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: `Invalid input. ${describeIssues(parsed.error)}` };
+  }
+  return { ok: true, call: { name, input: parsed.data } as ToolCall };
+}

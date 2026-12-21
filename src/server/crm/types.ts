@@ -20,7 +20,12 @@ export function isContactField(name: string): name is ContactField {
   return (CONTACT_FIELDS as readonly string[]).includes(name);
 }
 
-const HIGHLIGHT_TARGETS = [...CONTACT_FIELDS, "account", "saveButton", "recordTitle"] as const;
+export const HIGHLIGHT_TARGETS = [
+  ...CONTACT_FIELDS,
+  "account",
+  "saveButton",
+  "recordTitle",
+] as const;
 
 export type HighlightTarget = (typeof HIGHLIGHT_TARGETS)[number];
 
