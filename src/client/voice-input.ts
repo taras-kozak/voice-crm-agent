@@ -20,8 +20,8 @@ const MAX_SPOKEN_TEXT = 1000;
 const ACTIVITY_EVERY_MS = 500;
 /** The recognizer ends an utterance after a silence: the next one may begin within this. */
 const SILENCE_MS = 300;
-/** A save on the user's permission can still be on its way this long after it. */
-const SAVE_MAY_RUN_MS = 30_000;
+/** A save on the user's permission can still be on its way this long: a slow model takes a minute. */
+const SAVE_MAY_RUN_MS = 90_000;
 
 /** The words that fit into one message, cut after a whole word. */
 function withinLimit(text: string): string {
@@ -174,9 +174,8 @@ export class VoiceInput {
   }
 
   private sendText(text: string): void {
-    if (permits(text)) {
-      this.permittedAt = performance.now();
-    }
+    // After any other message the server refuses to save on the permission before it.
+    this.permittedAt = permits(text) ? performance.now() : -Infinity;
     this.deps.send({ type: "user_text", text });
   }
 

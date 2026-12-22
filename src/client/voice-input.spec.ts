@@ -149,6 +149,7 @@ describe("Given what the user says is written down from a recording", () => {
 
   it("stops the agent for a correction after a typed permission", () => {
     voice.sendTyped("Yes, save it.");
+    vi.advanceTimersByTime(60_000);
 
     userSays("no wait the last name is wrong");
 
@@ -156,11 +157,12 @@ describe("Given what the user says is written down from a recording", () => {
   });
 
   it("lets the agent go on when there is no permission to take back", () => {
+    voice.sendTyped("Yes");
     voice.sendTyped("Create a contact for Anna Testenko");
 
     userSays("her email is anna@example.com");
 
-    expect(wordsAndStops()).toEqual(["Create a contact for Anna Testenko"]);
+    expect(wordsAndStops()).toEqual(["Yes", "Create a contact for Anna Testenko"]);
   });
 
   it("sends what still waits before a typed line, and not once more after it", async () => {
