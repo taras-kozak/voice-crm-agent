@@ -112,7 +112,8 @@ async function openInsideCrm(route: Route, espoUrl: string, forwarded: number): 
  * it needs from anywhere, but the main frame can only navigate inside the CRM.
  */
 export async function openContext(browser: Browser, config: Config): Promise<CrmSession> {
-  const context = await browser.newContext({ viewport: VIEWPORT });
+  // A page a service worker answers never reaches the route below, so none may answer.
+  const context = await browser.newContext({ viewport: VIEWPORT, serviceWorkers: "block" });
   try {
     context.setDefaultTimeout(config.actionTimeoutMs);
     await context.addInitScript(OVERLAY_SCRIPT);

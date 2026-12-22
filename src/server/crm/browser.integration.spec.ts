@@ -60,6 +60,8 @@ describe("Given a call's browser, whose CRM lives on one site, and another site"
         // Inside the CRM the first time it is asked, outside every time after.
         nextAnswers += 1;
         redirect(response, nextAnswers === 1 ? "/espo/landing" : `${outside.origin}/`);
+      } else if (path === "/espo/two") {
+        redirect(response, "/espo/out");
       } else if (path === "/espo/out") {
         redirect(response, `${outside.origin}/`);
       } else if (loop !== null) {
@@ -100,6 +102,20 @@ describe("Given a call's browser, whose CRM lives on one site, and another site"
   describe("when a CRM page redirects to the other site", () => {
     it("then the navigation is blocked and the other site is never asked", async () => {
       await expect(tab.goto(`${crm.origin}/espo/out`)).rejects.toThrow();
+
+      expect(outside.asked).toEqual([]);
+    });
+  });
+
+  describe("when a CRM page redirects to a CRM page that redirects to the other site", () => {
+    it("then the second hop is blocked and the other site is never asked", async () => {
+      const blocked = tab.waitForEvent(
+        "requestfailed",
+        (request) => request.url() === `${crm.origin}/espo/out`,
+      );
+      const going = tab.goto(`${crm.origin}/espo/two`).catch(() => null);
+      await blocked;
+      await going;
 
       expect(outside.asked).toEqual([]);
     });
