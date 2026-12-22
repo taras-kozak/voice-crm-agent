@@ -37,6 +37,19 @@ describe("while the agent speaks", () => {
     expect(isEcho("the contacts list now I'm opening", agent)).toBe(true);
   });
 
+  it.each([
+    "yes create this contact",
+    "okay create this contact",
+    "don't create this contact",
+    "shall I create this contact yes",
+  ])("lets the answer %j pass over the question it repeats", (answer) => {
+    expect(isEcho(answer, speaking(SAVE_QUESTION))).toBe(false);
+  });
+
+  it("takes the agent's own 'okay' for an echo", () => {
+    expect(isEcho("okay the contact", speaking("Okay, the contact is Anna Kovalenko"))).toBe(true);
+  });
+
   it("does not count a sentence that ended long ago", () => {
     const agent: AgentSpeech = {
       speaking: "Now I'm opening a new contact form.",
@@ -90,7 +103,7 @@ describe("when one result spans several sentences", () => {
     },
     accounts: [],
   });
-  /** Holds five words in a row of the read-back, and mostly words of the user's own. */
+  /** Holds five words in a row of the read-back; the other half are the user's own. */
   const CORRECTION = "no first name Anna last name Shevchenko with a V";
   const agent: AgentSpeech = {
     speaking: undefined,

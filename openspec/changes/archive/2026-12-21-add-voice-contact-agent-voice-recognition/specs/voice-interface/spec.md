@@ -2,7 +2,12 @@
 
 ### Requirement: Echo guard
 
-While the agent speaks, the page SHALL ignore recognition results, interim and final, whose words are mostly in the sentence being spoken, so the agent's own voice from the speakers does not count as the user; the sentence that ended less than a second before counts as part of it, since one result can span both. For one second after a sentence ends, it SHALL ignore only results whose words are mostly in that sentence and that also hold most of the sentence's words, so a short answer to the sentence still reaches the server. In both cases it SHALL also ignore a result that spans several sentences: one whose words are mostly in the sentences of the last ten seconds and that repeats at least four words in a row of one of them; after a sentence has ended, only the sentences before it count for those four words. A sentence that was only shown, in a browser without speech synthesis, has no echo and SHALL NOT make the page ignore a result. When a later version of words already shown is ignored, the page SHALL remove their line.
+While the agent speaks, the page SHALL ignore recognition results, interim and final, whose words are mostly in the sentence being spoken, so the agent's own voice from the speakers does not count as the user; the sentence that ended less than a second before counts as part of it, since one result can span both. For one second after a sentence ends, it SHALL ignore only results whose words are mostly in that sentence and that also hold most of the sentence's words, so a short answer to the sentence still reaches the server. In both cases it SHALL also ignore a result that spans several sentences: one whose words are mostly in the sentences of the last ten seconds and that repeats at least four words in a row of one of them; after a sentence has ended, only the sentences before it count for those four words. A result that holds a word of an answer (such as "yes", "okay", "no" or "don't") that none of those sentences holds is the user's and SHALL NOT be ignored. A sentence that was only shown, in a browser without speech synthesis, has no echo and SHALL NOT make the page ignore a result. When a later version of words already shown is ignored, the page SHALL remove their line.
+
+#### Scenario: Answer spoken over the question
+
+- **WHEN** the agent is saying "Shall I create this contact?" and the first result is "yes create this contact"
+- **THEN** the result passes the guard: speech stops, and the server receives the words
 
 #### Scenario: Agent heard through the speakers
 
@@ -98,7 +103,7 @@ The page SHALL turn the user's speech into text with the browser's speech recogn
 #### Scenario: Two sentences
 
 - **WHEN** the agent says two sentences one after the other
-- **THEN** the second is spoken after the first has ended, both with a voice that runs on the device when the browser has one
+- **THEN** the second is spoken after the first has ended, both with an English voice that runs on the device when the browser has one
 
 #### Scenario: Browser without speech synthesis
 
@@ -116,8 +121,8 @@ When the user starts speaking while the agent speaks, presses Interrupt or the E
 
 #### Scenario: Interrupt button
 
-- **WHEN** the user presses Interrupt or the Escape key
-- **THEN** the same happens as for a spoken interruption: speech is cancelled, the server receives `speech_done` with `complete: false` for the sentence being spoken and for each one waiting, and `interrupt` with the spoken prefix
+- **WHEN** the user presses Interrupt or the Escape key while the voice is at the fourth word of a sentence and another sentence waits
+- **THEN** speech synthesis is cancelled, the server receives `interrupt` with the first three words, then `speech_done` with `complete: false` for both sentences
 
 #### Scenario: User speaks while the agent is silent
 

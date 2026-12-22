@@ -172,7 +172,7 @@ Every enabled control SHALL be a button or input with an accessible name, reacha
 #### Scenario: Moving through the controls
 
 - **WHEN** a call starts and the user presses Tab
-- **THEN** focus starts in the text input and reaches Send, Interrupt and End call in that order
+- **THEN** focus starts in the text input and reaches Send, Interrupt and End call in that order, and Shift+Tab reaches the microphone
 
 #### Scenario: Server ends the call while the user types
 
@@ -317,7 +317,12 @@ When the user starts speaking while the agent speaks, presses Interrupt or the E
 
 ### Requirement: Echo guard
 
-While the agent speaks, the page SHALL ignore recognition results, interim and final, whose words are mostly in the sentence being spoken, so the agent's own voice from the speakers does not count as the user; the sentence that ended less than a second before counts as part of it, since one result can span both. For one second after a sentence ends, it SHALL ignore only results whose words are mostly in that sentence and that also hold most of the sentence's words, so a short answer to the sentence still reaches the server. In both cases it SHALL also ignore a result that spans several sentences: one whose words are mostly in the sentences of the last ten seconds and that repeats at least four words in a row of one of them; after a sentence has ended, only the sentences before it count for those four words. A sentence that was only shown, in a browser without speech synthesis, has no echo and SHALL NOT make the page ignore a result. When a later version of words already shown is ignored, the page SHALL remove their line.
+While the agent speaks, the page SHALL ignore recognition results, interim and final, whose words are mostly in the sentence being spoken, so the agent's own voice from the speakers does not count as the user; the sentence that ended less than a second before counts as part of it, since one result can span both. For one second after a sentence ends, it SHALL ignore only results whose words are mostly in that sentence and that also hold most of the sentence's words, so a short answer to the sentence still reaches the server. In both cases it SHALL also ignore a result that spans several sentences: one whose words are mostly in the sentences of the last ten seconds and that repeats at least four words in a row of one of them; after a sentence has ended, only the sentences before it count for those four words. A result that holds a word of an answer (such as "yes", "okay", "no" or "don't") that none of those sentences holds is the user's and SHALL NOT be ignored. A sentence that was only shown, in a browser without speech synthesis, has no echo and SHALL NOT make the page ignore a result. When a later version of words already shown is ignored, the page SHALL remove their line.
+
+#### Scenario: Answer spoken over the question
+
+- **WHEN** the agent is saying "Shall I create this contact?" and the first result is "yes create this contact"
+- **THEN** the result passes the guard: speech stops, and the server receives the words
 
 #### Scenario: Agent heard through the speakers
 

@@ -30,7 +30,7 @@ When the server sends `call_ending`, the page stops the listener at once: the se
 
 ### One interrupt path
 
-The user's voice, the Interrupt button, Escape and a typed line all call the same function: it cancels speech, which reports each sentence's end to the server, and then sends `interrupt` with the spoken prefix. While the agent is silent there is nothing to cancel: the user's final words go to the server as `user_text`, which the agent treats as an interruption of a running action.
+The user's voice, the Interrupt button, Escape and a typed line all call the same function: it cancels speech, sends `interrupt` with the spoken prefix, and then reports each sentence it cut off. While the agent is silent there is nothing to cancel: the user's final words go to the server as `user_text`, which the agent treats as an interruption of a running action.
 
 ### Testing
 

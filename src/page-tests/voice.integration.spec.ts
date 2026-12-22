@@ -512,6 +512,22 @@ describe("Given a call in which the agent is speaking", () => {
   );
 });
 
+describe("Given a sentence the user has just cut off with the Interrupt button", () => {
+  describe("when the recognizer returns its spoken part a moment later", () => {
+    it("then it is taken for the agent's echo: nothing is sent", async () => {
+      const { page, server: started } = await openPage();
+      await agentSpeaks(page, started, "s1", SENTENCE);
+      await page.evaluate(`window.speechStandIn.boundary(${SENTENCE.indexOf("Anna")})`);
+      await page.locator(`#${ids.interrupt}`).click();
+
+      await hear(page, "the contact is", "final");
+
+      await received(page, started);
+      expect(userTexts(started)).toEqual(["marker"]);
+    });
+  });
+});
+
 describe("Given a call in which the agent has just asked a question", () => {
   describe("when the recognizer returns the whole question a moment later", () => {
     it("then it is taken for the agent's echo: nothing is sent", async () => {

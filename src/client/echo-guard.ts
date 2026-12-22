@@ -11,6 +11,20 @@ export const ECHO_SPAN_MS = 10_000;
 /** That many words in a row from an earlier sentence are its echo; fewer can be an answer. */
 const ECHO_RUN_WORDS = 4;
 
+/** A word of an answer that the agent did not say is the user's, whatever stands beside it. */
+const ANSWER_WORDS = new Set([
+  "yes",
+  "yeah",
+  "yep",
+  "sure",
+  "okay",
+  "ok",
+  "no",
+  "nope",
+  "not",
+  "don't",
+]);
+
 interface EndedSentence {
   /** The sentence, or its spoken part if it was cut off. */
   text: string;
@@ -60,6 +74,8 @@ function repeatsPieceOf(sentence: string[], words: string[]): boolean {
  * it: it is an echo when it is mostly the last sentences' words and repeats a piece of an
  * earlier one. A piece is enough: the recognizer can split a long read-back anywhere. A piece
  * of the sentence that has just ended is not: it can be the answer to a question with options.
+ * A result with an answer in it that none of these sentences holds is never an echo: "yes
+ * create this contact" over that very question.
  */
 export function isEcho(result: string, agent: AgentSpeech): boolean {
   const words = wordsOf(result);
@@ -68,6 +84,10 @@ export function isEcho(result: string, agent: AgentSpeech): boolean {
     .map((sentence) => wordsOf(sentence.text));
   const last = agent.ended.at(-1);
   const recent = last !== undefined && last.agoMs <= ECHO_TAIL_MS ? wordsOf(last.text) : undefined;
+  const heard = new Set([...wordsOf(agent.speaking ?? ""), ...spanned.flat()]);
+  if (words.some((word) => ANSWER_WORDS.has(word) && !heard.has(word))) {
+    return false;
+  }
   if (agent.speaking !== undefined) {
     const current = wordsOf(agent.speaking);
     return (
