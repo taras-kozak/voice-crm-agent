@@ -38,7 +38,7 @@ export function unheardDetails(
 /** Words that say nothing about a value. Any other can be a value, or name one. */
 const SMALL_TALK = new Set(
   (
-    "a absolutely agree agreed ahead all alright and can confirm confirmed contact continue " +
+    "a absolutely cool her him hold nice sec very agree agreed ahead all alright and can confirm confirmed contact continue " +
     "correct could course create definitely do everything fine for go good great hmm i is it its " +
     "just later let lets like looks may me moment now of oh ok okay on one open perfect please " +
     "proceed record right save second shall should show so sounds sure thank thanks that thats " +

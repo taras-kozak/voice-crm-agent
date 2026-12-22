@@ -1,5 +1,5 @@
 import type { BrowserContext, Page } from "playwright";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { pageLocators as ids } from "../client/locators.ts";
 import { MICROPHONE } from "../client/messages.ts";
@@ -482,6 +482,18 @@ describe("Given a call with the microphone on", () => {
       });
       expect(await recognizer(page)).toMatchObject({ starts: 2, running: true });
       expect(await microphone(page).getAttribute("aria-pressed")).toBe("true");
+    });
+  });
+
+  describe("when the user turns the microphone off right after words a sentence does not end with", () => {
+    it("then they are sent without the wait for the rest", async () => {
+      const { page, server: started } = await openPage();
+
+      await hear(page, "Her email is", "final");
+      await microphone(page).click();
+      await vi.waitFor(() => {
+        expect(userTexts(started)).toEqual(["Her email is"]);
+      }, 1000);
     });
   });
 

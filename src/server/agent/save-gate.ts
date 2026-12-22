@@ -111,8 +111,7 @@ const PLAIN_REQUESTS = [
 ];
 /**
  * Requests that count only beside a phrase above: "create this contact" is the end of the
- * read-back's question, and "create the contact" or "add it" is how the recognizer may mishear
- * it.
+ * read-back's question, and "create the contact" is how the recognizer may mishear it.
  */
 const CREATE_REQUESTS = [
   "create",
@@ -130,9 +129,9 @@ const WEAK_REQUESTS = [
   "continue",
   "proceed",
   "do that",
-  // Not "a new contact", which can be another one, nor "make it", which can go on with a value.
+  // Not "a new contact", which can be another one, nor "add her" and "make it", which can go on
+  // with a detail.
   "create a contact",
-  ...["it", "this", "that", "him", "her", "this one"].map((object) => `add ${object}`),
 ];
 /**
  * "You can save it", "I want you to create it": the same request as a whole sentence. Not "you can
@@ -172,6 +171,11 @@ const COURTESY = [
   "thats fine",
   "its fine",
   "that is fine",
+  // "It is correct" is a phrase of its own: a text that can be read in two ways, many times over,
+  // makes the check slow.
+  "it is(?! correct)",
+  "i do",
+  "thats it",
 ];
 /** What the user may ask for in the same breath, after the save. */
 const NEXT_STEP =
@@ -238,12 +242,16 @@ const SPELLED_OK = /(?<![\p{L}\p{N}])o(?:\.\s?|[\s-])k(?![\p{L}\p{N}])/giu;
 
 const UH_UH = /\buh[\s-]+uh\b/giu;
 /** Sounds that say nothing. */
-const FILLER = /^(?:u+m+|uh|hm+|oh|ah|well)$/;
+const FILLER = /^(?:u+m+|uh|hm+)$/;
+/** Nor do these before a plain "yes"; "Oh, right" can be a reaction to something else. */
+const EXCLAMATION = /^(?:oh|ah|well)$/;
+const PLAIN_YES = /^(?:yes|yeah|yep|yup|sure)$/;
 
 /** The words as the lists of phrases write them; the recognizer spells "okay" in several ways. */
 function plainWords(text: string): string[] {
   return wordsOf(text.replaceAll(SPELLED_OK, "ok").replaceAll(UH_UH, "no"))
     .filter((word) => !FILLER.test(word))
+    .filter((word, index, all) => !EXCLAMATION.test(word) || !PLAIN_YES.test(all[index + 1] ?? ""))
     .map((word) => (word === "ok" ? "okay" : word.replaceAll("'", "")));
 }
 

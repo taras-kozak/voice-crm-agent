@@ -115,6 +115,8 @@ interface Taken {
   utterance: Utterance;
   /** The browser ended the result that held the others: what begins after them is new. */
   isLeftover: boolean;
+  /** The recording's text does not hold the words after these: the user went on. */
+  goesOn: boolean;
 }
 
 /** Words on their way to the server. */
@@ -151,6 +153,11 @@ export class VoiceInput {
   private taken: Taken | undefined;
   /** The recognizer's last interim result, with the words already taken. */
   private interimResult = "";
+  /**
+   * The new words can have been said before the last message left, and no text of its recording
+   * came: the next recording lacks them, so they are sent as the browser heard them.
+   */
+  private isUnrecorded = false;
   /** In the order they were said: a quick "yes" does not overtake the correction before it. */
   private outgoing: Utterance[] = [];
   private waiting: ReturnType<typeof setInterval> | undefined;
@@ -389,7 +396,8 @@ export class VoiceInput {
     const heard = wordsOfTurn(turn);
     // Interim words can lack the end of what was said, so even a short answer is written down.
     const whole = turn.interim === "" && isShortAnswer(heard);
-    const recorded = !record || whole ? undefined : this.draft(turn);
+    const recorded = !record || whole || this.isUnrecorded ? undefined : this.draft(turn);
+    this.isUnrecorded = false;
     // The recording can end before this moment: what was said since is not in its text.
     const until = (recorded && turn.draft?.at) ?? performance.now();
     const utterance: Utterance = {
@@ -411,6 +419,7 @@ export class VoiceInput {
         before: turn.final,
         utterance,
         isLeftover: false,
+        goesOn: false,
       };
     }
     if (turn.interim !== "") {
@@ -433,8 +442,8 @@ export class VoiceInput {
               : userWordsRecorded(better, utterance.heard, agent);
           utterance.isRecorded = utterance.words !== utterance.heard;
         }
-        this.sendReady();
         this.checkLate(utterance);
+        this.sendReady();
       })
       .catch(() => undefined);
     this.sendReady();
@@ -458,15 +467,18 @@ export class VoiceInput {
     if (taken === undefined || result === "") {
       return result;
     }
+    const { utterance } = taken;
     const tokens = tokensOf(result);
     const { used, missing } = alignTaken(taken.words, tokens);
+    if (used < tokens.length && utterance.words !== undefined && !utterance.isRecorded) {
+      this.isUnrecorded ||= isSoonAfter(taken.at);
+    }
     const late = this.countLate(tokens.slice(used), taken, isFinal);
     const known = tokens.slice(0, used + late);
     const begins = alignTaken(taken.words.slice(0, taken.from), known).used;
     const found = taken.words.length - missing;
     const before = join(taken.before, known.slice(begins).join(" "));
     const left = taken.words.slice(Math.max(found, taken.from));
-    const { utterance } = taken;
     // A later version of the same words, better if the recording gives no text.
     utterance.heard = join(before, left.join(" "));
     if (utterance.words !== undefined && refuses(utterance.heard) && !refuses(utterance.words)) {
@@ -508,17 +520,28 @@ export class VoiceInput {
     if (words === "" || !isInText || isShortAnswer(words) || refuses(words)) {
       return 0;
     }
-    const isQuiet = (this.deps.lastSound() ?? Infinity) <= at;
+    const isQuiet = this.isQuietSince(at);
+    if (utterance.words === undefined) {
+      return isSoonAfter(at) && (isQuiet || rest.length <= 2) ? rest.length : 0;
+    }
+    if (!isQuiet) {
+      // Said aloud since: the text can hold a word the browser missed, but not these.
+      return 0;
+    }
     // One more word at the end can be a correction of the last one. A user who says a new one is
     // seen in an interim result first.
     const isCorrection =
-      isQuiet && isFinal && taken.words.length > 0 && rest.length === 1 && this.turn === undefined;
-    if (utterance.words !== undefined) {
-      const recorded = countRecorded(utterance.words, tokensOf(utterance.heard), rest);
-      return isCorrection ? 1 : recorded;
-    }
-    const isSoon = performance.now() - at < LATE_WORDS_MS;
-    return isCorrection || (isSoon && (isQuiet || rest.length <= 2)) ? rest.length : 0;
+      isFinal &&
+      !taken.goesOn &&
+      taken.words.length > 0 &&
+      rest.length === 1 &&
+      this.turn === undefined;
+    return isCorrection ? 1 : countRecorded(utterance.words, tokensOf(utterance.heard), rest);
+  }
+
+  /** A microphone that tells nothing does not tell silence either. */
+  private isQuietSince(at: number): boolean {
+    return (this.deps.lastSound() ?? Infinity) <= at;
   }
 
   /** Words taken for recorded that the text does not hold after all are the user's next ones. */
@@ -535,10 +558,19 @@ export class VoiceInput {
       return;
     }
     utterance.heard = heard.slice(0, -missed.length).join(" ");
+    const next = this.outgoing[this.outgoing.indexOf(utterance) + 1];
     if (this.taken?.utterance === utterance) {
       // The next version of the result brings them.
       this.taken.words = this.taken.words.slice(0, -missed.length);
+      this.taken.goesOn = true;
       this.heardSince = utterance.until;
+    } else if (next !== undefined) {
+      // Its recording holds them; without one it is sent as heard.
+      const isAsHeard = next.words === next.heard && !next.isRecorded;
+      next.heard = join(missed.join(" "), next.heard);
+      if (isAsHeard) {
+        next.words = next.heard;
+      }
     } else if (this.turn === undefined) {
       this.final(missed.join(" "), utterance.until);
     } else {
@@ -625,6 +657,7 @@ export class VoiceInput {
     this.turn?.line.remove();
     this.endTurn();
     this.taken = undefined;
+    this.isUnrecorded = false;
     for (const { line } of this.outgoing) {
       line.remove();
     }
@@ -672,4 +705,9 @@ export class VoiceInput {
       shownAfter: this.shownAfter,
     };
   }
+}
+
+/** The browser can still be behind: words it shows now can have been said before that moment. */
+function isSoonAfter(at: number): boolean {
+  return performance.now() - at < LATE_WORDS_MS;
 }

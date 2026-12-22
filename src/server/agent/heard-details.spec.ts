@@ -68,10 +68,13 @@ describe("questionsValues", () => {
     expect(questionsValues(said)).toBe(true);
   });
 
-  it.each(["Yes, please create this contact for me", "You can go on", "Hmm, okay then"])(
-    "takes %j for no doubt",
-    (said) => {
-      expect(questionsValues(said)).toBe(false);
-    },
-  );
+  it.each([
+    "Yes, please create this contact for me",
+    "You can go on",
+    "Hmm, okay then",
+    "Hold on",
+    "Cool, save her",
+  ])("takes %j for no doubt", (said) => {
+    expect(questionsValues(said)).toBe(false);
+  });
 });

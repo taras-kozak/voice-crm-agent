@@ -69,6 +69,17 @@ describe("checkSave", () => {
     expect(reasonFor(state, "…")).toBe("quote_not_found");
   });
 
+  it.each(["It is correct. ", "Yes, it is. ", "That is fine. ", "You can save it. "])(
+    "decides quickly about a long message of %j",
+    (sentence) => {
+      const said = `${sentence.repeat(1000 / sentence.length)}Not.`;
+      const startedAt = performance.now();
+
+      expect(reasonFor(afterReadBack(said), said)).toBe("not_a_confirmation");
+      expect(performance.now() - startedAt).toBeLessThan(500);
+    },
+  );
+
   it("refuses a quote from a message that is no longer the latest", () => {
     const state = afterReadBack("Yes, save it", "Actually, what is the email?");
 
@@ -139,6 +150,8 @@ describe("checkSave", () => {
     "I want you to create a contact",
     "Okay, create a new contact",
     "Yes, make it",
+    "Yes, add her",
+    "Okay, add this",
     "Okay, make her",
     "Uh-uh. Okay",
     "I want you to add",
@@ -191,6 +204,8 @@ describe("checkSave", () => {
     "It looks fine to me",
     "Thanks",
     "Right, so",
+    "Oh, right",
+    "Oh well, okay",
     "Right, now",
     "Okay, now",
     "Yes 👎",
@@ -214,6 +229,9 @@ describe("checkSave", () => {
     "Um, yes",
     "Hmm, yes",
     "Oh yes",
+    "Yes, it is",
+    "Yes, I do",
+    "Yep, that's it",
     "You can",
     "You can, yes",
     "Yes, you can do that",
@@ -288,7 +306,6 @@ describe("checkSave", () => {
     "Yes, you can create.",
     "You can go ahead and create it",
     "Yes, create",
-    "Okay, add him",
     "Yes, proceed",
     "Yes, you can create this contact.",
     "Yes, you shall.",

@@ -171,6 +171,24 @@ describe("Given what the user says is written down from a recording", () => {
     expect(wordsAndStops()).toEqual(["Yes", "Create a contact for Anna Testenko"]);
   });
 
+  it("lets the agent go on once the save on an old permission must have ended", () => {
+    voice.sendTyped("Yes, save it.");
+    vi.advanceTimersByTime(100_000);
+
+    voice.interim("no wait", performance.now());
+
+    expect(wordsAndStops()).toEqual(["Yes, save it."]);
+  });
+
+  it("does not hold a new call for a permission of the last one", () => {
+    voice.sendTyped("Yes, save it.");
+    voice.reset();
+
+    voice.interim("no wait", performance.now());
+
+    expect(wordsAndStops()).toEqual(["Yes, save it."]);
+  });
+
   it("sends what still waits before a typed line, and not once more after it", async () => {
     userSays("yes save it");
 
@@ -244,6 +262,186 @@ describe("Given the microphone tells when the user is silent", () => {
     await pass(800, true);
     await pass(1000);
   }
+
+  it("sends a word said aloud after a message whose last word the browser missed", async () => {
+    await saidAndSent("yes save it");
+    await answer(0, "Yes, save it, please.");
+    await pass(1000);
+    await pass(300, true);
+
+    voice.interim("yes save it Hanna", startedAt);
+    await pass(DONE_MS);
+    await answer(1, "Hanna.");
+
+    expect(wordsAndStops()).toEqual(["Yes, save it, please.", "stop", "Hanna."]);
+  });
+
+  it("sends a new answer after a result that lacked its last word", async () => {
+    await saidAndSent("create a contact for Anna");
+    voice.final("create a contact for Anna", startedAt);
+    await answer(0, "Create a contact for Anna Testenko.");
+    await pass(5000);
+    await pass(300, true);
+
+    voice.final("Hanna", performance.now());
+    await pass(DONE_MS);
+    await answer(1, undefined);
+
+    expect(wordsAndStops()).toEqual(["Create a contact for Anna Testenko.", "Hanna"]);
+  });
+
+  it("sends a last word said aloud that only the final result holds", async () => {
+    await saidAndSent("make it Anna");
+    await answer(0, "Make it Anna.");
+    await pass(300, true);
+
+    voice.final("make it Anna Testenko", startedAt);
+    await pass(DONE_MS);
+    await answer(1, undefined);
+
+    expect(wordsAndStops()).toEqual(["Make it Anna.", "Testenko"]);
+  });
+
+  it("sends words once and in order when the text of the message before comes late", async () => {
+    await saidAndSent("her phone is 555");
+    await pass(50, true);
+    voice.interim("her phone is 555 Hanna", startedAt);
+    await pass(600, true);
+    voice.interim("her phone is 555 Hanna Kovalenko please", startedAt);
+    await pass(DONE_MS);
+
+    await answer(1, "Hanna Kovalenko, please.");
+    await answer(0, "Her phone is 555.");
+    await pass(DONE_MS);
+
+    expect(wordsAndStops()).toEqual(["Her phone is 555.", "Hanna Kovalenko, please."]);
+  });
+
+  it("keeps the first word of a message that waits, when its recording gives no text", async () => {
+    await saidAndSent("her phone is 555");
+    await pass(50, true);
+    voice.interim("her phone is 555 Hanna", startedAt);
+    await pass(600, true);
+    voice.interim("her phone is 555 Hanna Kovalenko please", startedAt);
+    await pass(DONE_MS);
+
+    await answer(1, undefined);
+    await answer(0, "Her phone is 555.");
+    await pass(DONE_MS);
+
+    expect(wordsAndStops()).toEqual(["Her phone is 555.", "Hanna Kovalenko please"]);
+  });
+
+  it("sends a quiet word that the text of the message before does not hold", async () => {
+    await saidAndSent("make it Anna");
+    voice.interim("make it Anna Testenko", startedAt);
+    await answer(0, "Make it Anna.");
+
+    voice.final("make it Anna Testenko", startedAt);
+    await pass(DONE_MS);
+    await answer(1, undefined);
+
+    expect(wordsAndStops()).toEqual(["Make it Anna.", "Testenko"]);
+  });
+
+  it("keeps a word shown late when only the first of two recordings gives no text", async () => {
+    await saidAndSent("create Anna");
+    await answer(0, undefined);
+    voice.interim("create Anna Testenko", startedAt);
+    await pass(300, true);
+
+    voice.interim("create Anna Testenko add a title", startedAt);
+    await pass(DONE_MS);
+    await answer(1, "Add a title.");
+
+    expect(wordsAndStops()).toEqual(["create Anna", "Testenko add a title"]);
+  });
+
+  it("uses the next recording again once the browser cannot be behind any more", async () => {
+    await saidAndSent("create Anna");
+    await answer(0, undefined);
+    await pass(1000);
+    await pass(300, true);
+
+    voice.interim("create Anna and a tie tell", startedAt);
+    await pass(DONE_MS);
+    await answer(1, "Add a title.");
+
+    expect(wordsAndStops()).toEqual(["create Anna", "Add a title."]);
+  });
+
+  it("does not repeat two words shown late after a click", async () => {
+    await saidAndSent("create Anna");
+    await pass(50, true);
+
+    voice.interim("create Anna Testenko please", startedAt);
+    await answer(0, "Create Anna Testenko, please.");
+    await pass(1000);
+    voice.final("create Anna Testenko please", startedAt);
+    await pass(DONE_MS);
+    await answer(1, "Create Anna Testenko, please.");
+
+    expect(wordsAndStops()).toEqual(["Create Anna Testenko, please."]);
+  });
+
+  it("does not ask twice for a text because the browser shows the last word late", async () => {
+    voice.interim("create a contact for Anna", startedAt);
+    await pass(800, true);
+    await pass(450);
+    voice.interim(CONTACT, startedAt);
+    await pass(1000);
+
+    expect(recordings).toHaveLength(1);
+  });
+
+  it.each(["interim", "final"] as const)(
+    "takes the agent's words, said by the user after a silence, for new ones (%s)",
+    async (kind) => {
+      voice.final(CONTACT, startedAt);
+      await pass(DONE_MS);
+      await answer(0, "Create a contact for Anna Testenko.");
+      agentSaid(QUESTION);
+      await pass(3000);
+      const words = QUESTION.toLowerCase().replaceAll(/[^a-z ]/g, "");
+
+      voice[kind](words, performance.now());
+
+      expect(lines.at(-1)).toEqual({ text: words, removed: false });
+    },
+  );
+
+  it("records a new call after one that ended with a word shown late", async () => {
+    await saidAndSent("create Anna");
+    await answer(0, undefined);
+    voice.interim("create Anna Testenko", startedAt);
+    voice.reset();
+
+    voice.final(CONTACT, performance.now());
+    await pass(DONE_MS);
+    await answer(1, "Create a contact, Anna Testenko.");
+
+    expect(wordsAndStops()).toEqual(["create Anna", "Create a contact, Anna Testenko."]);
+  });
+
+  it("keeps the agent's words before the user's out of the message", async () => {
+    agentSaid(QUESTION);
+    const words = `${QUESTION.toLowerCase().replaceAll(/[^a-z ]/g, "")} and add a phone number`;
+    await saidAndSent(words);
+    voice.final(words, startedAt);
+
+    await answer(0, undefined);
+
+    expect(wordsAndStops()).toEqual(["and add a phone number"]);
+  });
+
+  it("tells the server that the user is still busy while a message waits to be sent", async () => {
+    voice.interim("her email is", startedAt);
+    sent = [];
+
+    await pass(2000);
+
+    expect(sent.filter(({ type }) => type === "activity").length).toBeGreaterThanOrEqual(3);
+  });
 
   it("asks again for the whole text when the user goes on after a pause", async () => {
     voice.interim(CONTACT, startedAt);

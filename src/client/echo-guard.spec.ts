@@ -499,6 +499,10 @@ describe("when the first words of a result arrive while the agent speaks", () =>
     expect(interruptsAgent("no", saving)).toBe(true);
   });
 
+  it("hears a lone 'cannot' over a sentence with 'can'", () => {
+    expect(interruptsAgent("cannot", speaking("I can save the contact now."))).toBe(true);
+  });
+
   it("stops the save for a 'stop' though an earlier sentence held the word", () => {
     const saving: AgentSpeech = {
       speaking: "I'm saving the contact now.",

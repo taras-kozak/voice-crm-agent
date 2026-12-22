@@ -1581,6 +1581,31 @@ describe("Given a form that was read back to the user", () => {
     });
   });
 
+  describe("when only the save question was heard and the model reads the form back again", () => {
+    it("then the values are read again", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        calls(toolUse("read_back", {})),
+        replies("Take your time."),
+      );
+      const { crm, say, page } = await openCall(model, {
+        manualSpeech: true,
+        agentTiming: { speechWaitMs: 40 },
+      });
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      page.heard((await page.sentence(3)).id);
+      await wait(10);
+      page.autoSpeak = true;
+
+      say("Hmm, one moment");
+      await page.sentence(5);
+
+      const readings = page.said().filter(({ text }) => text.includes(ANNA.lastName));
+      expect(readings).toHaveLength(2);
+    });
+  });
+
   describe("when the model reads back a form the user has already heard", () => {
     /** `sentences`: how many the agent has said when it asks for the second time. */
     async function readTwice(
