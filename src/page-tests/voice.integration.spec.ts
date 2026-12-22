@@ -78,6 +78,11 @@ function userLines(page: Page) {
   return page.locator(`#${ids.transcript} li.user`);
 }
 
+/** What the user's lines say, without the speaker's name that screen readers hear first. */
+function userWords(page: Page): Promise<string[]> {
+  return userLines(page).locator("span:last-child").allTextContents();
+}
+
 function microphone(page: Page) {
   return page.locator(`#${ids.microphone}`);
 }
@@ -139,7 +144,7 @@ describe("Given a call with the microphone on", () => {
       await hear(page, said, "final");
 
       await until(() => started.agents[0]?.received.includes(`user_text:${said}`) === true);
-      expect(await userLines(page).allTextContents()).toEqual([said]);
+      expect(await userWords(page)).toEqual([said]);
       expect(await userLines(page).first().getAttribute("class")).not.toContain(HEARING);
       const got = await received(page, started);
       expect(got.filter((entry) => entry.startsWith("user_text:"))).toEqual([`user_text:${said}`]);
@@ -290,7 +295,7 @@ describe("Given a call in which the agent is speaking", () => {
           setTimeout(resolve, AFTER_THE_TAIL_MS);
         });
         expect(await received(page, started)).toEqual(["speech_done:s1:true"]);
-        expect(await userLines(page).allTextContents()).toEqual(["marker"]);
+        expect(await userWords(page)).toEqual(["marker"]);
       });
     },
   );
@@ -319,7 +324,7 @@ describe("Given a call in which the agent has just asked a question", () => {
       await hear(page, "save it", "final");
 
       await until(() => started.agents[0]?.received.includes("user_text:save it") === true);
-      expect(await userLines(page).allTextContents()).toEqual(["save it"]);
+      expect(await userWords(page)).toEqual(["save it"]);
     });
   });
 
