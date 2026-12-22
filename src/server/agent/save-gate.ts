@@ -84,26 +84,29 @@ const REQUESTS = [
 ];
 /** Requests that count only beside a phrase above: some are words of the agent's own question. */
 const WEAK_REQUESTS = ["go on", "create it", "create the contact", "create this contact"];
-const COURTESY = ["please", "thanks", "thank you"];
+const THANKS = ["thanks", "thank you"];
 /** The word that asks for the save itself, whatever the agent said last. */
 const SAVE_WORD = "save";
 
 const anyOf = (phrases: string[]) => `(?:${phrases.join("|")})`;
 
 /**
- * Answers, then requests, then courtesy. The order matters: "Please correct" and "Do it right"
- * hold only listed words, but ask for a change.
+ * Answers, then requests, then courtesy; thanks may also stand among the answers. The order
+ * matters: "Please correct" and "Do it right" hold only listed words, but ask for a change, and
+ * so may "Correct, please". A "now" has one place before the first request and one after the
+ * last, so no text can be read in many ways and slow the check down.
  */
 const PERMISSION = new RegExp(
-  `^(?:${anyOf(ANSWERS)} )*` +
-    `(?:(?:please )?${anyOf([...REQUESTS, ...WEAK_REQUESTS])} (?:now )?)*` +
-    `(?:${anyOf(COURTESY)} )*$`,
+  "^(?!.*\\b(?:correct|right) please $)" +
+    `(?:${anyOf([...ANSWERS, ...THANKS])} )*` +
+    `(?:(?:now )?(?:(?:please )?${anyOf([...REQUESTS, ...WEAK_REQUESTS])} )+(?:now )?)?` +
+    `(?:${anyOf(["please", ...THANKS])} )*$`,
 );
 /** The same without an answer or a full request: no permission alone. */
-const NO_CONSENT = new RegExp(`^(?:${anyOf([...WEAK_REQUESTS, ...COURTESY, "now"])} )*$`);
+const NO_CONSENT = new RegExp(`^(?:${anyOf([...WEAK_REQUESTS, ...THANKS, "please", "now"])} )*$`);
 
-/** A question mark in any form, or a symbol such as an emoji, which can turn a "yes" around. */
-const QUESTION_OR_SYMBOL = /[?\uFF1F\u2047-\u2049]|\p{S}/u;
+/** A question mark, or a symbol such as an emoji, which can turn a "yes" around. */
+const QUESTION_OR_SYMBOL = /[?\u061F\u203D\u2047-\u2049\uFE56\uFF1F]|\p{S}/u;
 
 const READ_BACK_FIRST =
   "Call read_back: it also asks the user whether to save. Then wait for their answer.";
