@@ -25,6 +25,7 @@ describe("loadConfig", () => {
     expect(config.port).toBe(3000);
     expect(config.model).toBe("claude-opus-5-5");
     expect(config.effort).toBe("low");
+    expect(config.maxTokens).toBe(16_000);
     expect(config.espoUrl).toBe("https://demo.us.espocrm.com/");
     expect(config.allowedOrigins).toEqual([
       "http://127.0.0.1:3000",

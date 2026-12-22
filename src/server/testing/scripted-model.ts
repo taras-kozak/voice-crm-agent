@@ -1,0 +1,93 @@
+// A model that answers each request from a list: the fake that stands where the Claude API
+// is. It records every request as it was sent, so a test can read the conversation the agent
+// built.
+import type {
+  ContentBlock,
+  HistoryMessage,
+  Model,
+  ModelReply,
+  ModelRequest,
+} from "../agent/model.ts";
+
+let toolUseCount = 0;
+
+/** A `tool_use` block as the API returns it. */
+export function toolUse(name: string, input: unknown): ContentBlock {
+  toolUseCount += 1;
+  return { type: "tool_use", id: `toolu_${toolUseCount}`, name, input };
+}
+
+/** A reply that asks for these tools. It opens with a thinking block, as real replies do. */
+export function calls(...uses: ContentBlock[]): ModelReply {
+  const thinking = { type: "thinking", thinking: "", signature: `signature-${toolUseCount}` };
+  return { stopReason: "tool_use", content: [thinking, ...uses], tokens: 100 };
+}
+
+/** A reply that ends the turn with this text. */
+export function replies(text: string): ModelReply {
+  return { stopReason: "end_turn", content: [{ type: "text", text }], tokens: 100 };
+}
+
+/** A reply the test releases itself, to act while the request is still open. */
+export class HeldReply {
+  readonly reply: ModelReply;
+  /** What the API reports while the reply is still on its way: the input, already billed. */
+  readonly tokensSoFar: number;
+  private resolve: ((reply: ModelReply) => void) | undefined;
+
+  constructor(reply: ModelReply, tokensSoFar = 0) {
+    this.reply = reply;
+    this.tokensSoFar = tokensSoFar;
+  }
+
+  /** Called by the model when the request for this step starts. */
+  wait(): Promise<ModelReply> {
+    return new Promise((resolve) => {
+      this.resolve = resolve;
+    });
+  }
+
+  release(): void {
+    this.resolve?.(this.reply);
+  }
+}
+
+type Step = ModelReply | HeldReply | Error;
+
+export class ScriptedModel implements Model {
+  /** The messages of every request, copied at the moment it was sent. */
+  readonly requests: HistoryMessage[][] = [];
+  /** How many requests the agent stopped before their reply. */
+  aborted = 0;
+  private readonly steps: Step[];
+
+  constructor(...steps: Step[]) {
+    this.steps = steps;
+  }
+
+  request(messages: readonly HistoryMessage[]): ModelRequest {
+    this.requests.push(structuredClone(messages) as HistoryMessage[]);
+    const step = this.steps.shift() ?? new Error("The script has no reply left.");
+    let stop: (error: Error) => void = () => undefined;
+    const stopped = new Promise<never>((_resolve, reject) => {
+      stop = reject;
+    });
+    const answer =
+      step instanceof Error
+        ? Promise.reject(step)
+        : step instanceof HeldReply
+          ? step.wait()
+          : Promise.resolve(step);
+    const reply = Promise.race([answer, stopped]);
+    // The agent may stop listening to a request it aborted.
+    reply.catch(() => undefined);
+    return {
+      reply,
+      abort: () => {
+        this.aborted += 1;
+        stop(new Error("aborted"));
+      },
+      tokensSoFar: () => (step instanceof HeldReply ? step.tokensSoFar : 0),
+    };
+  }
+}

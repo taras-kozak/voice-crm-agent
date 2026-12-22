@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 
+import { SAVE_QUESTION } from "./read-back.ts";
 import { checkSave, type SaveGateState } from "./save-gate.ts";
 
 /** A call in which the read-back and its save question were heard, and the user then said these things. */
 function afterReadBack(...said: string[]): SaveGateState {
   return {
     formVersion: 3,
-    readBack: { formVersion: 3, userMessagesBefore: 1 },
+    readBack: { formVersion: 3, userMessagesBefore: 1, agentSentencesBefore: 1 },
     userMessages: ["Create a contact called Anna Kovalenko", ...said],
     answersSaveQuestion: true,
+    agentSentences: [],
   };
 }
 
@@ -28,6 +30,13 @@ describe("checkSave", () => {
     const state = afterReadBack("Yes — save it!");
 
     expect(reasonFor(state, "yes save it")).toBe("allowed");
+  });
+
+  it.each([
+    ["O.K., save it", "OK, save it"],
+    ["Okay, save it", "OK, save it"],
+  ])('finds in %j the quote %j, which spells "okay" in another way', (said, quote) => {
+    expect(reasonFor(afterReadBack(said), quote)).toBe("allowed");
   });
 
   it("refuses when no read-back was heard to its end", () => {
@@ -69,9 +78,10 @@ describe("checkSave", () => {
   it("refuses a quote from a message said before the read-back ended", () => {
     const state: SaveGateState = {
       formVersion: 3,
-      readBack: { formVersion: 3, userMessagesBefore: 2 },
+      readBack: { formVersion: 3, userMessagesBefore: 2, agentSentencesBefore: 1 },
       userMessages: ["Create a contact", "Save it"],
       answersSaveQuestion: false,
+      agentSentences: [],
     };
 
     expect(reasonFor(state, "Save it")).toBe("not_latest");
@@ -143,13 +153,15 @@ describe("checkSave", () => {
     "Mm",
     "It looks fine to me",
     "Thanks",
-    "Create it",
     "Right, so",
     "Right, now",
     "Okay, now",
     "Yes 👎",
     "Create this contact",
+    "Create the contact",
+    "Create it",
     "Create it now",
+    "Please create it",
     "Right, the contact",
     "Так, зберігай",
   ])("refuses %j, which is not a whole consent the check knows", (said) => {
@@ -164,6 +176,8 @@ describe("checkSave", () => {
     "Sure",
     "Okay",
     "OK, save",
+    "O.K.",
+    "O.K., save it",
     "Alright",
     "That's correct",
     "That’s right",
@@ -175,7 +189,11 @@ describe("checkSave", () => {
     "Save it",
     "Go ahead",
     "Go ahead and save it",
+    "Go ahead and create it",
+    "Yes, go ahead and create the contact",
+    "Go ahead and create this contact",
     "Yes, create it",
+    "Yes, create it now",
     "I confirm",
     "Do it",
     "Please do",
@@ -242,6 +260,7 @@ describe("checkSave", () => {
     ["No", "Okay"],
     ["Don't save it yet", "Okay, thanks"],
     ["Yes, but the phone is wrong", "Sure"],
+    ["Don't create this contact", "Okay"],
   ])("refuses a short answer when the user said %j and then %j", (first, then) => {
     expect(reasonFor(afterReadBack(first, then), then)).toBe("mixed_answers");
   });
@@ -260,28 +279,143 @@ describe("checkSave", () => {
     expect(reasonFor(state, "it")).toBe("not_a_confirmation");
   });
 
-  // The tool's name is a contract with the model: a refusal names it only when the user has
-  // not heard the current details, so an unclear answer does not cost a second read-back.
+  describe("when the user's words may be the agent's own voice", () => {
+    /** The agent greeted the user, read these values back, asked the save question and said the rest. */
+    function afterAgentSaid(values: string, rest: string[], said: string): SaveGateState {
+      return {
+        ...afterReadBack(said),
+        answersSaveQuestion: rest.length === 0,
+        agentSentences: ["Okay, who is the contact?", values, SAVE_QUESTION, ...rest],
+      };
+    }
+    const VALUES = "Here is what the form holds. Last name: Kovalenko.";
+
+    // The recognizer can split an echo anywhere, so its last words may arrive alone.
+    const questionWords = SAVE_QUESTION.split(" ");
+    it.each(questionWords.map((_, start) => questionWords.slice(start).join(" ").replace("?", "")))(
+      "refuses %j, the end of the save question",
+      (echo) => {
+        expect(reasonFor(afterAgentSaid(VALUES, [], echo), echo)).toBe("not_a_confirmation");
+      },
+    );
+
+    it.each([
+      ["save it", "Say save it when you are ready."],
+      ["save", "Tell me to save the contact."],
+    ])("refuses %j after the agent said %j", (said, sentence) => {
+      expect(reasonFor(afterAgentSaid(VALUES, [sentence], said), said)).toBe("own_words");
+    });
+
+    it("does not let the agent's own 'save it' turn a yes to another question into a save", () => {
+      const said = "Yes, save it";
+
+      expect(
+        reasonFor(afterAgentSaid(VALUES, ["Say save it, or is there a phone?"], said), said),
+      ).toBe("other_question");
+    });
+
+    it.each([
+      ["save it", "Description: Save it for May."],
+      ["That's right", "Street: 5 Right Lane."],
+      ["ok", "Description: Okay."],
+      ["Okay", "Description: OK."],
+      ["Okay", "Description: O.K."],
+      ["O.K.", "Description: Okay."],
+      ["Yes, create it", "Description: Yes."],
+      // Names and words the recognizer writes as the word of consent they sound like.
+      ["Right", "Last name: Wright."],
+      ["That's right", "Last name: Cartwright."],
+      ["Right", "Description: Write to her in May."],
+      ["Sure", "Street: 5 Shore Road."],
+      ["Do it", "Last name: DeWitt."],
+      ["Do it", "Last name: De Witt."],
+      ["Alright", "Description: All right."],
+      ["Right", "Description: All right."],
+      ["Right", "Description: Alright."],
+      ["Alright", "Account: Al Wright."],
+      ["Right", "Description: Rite of spring."],
+      ["Sure", "Account: Shure."],
+      ["Sure", "Last name: Schur."],
+      ["Do it", "Last name: De Wit."],
+      ["OK", "Account: O K Motors."],
+    ])("refuses %j when the read-back holds %j", (said, value) => {
+      expect(reasonFor(afterAgentSaid(`${VALUES} ${value}`, [], said), said)).toBe("own_words");
+    });
+
+    it.each([
+      ["Yes, save it", "Description: Save the date for May."],
+      ["Yes, that's right", "Street: 5 Right Lane."],
+      ["Yes, that's right", "Last name: Wright."],
+      ["Yes", "Last name: Wright."],
+    ])("allows %j when only a part of it is in the read-back's %j", (said, value) => {
+      expect(reasonFor(afterAgentSaid(`${VALUES} ${value}`, [], said), said)).toBe("allowed");
+    });
+
+    it.each(["shall I", "this contact", "contact", "create this contact"])(
+      "allows a yes after %j, a piece of the question that came back first",
+      (echo) => {
+        const state = { ...afterAgentSaid(VALUES, [], "Yes") };
+        state.userMessages = ["Create a contact called Anna Kovalenko", echo, "Yes"];
+
+        expect(reasonFor(state, "Yes")).toBe("allowed");
+      },
+    );
+
+    it.each(["I shall create this contact", "contact this"])(
+      "refuses a yes after %j, the question's words in another order",
+      (first) => {
+        const state = { ...afterAgentSaid(VALUES, [], "Yes") };
+        state.userMessages = ["Create a contact called Anna Kovalenko", first, "Yes"];
+
+        expect(reasonFor(state, "Yes")).toBe("mixed_answers");
+      },
+    );
+
+    it("allows a word the agent said only before the read-back", () => {
+      expect(reasonFor(afterAgentSaid(VALUES, [], "Okay"), "Okay")).toBe("allowed");
+    });
+
+    it("allows other words of consent than the agent's own", () => {
+      const state = afterAgentSaid(`${VALUES} Description: Save it for May.`, [], "Yes");
+
+      expect(reasonFor(state, "Yes")).toBe("allowed");
+    });
+
+    it("allows an answer that repeats the question after a yes", () => {
+      const said = "Yes, create this contact";
+
+      expect(reasonFor(afterAgentSaid(VALUES, [], said), said)).toBe("allowed");
+    });
+  });
+
+  // The tool's name is a contract with the model. Words of consent in a refusal would be spoken by
+  // the agent, and then the check could not accept them from the user.
   it.each([
-    ["no read-back was heard", { ...afterReadBack("Yes"), readBack: undefined }, "Yes", true],
-    ["the form changed since", { ...afterReadBack("Yes"), formVersion: 4 }, "Yes", true],
-    ["the answer was unclear", afterReadBack("Hmm, maybe"), "Hmm, maybe", false],
-    ["the quote was never said", afterReadBack("Hmm"), "Yes", false],
-    ["the quote is not the latest message", afterReadBack("Yes", "Hmm"), "Yes", false],
-    ["the user said no before the yes", afterReadBack("No", "Yes"), "Yes", false],
+    ["no read-back was heard", { ...afterReadBack("Yes"), readBack: undefined }, "Yes"],
+    ["the form changed since", { ...afterReadBack("Yes"), formVersion: 4 }, "Yes"],
+    ["the answer was unclear", afterReadBack("Hmm, maybe"), "Hmm, maybe"],
+    ["the quote was never said", afterReadBack("Hmm"), "Yes"],
+    ["the quote is not the latest message", afterReadBack("Yes", "Hmm"), "Yes"],
+    ["the user said no before the yes", afterReadBack("No", "Yes"), "Yes"],
     [
       "the yes may answer another question",
       { ...afterReadBack("Yes"), answersSaveQuestion: false },
       "Yes",
-      false,
+    ],
+    [
+      "the words may be the agent's own",
+      { ...afterReadBack("Yes"), agentSentences: ["Hi!", "Description: Yes."] },
+      "Yes",
     ],
   ])(
-    "when %s, tells the model whether to call read_back again",
-    (_case, state: SaveGateState, quote, again) => {
+    "when %s, tells the model to ask through a new read-back and not for certain words",
+    (_case, state: SaveGateState, quote) => {
       const decision = checkSave(state, quote);
 
       expect(decision.allowed).toBe(false);
-      expect(decision.allowed ? "" : decision.message.includes("read_back")).toBe(again);
+      const message = decision.allowed ? "" : decision.message;
+      expect(message).toContain("read_back");
+      expect(message).not.toMatch(/\b(?:save it|yes|okay|go ahead)\b/i);
     },
   );
 });

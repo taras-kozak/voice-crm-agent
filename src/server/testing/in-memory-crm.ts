@@ -49,6 +49,16 @@ export class InMemoryCrm implements CrmDriver {
   /** How long typing one field takes, and how long any other action takes, in milliseconds. */
   fieldMs = 0;
   actionMs = 0;
+  /** How long reading the form takes, in milliseconds. */
+  readMs = 0;
+  /** Lets a test make fill_form break after it typed its fields, by a failure or a throw. */
+  fillBreaks: "fails" | "throws" | undefined = undefined;
+  /** How long the CRM takes to store a record after the Save click, in milliseconds. */
+  storeMs = 0;
+  /** Lets a test make the save stall after the click, so that nothing confirms it. */
+  storeFails = false;
+  /** Lets a test make the save throw after the click. */
+  storeThrows = false;
   /** Lets a test make the CRM store a value differently from the form, as EspoCRM may. */
   storeAs: (form: ContactSnapshot) => ContactSnapshot = copy;
 
@@ -89,6 +99,13 @@ export class InMemoryCrm implements CrmDriver {
         notFilled.push({ field: name, reason: "the form has no such field" });
       }
     }
+    if (this.fillBreaks === "throws") {
+      throw new Error("The page stopped answering.");
+    }
+    if (this.fillBreaks === "fails") {
+      const error = "The page stopped answering.";
+      return { ok: false, error, filled, notFilled, form: copy(this.form) };
+    }
     return { ok: true, filled, notFilled, interrupted: signal.aborted, form: copy(this.form) };
   }
 
@@ -123,6 +140,7 @@ export class InMemoryCrm implements CrmDriver {
 
   async readForm(): Promise<ActionResult<{ form: ContactSnapshot }>> {
     this.actions.push("readForm");
+    await sleep(this.readMs);
     if (this.page !== "create") {
       return { ok: false, error: `Not on the new contact form: the browser shows ${this.page}.` };
     }
@@ -138,6 +156,14 @@ export class InMemoryCrm implements CrmDriver {
     await sleep(this.actionMs);
     if (signal.aborted) {
       return { ok: false, reason: "interrupted", error: "Not saved: the user interrupted." };
+    }
+    // Clicked: from here on the save goes through, whatever the signal says.
+    await sleep(this.storeMs);
+    if (this.storeThrows) {
+      throw new Error("The browser went away.");
+    }
+    if (this.storeFails) {
+      return { ok: false, reason: "unknown", error: "The save did not finish: timed out." };
     }
     if (this.form.fields.lastName === "") {
       return { ok: false, reason: "validation", error: "Last Name is required", fields: ["name"] };

@@ -18,7 +18,8 @@ const environmentSchema = z.object({
   PORT: integer(3000, 1, 65_535),
   CLAUDE_MODEL: z.string().default("claude-opus-5-5"),
   CLAUDE_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("low"),
-  CLAUDE_MAX_TOKENS: integer(2048, 256, 16_000),
+  // Adaptive thinking shares this limit with the reply; a turn that thinks past it is discarded.
+  CLAUDE_MAX_TOKENS: integer(16_000, 1024, 64_000),
   ALLOWED_ORIGINS: z.string().optional(),
   ACCESS_CODE: z
     .string()

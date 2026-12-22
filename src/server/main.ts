@@ -1,26 +1,33 @@
 // Starts the server: `pnpm dev` or `pnpm start`.
 import { fileURLToPath } from "node:url";
 
-import { connectClaude } from "./claude.ts";
+import { createContactAgent } from "./agent/agent.ts";
+import { claudeModel } from "./agent/model.ts";
+import { claudeClient, connectClaude } from "./claude.ts";
 import { ConfigError, loadConfig } from "./config.ts";
 import { crmOpener } from "./crm/call.ts";
 import { CallSlots, DailyBudget } from "./limits.ts";
 import { consoleLogger } from "./log.ts";
-import { createPlaceholderAgent } from "./placeholder-agent.ts";
 import { createCallServer } from "./server.ts";
 
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
   const log = consoleLogger();
   const crm = crmOpener(config);
+  const budget = new DailyBudget(config.dailyTokenBudget);
   const server = createCallServer({
     config,
     log,
     slots: new CallSlots(config.maxConcurrentCalls),
-    budget: new DailyBudget(config.dailyTokenBudget),
+    budget,
     claude: await connectClaude(log),
     openCrm: crm.open,
-    createAgent: createPlaceholderAgent,
+    createAgent: createContactAgent({
+      config,
+      log,
+      budget,
+      modelFor: (visitorKey) => claudeModel(claudeClient(visitorKey), config),
+    }),
     publicDir: fileURLToPath(new URL("../../public/", import.meta.url)),
   });
 
