@@ -101,7 +101,8 @@ export class InMemoryCrm implements CrmDriver {
       throw new Error("The page stopped answering.");
     }
     if (this.fillBreaks === "fails") {
-      return { ok: false, error: "The page stopped answering." };
+      const error = "The page stopped answering.";
+      return { ok: false, error, filled, notFilled, form: copy(this.form) };
     }
     return { ok: true, filled, notFilled, interrupted: signal.aborted, form: copy(this.form) };
   }

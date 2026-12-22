@@ -5,7 +5,8 @@ import type {
   ActionFailure,
   ContactSnapshot,
   ContactSummary,
-  FillOutcome,
+  FillFailure,
+  FillResult,
   SaveOutcome,
 } from "../crm/types.ts";
 import { crmDataBlock } from "./crm-text.ts";
@@ -56,7 +57,23 @@ export function failed(failure: ActionFailure): ToolOutcome {
   };
 }
 
-export function describeFill(outcome: FillOutcome): ToolOutcome {
+/** A fill that stopped on a field: what was typed before it, and the form as it stands. */
+export function describeFillFailure(failure: FillFailure): ToolOutcome {
+  return {
+    text: withData(
+      "The action did not succeed, and the form may be partly filled. What the page said, and what the form holds when it could be read:",
+      {
+        message: failure.error,
+        filled: failure.filled,
+        notFilled: failure.notFilled,
+        form: failure.form === null ? null : filledOf(failure.form),
+      },
+    ),
+    isError: true,
+  };
+}
+
+export function describeFill(outcome: Extract<FillResult, { ok: true }>): ToolOutcome {
   const filled = Object.keys(outcome.filled);
   const skipped = outcome.notFilled.map((entry) => entry.field);
   const parts = [filled.length > 0 ? `Filled: ${fieldNames(filled)}.` : "Filled nothing."];
@@ -97,8 +114,12 @@ export function describeForm(text: string, form: ContactSnapshot): ToolOutcome {
   return { text: withData(text, { form: filledOf(form) }) };
 }
 
-export function describeAccountNames(names: string[]): ToolOutcome {
-  return { text: withData(`The CRM has ${names.length} accounts. Their names:`, { names }) };
+export function describeAccountNames(names: string[], total: number): ToolOutcome {
+  const shown =
+    names.length < total
+      ? `The first ${names.length} names, in alphabetical order:`
+      : "Their names:";
+  return { text: withData(`The CRM has ${total} accounts. ${shown}`, { names }) };
 }
 
 export function describeContacts(contacts: ContactSummary[], total: number): ToolOutcome {

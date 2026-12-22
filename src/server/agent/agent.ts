@@ -28,6 +28,7 @@ import {
   describeAccountNames,
   describeContacts,
   describeFill,
+  describeFillFailure,
   describeForm,
   describeSave,
   failed,
@@ -747,7 +748,7 @@ class ContactAgent implements CallAgent {
   private async execute(call: ToolCall, signal: AbortSignal): Promise<ToolOutcome> {
     if (call.name === "list_accounts") {
       const listed = await this.context.driver.listAccounts();
-      return listed.ok ? describeAccountNames(listed.names) : failed(listed);
+      return listed.ok ? describeAccountNames(listed.names, listed.total) : failed(listed);
     }
     if (call.name === "read_back") {
       return this.readBack(signal);
@@ -795,7 +796,7 @@ class ContactAgent implements CallAgent {
       case "fill_form": {
         const filled = await driver.fillForm(definedOnly(call.input.fields), signal);
         if (!filled.ok) {
-          return failed(filled);
+          return describeFillFailure(filled);
         }
         this.formChanged(true);
         return describeFill(filled);
