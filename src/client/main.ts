@@ -178,7 +178,8 @@ function onServerMessage(message: ServerMessage): void {
       showKeyPanel(false);
       setControls("starting");
       setStatus("Opening the CRM…");
-      ui.endCall.focus();
+      // Not End call: a user who already types would press it with the first space.
+      ui.status.focus();
       break;
     case "call_open":
       listening = true;
@@ -323,8 +324,8 @@ window.addEventListener("hashchange", () => {
     return;
   }
   accessCode = code;
-  if (connection === undefined) {
-    // "This link is incomplete" is no longer true.
+  // The link is complete now. Any other message still holds.
+  if (ui.startMessage.textContent === REFUSALS.denied) {
     showStartMessage(undefined);
   }
 });
@@ -357,7 +358,7 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !event.repeat && !event.isComposing) {
     interrupt();
   }
-  // Focus moves from Start call to End call and back: a held Enter would press each in turn.
+  // End call hands focus to Start call: a held Enter would press that too.
   if (event.key === "Enter" && event.repeat && event.target instanceof HTMLButtonElement) {
     event.preventDefault();
   }

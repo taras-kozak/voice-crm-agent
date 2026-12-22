@@ -221,6 +221,7 @@ input:disabled {
   opacity: 0.55;
 }
 
+.status:focus-visible,
 button:focus-visible,
 input:focus-visible,
 a:focus-visible {

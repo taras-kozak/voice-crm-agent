@@ -65,8 +65,8 @@ The page SHALL open the call only when the user presses Start call, and SHALL sh
 
 #### Scenario: Enter held down
 
-- **WHEN** the user starts a call with the Enter key and keeps it down
-- **THEN** one call starts, and the key's repeats do not end it
+- **WHEN** the user starts or ends a call with the Enter key and keeps it down
+- **THEN** the key's repeats neither end that call nor start another
 
 #### Scenario: Status while the CRM opens
 
@@ -157,7 +157,7 @@ The transcript SHALL show the user's lines, the agent's sentences and short acti
 
 ### Requirement: Keyboard-operable controls
 
-Every enabled control SHALL be a button or input with an accessible name, reachable with Tab in the order it appears. When the server listens (`call_open`), focus SHALL move to the text input; when the user ends the call, to Start call; when the server ends it, to the call's status, where the keys of a line still being typed press nothing.
+Every enabled control SHALL be a button or input with an accessible name, reachable with Tab in the order it appears. When a call starts, focus SHALL move to the call's status; when the server listens (`call_open`), to the text input; when the user ends the call, to Start call; when the server ends it, to the call's status, where the keys of a line still being typed press nothing.
 
 #### Scenario: Moving through the controls
 
@@ -181,7 +181,7 @@ The page SHALL offer a text input during a call, enabled with Send and Interrupt
 #### Scenario: CRM still opening
 
 - **WHEN** the server sent `call_started` and not yet `call_open`
-- **THEN** the text input, Send and Interrupt are disabled, and End call already ends the call
+- **THEN** the text input, Send and Interrupt are disabled, End call already ends the call, and focus is on the call's status, so a space or Enter from the keyboard does not end it
 
 #### Scenario: Call ending
 

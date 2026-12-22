@@ -289,21 +289,19 @@ describe("Given a call whose CRM is on screen before the server listens", () => 
   });
 });
 
-describe("Given the user starts the call with Enter and keeps the key down", () => {
-  describe("when focus has moved to End call", () => {
-    it("then the repeats do not end the call", async () => {
+describe("Given the user typing before the server listens", () => {
+  describe("when a space and Enter arrive while the CRM opens", () => {
+    it("then they do not end the call", async () => {
       const screen = hold();
       const { page, server: started } = await open({ screenStart: screen.wait });
-      await $(page, ids.startCall).focus();
-      await page.keyboard.down("Enter");
-      await pageUntil(page, `document.activeElement.id === ${JSON.stringify(ids.endCall)}`);
+      await $(page, ids.startCall).click();
+      await pageUntil(page, `!document.getElementById(${JSON.stringify(ids.endCall)}).disabled`);
 
-      await page.keyboard.down("Enter");
-      await page.keyboard.down("Enter");
+      await page.keyboard.press("Space");
+      await page.keyboard.press("Enter");
       screen.release();
 
       await untilListening(page);
-      await page.keyboard.up("Enter");
       expect(started.crmCalls).toHaveLength(1);
       expect(started.crmCalls[0]?.closed).toBe(false);
     });
@@ -558,6 +556,24 @@ describe("Given a call in progress", () => {
     });
   });
 
+  describe("when the user presses End call with Enter and keeps the key down", () => {
+    it("then the repeats start no new call", async () => {
+      const { page, server: started } = await open();
+      await startCall(page, started);
+      await $(page, ids.endCall).focus();
+
+      await page.keyboard.down("Enter");
+      expect(await focusedId(page)).toBe(ids.startCall);
+      await page.keyboard.down("Enter");
+      await page.keyboard.down("Enter");
+      await page.keyboard.up("Enter");
+
+      // Start call turns itself off when it is pressed.
+      expect(await $(page, ids.startCall).isEnabled()).toBe(true);
+      expect(started.crmCalls).toHaveLength(1);
+    });
+  });
+
   describe("when the server has ended the call and the user is still typing", () => {
     it("then the keys start no new call", async () => {
       const { page, server: started } = await open();
@@ -655,6 +671,7 @@ describe("Given a server without a Claude credential of its own", () => {
       await $(page, ids.key).waitFor({ state: "visible" });
       expect(await $(page, ids.key).getAttribute("type")).toBe("password");
       expect(await $(page, ids.keyNotice).isVisible()).toBe(true);
+      await pageUntil(page, `document.activeElement.id === ${JSON.stringify(ids.key)}`);
     });
   });
 
@@ -752,6 +769,19 @@ describe("Given a server whose daily budget is spent", () => {
       expect(await $(page, ids.videoLink).getAttribute("href")).toBe(VIDEO_URL);
       expect(await $(page, ids.startMessage).textContent()).toMatch(/recorded/i);
       expect(await $(page, ids.key).isVisible()).toBe(true);
+    });
+  });
+
+  describe("when the user then opens a link with a code in the same tab", () => {
+    it("then the page still says why the key is needed", async () => {
+      const { page, server: started } = await open({ budgetSpent: true });
+      await $(page, ids.startCall).click();
+      await $(page, ids.startMessage).waitFor({ state: "visible" });
+
+      await page.goto(`${started.address}/#code=${ACCESS_CODE}`);
+
+      await pageUntil(page, `location.hash === ""`);
+      expect(await $(page, ids.startMessage).isVisible()).toBe(true);
     });
   });
 
