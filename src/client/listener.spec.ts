@@ -59,6 +59,12 @@ describe("Given results that the browser ends long after their words were heard"
     expect(heard.at(-1)).toEqual({ text: "create a contact", isFinal: false, heardAt: 0 });
   });
 
+  it("gives no date to a result that ends without interim words", () => {
+    results(500, ["yes", true]);
+
+    expect(heard).toEqual([{ text: "yes", isFinal: true, heardAt: undefined }]);
+  });
+
   it("dates the rest of a result that is split late from the first words", () => {
     results(0, ["the last", false]);
     results(900, ["the last name is Testenko Shall I create", false]);
