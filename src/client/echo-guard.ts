@@ -29,6 +29,23 @@ const ANSWER_WORDS = new Set([
   "cancel",
   "actually",
   "wrong",
+  "never",
+  "forget",
+  "later",
+]);
+
+/** Those of them that take a permission back. */
+const REFUSALS = new Set([
+  "no",
+  "nope",
+  "not",
+  "stop",
+  "wait",
+  "cancel",
+  "wrong",
+  "never",
+  "forget",
+  "later",
 ]);
 
 /** The recognizer writes the agent's "I am" as "I'm", and the other way round. */
@@ -57,6 +74,9 @@ const USER_WORDS = 2;
 const SHORT_ANSWER_WORDS = 2;
 /** The voice can get this many words further than the part of a cut-off sentence reported. */
 const UNREPORTED_WORDS = 2;
+
+/** A recording begins this long before the first word the browser heard, at most. */
+export const RECORDING_LEAD_MS = 1500;
 
 interface EndedSentence {
   /** The sentence, or its spoken part if it was cut off. */
@@ -165,8 +185,8 @@ function echoStart(words: string[], said: string[]): number {
  * cut off its start. Only words from the start of a sentence on are cut: "first name Anna, last
  * name Shevchenko" corrects a read-back and stays whole. After a sentence has ended, its echo is
  * cut only when it holds most of the sentence, as a late echo does. Nothing is cut when that would
- * leave only permission to save and the part before it holds a word the agent did not say: it can
- * be the user's "never mind", and the Save check has to see it.
+ * leave only permission to save and the part before it is not the agent's sentence word for word:
+ * it can hold the user's "never mind", and the Save check has to see it.
  */
 export function userWords(result: string, agent: AgentSpeech): string {
   const whole = isEcho(result, agent) ? "" : result;
@@ -200,22 +220,9 @@ export function userWords(result: string, agent: AgentSpeech): string {
   if (whole === "" && !heardToTheEnd) {
     return "";
   }
-  const rest = tokens.slice(restStart(tokens, lastCut.index, heard[cut]?.index)).join(" ");
-  const said = saidBy(agent);
-  return permits(rest) && echo.some((word) => !said.has(word)) ? result : rest;
-}
-
-/** Where the user's words begin: a number the cut would split belongs to them as a whole. */
-function restStart(tokens: string[], lastCut: number, next: number | undefined): number {
-  let start = next === lastCut ? lastCut : lastCut + 1;
-  while (
-    start > 0 &&
-    IS_NUMBER.test(tokens[start] ?? "") &&
-    IS_NUMBER.test(tokens[start - 1] ?? "")
-  ) {
-    start -= 1;
-  }
-  return start;
+  const said = sentences.flat();
+  const rest = tokens.slice(restStart(tokens, lastCut.index, heard[cut]?.index, said)).join(" ");
+  return permits(rest) && !standsIn(echo, said) ? result : rest;
 }
 
 /** Whether these words stand together in the agent's. */
@@ -224,17 +231,57 @@ function standsIn(run: string[], said: string[]): boolean {
 }
 
 /**
+ * Where the user's words begin. A number the cut would split belongs to them as a whole, unless
+ * its first part is a number the agent said to its end.
+ */
+function restStart(
+  tokens: string[],
+  lastCut: number,
+  next: number | undefined,
+  said: string[],
+): number {
+  const end = next === lastCut ? lastCut : lastCut + 1;
+  let start = end;
+  while (
+    start > 0 &&
+    IS_NUMBER.test(tokens[start] ?? "") &&
+    IS_NUMBER.test(tokens[start - 1] ?? "")
+  ) {
+    start -= 1;
+  }
+  const number = wordsOf(tokens.slice(start, end).join(" "));
+  const saidWhole = said.some(
+    (_, at) =>
+      number.every((word, offset) => said[at + offset] === word) &&
+      !IS_NUMBER.test(said[at + number.length] ?? ""),
+  );
+  return saidWhole ? end : start;
+}
+
+/**
  * The user's words in the text of a recording. A recording begins a moment before the first word
  * the browser heard, so it can open with the end of the agent's sentence, which `userWords` keeps
  * as a correction. The browser's own version tells the two apart: it did not hear those words.
+ * The browser's version is used when only it holds a refusal: a recording can lack its first word,
+ * and "don't save it" must not become "save it".
  */
 export function userWordsRecorded(
   recorded: string,
   browserHeard: string,
   agent: AgentSpeech,
 ): string {
-  const text = userWords(recorded, agent);
-  const said = [...agent.ended.flatMap(wholeWordsOf), ...wordsOf(agent.speaking ?? "")];
+  const text = withoutLeadIn(userWords(recorded, agent), browserHeard, agent);
+  return refuses(browserHeard) && !refuses(text) ? browserHeard : text;
+}
+
+function refuses(text: string): boolean {
+  return wordsOf(text).some((word) => REFUSALS.has(word) || word.endsWith("n't"));
+}
+
+function withoutLeadIn(text: string, browserHeard: string, agent: AgentSpeech): string {
+  // The recording holds nothing that was said before it.
+  const recordedToo = agent.ended.filter((sentence) => sentence.agoMs <= RECORDING_LEAD_MS);
+  const said = [...recordedToo.flatMap(wholeWordsOf), ...wordsOf(agent.speaking ?? "")];
   const tokens = text.split(/\s+/).filter((token) => token !== "");
   let cut = 0;
   while (cut < tokens.length && standsIn(wordsOf(tokens.slice(0, cut + 1).join(" ")), said)) {
@@ -254,7 +301,11 @@ export function userWordsRecorded(
 /** An answer too short to gain from a better recognizer: it goes to the agent at once. */
 export function isShortAnswer(words: string): boolean {
   const own = wordsOf(words);
-  return own.length <= SHORT_ANSWER_WORDS && own.some((word) => ANSWER_WORDS.has(word));
+  return (
+    own.length > 0 &&
+    own.length <= SHORT_ANSWER_WORDS &&
+    own.every((word) => ANSWER_WORDS.has(word) || word === "please")
+  );
 }
 
 /**

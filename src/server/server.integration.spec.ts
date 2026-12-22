@@ -1194,6 +1194,7 @@ describe("Given a call on a visitor's Gemini key", () => {
 
       for (const piece of PIECES) {
         page.sendRaw(piece);
+        page.sendRaw(Buffer.alloc(0));
       }
       page.send({ type: "transcribe", id: "u1" });
 

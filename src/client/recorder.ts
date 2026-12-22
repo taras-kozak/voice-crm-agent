@@ -4,6 +4,9 @@ import { MAX_UTTERANCE_MS, SAMPLE_RATE } from "../server/speech-audio.ts";
 
 const TAP_ADDRESS = "/build/audio-tap.js";
 
+/** A recording that began this much later than asked for lacks the first words. */
+const LATEST_START_MS = 1000;
+
 interface Piece {
   samples: Int16Array;
   /** When its last sample was heard, on the page's clock. */
@@ -15,14 +18,20 @@ interface Piece {
  * microphone from each other, so only a desktop Chrome or Edge records.
  */
 export function canRecord(scope: Navigator): boolean {
-  const { userAgentData } = scope as { userAgentData?: { mobile: boolean } };
-  return userAgentData?.mobile === false && "mediaDevices" in scope;
+  const { userAgentData } = scope as { userAgentData?: { mobile: boolean; platform: string } };
+  // A tablet, or a phone that asks for desktop sites, does not call itself mobile.
+  return (
+    userAgentData?.mobile === false &&
+    userAgentData.platform !== "Android" &&
+    "mediaDevices" in scope
+  );
 }
 
 export class Recorder {
   private stream: MediaStream | undefined;
   private context: AudioContext | undefined;
   private pieces: Piece[] = [];
+  private startedAt: number | undefined;
   /** Counts starts and stops: a start that a stop overtook releases what it opened. */
   private run = 0;
 
@@ -68,12 +77,14 @@ export class Recorder {
     this.stream = undefined;
     this.context = undefined;
     this.pieces = [];
+    this.startedAt = undefined;
   }
 
   /** What was heard since this moment, or undefined when there is none or it is too long. */
   since(from: number): Int16Array<ArrayBuffer> | undefined {
     const pieces = this.pieces.filter((piece) => piece.endedAt > from);
-    if (pieces.length === 0 || performance.now() - from > MAX_UTTERANCE_MS) {
+    const late = (this.startedAt ?? Infinity) - from > LATEST_START_MS;
+    if (pieces.length === 0 || late || performance.now() - from > MAX_UTTERANCE_MS) {
       return undefined;
     }
     const all = new Int16Array(pieces.reduce((sum, piece) => sum + piece.samples.length, 0));
@@ -87,6 +98,7 @@ export class Recorder {
 
   private keep(samples: Int16Array): void {
     const now = performance.now();
+    this.startedAt ??= now;
     this.pieces.push({ samples, endedAt: now });
     while ((this.pieces[0]?.endedAt ?? now) < now - MAX_UTTERANCE_MS) {
       this.pieces.shift();

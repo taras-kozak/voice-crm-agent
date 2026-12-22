@@ -4,6 +4,7 @@ import type { ClientMessage } from "../server/protocol.ts";
 import {
   ECHO_SPAN_MS,
   interruptsAgent,
+  RECORDING_LEAD_MS,
   isShortAnswer,
   userWords,
   userWordsRecorded,
@@ -16,8 +17,6 @@ import type { Transcript, TranscriptLine } from "./transcript.ts";
 const MAX_SPOKEN_TEXT = 1000;
 /** While the user speaks the server hears about it this often, not on every result. */
 const ACTIVITY_EVERY_MS = 500;
-/** The recognizer notices a word this long after it was said, at most. */
-const RECOGNIZER_DELAY_MS = 1500;
 /** The recognizer ends an utterance after a silence: the next one may begin within this. */
 const SILENCE_MS = 300;
 
@@ -45,6 +44,8 @@ export interface VoiceInputDeps {
 /** Words on their way to the server. */
 interface Utterance {
   line: TranscriptLine;
+  /** As the browser heard them. */
+  heard: string;
   /** Undefined while the recording is being written down; "" when it held only the agent. */
   words: string | undefined;
 }
@@ -63,7 +64,7 @@ export class VoiceInput {
    * later: what the agent said is compared with this moment, not with that one.
    */
   private heardSince: number | undefined;
-  /** When the last utterance ended: the next recording does not repeat it. */
+  /** When the last recording ended: the next one does not repeat it. */
   private utteranceEnd = 0;
   /** In the order they were said: a quick "yes" does not overtake the correction before it. */
   private outgoing: Utterance[] = [];
@@ -89,9 +90,9 @@ export class VoiceInput {
   }
 
   /** All the words still being recognized; none when the recognizer took them back. */
-  interim(text: string): void {
+  interim(text: string, heardAt: number): void {
     const now = performance.now();
-    this.heardSince = text === "" ? undefined : (this.heardSince ?? now);
+    this.heardSince = text === "" ? undefined : heardAt;
     if (!this.deps.listening()) {
       return;
     }
@@ -120,33 +121,51 @@ export class VoiceInput {
     }
   }
 
-  final(text: string): void {
+  final(text: string, heardAt: number | undefined): void {
+    this.heardSince = heardAt;
     if (!this.deps.listening()) {
       return;
     }
-    // `heardSince` stays: one event can bring two finals, and an interim result follows them.
     const agent = this.agentSpeech();
     const words = userWords(text, agent);
     const from = this.recordingStart();
-    this.utteranceEnd = performance.now();
     if (words === "") {
       return;
     }
+    const { speaking } = this.deps.speaker;
     this.bargeIn();
     const line = this.pending ?? this.deps.transcript.add("user", words);
     this.pending = undefined;
     const recorded = isShortAnswer(words) ? undefined : this.deps.recordedText(from);
-    const utterance: Utterance = { line, words: recorded === undefined ? words : undefined };
+    const utterance: Utterance = {
+      line,
+      heard: words,
+      words: recorded === undefined ? words : undefined,
+    };
     this.outgoing.push(utterance);
     if (recorded !== undefined) {
+      this.utteranceEnd = performance.now();
+      if (!speaking) {
+        // The agent waits for these words: a save on an earlier "yes" must not overtake them.
+        this.deps.send({ type: "interrupt", spoken: "", approximate: false });
+      }
       line.setText(words);
       line.setPending(true);
       recorded
         .then((better) => {
-          utterance.words = better === undefined ? words : userWordsRecorded(better, words, agent);
+          utterance.words ??=
+            better === undefined ? words : userWordsRecorded(better, words, agent);
           this.sendReady();
         })
         .catch(() => undefined);
+    }
+    this.sendReady();
+  }
+
+  /** Something the user does now comes after what they said: that goes first, as it is. */
+  sendNow(): void {
+    for (const utterance of this.outgoing) {
+      utterance.words ??= utterance.heard;
     }
     this.sendReady();
   }
@@ -179,9 +198,9 @@ export class VoiceInput {
 
   /** Not before the end of the agent's last sentence when the user began after it. */
   private recordingStart(): number {
-    const heardAt = this.heardSince ?? performance.now() - RECOGNIZER_DELAY_MS;
+    const heardAt = this.heardSince ?? performance.now() - RECORDING_LEAD_MS;
     const agentEnd = this.ended.findLast((sentence) => sentence.at <= heardAt)?.at ?? 0;
-    return Math.max(heardAt - RECOGNIZER_DELAY_MS, this.utteranceEnd - SILENCE_MS, agentEnd);
+    return Math.max(heardAt - RECORDING_LEAD_MS, this.utteranceEnd - SILENCE_MS, agentEnd);
   }
 
   /** The recognizer ended a run or was stopped: words that never became final are taken back. */

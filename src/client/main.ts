@@ -159,16 +159,17 @@ const listener =
   Recognition === undefined
     ? undefined
     : new Listener(Recognition, {
-        interim: (text) => {
-          voice.interim(text);
+        interim: (text, heardAt) => {
+          voice.interim(text, heardAt);
         },
-        final: (text) => {
-          voice.final(text);
+        final: (text, heardAt) => {
+          voice.final(text, heardAt);
         },
         runEnded: () => {
           voice.runEnded();
         },
         failed: (reason) => {
+          recorder.stop();
           showMicrophone(reason);
         },
       });
@@ -439,6 +440,12 @@ function startCall(): void {
   connection = own;
 }
 
+/** The button and the Escape key. A "save it" said before them must not arrive after them. */
+function stopAgent(): void {
+  voice.sendNow();
+  interrupt();
+}
+
 /** The same path for the button, the Escape key and the user's voice. */
 function interrupt(): void {
   if (!listening) {
@@ -461,6 +468,7 @@ function sendTypedText(): void {
   if (speaker.speaking) {
     interrupt();
   }
+  voice.sendNow();
   transcript.add("user", text);
   send({ type: "user_text", text });
   ui.textInput.value = "";
@@ -503,7 +511,7 @@ ui.textForm.addEventListener("submit", (event) => {
   event.preventDefault();
   sendTypedText();
 });
-ui.interrupt.addEventListener("click", interrupt);
+ui.interrupt.addEventListener("click", stopAgent);
 ui.microphone.addEventListener("click", toggleMicrophone);
 ui.endCall.addEventListener("click", () => {
   send({ type: "end_call" });
@@ -512,7 +520,7 @@ ui.endCall.addEventListener("click", () => {
 document.addEventListener("keydown", (event) => {
   // A held key repeats, and Escape during composition only cancels the composition.
   if (event.key === "Escape" && !event.repeat && !event.isComposing) {
-    interrupt();
+    stopAgent();
   }
   // End call hands focus to Start call: a held Enter would press that too.
   if (event.key === "Enter" && event.repeat && event.target instanceof HTMLButtonElement) {
