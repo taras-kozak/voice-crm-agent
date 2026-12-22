@@ -30,8 +30,9 @@ export function readBackSentence(form: ContactSnapshot): string {
   const parts = CONTACT_FIELDS.filter((field) => spoken(form.fields[field]) !== "").map((field) =>
     item(SPOKEN_LABELS[field], spoken(form.fields[field])),
   );
-  if (form.accounts.length > 0) {
-    parts.push(item("Account", form.accounts.map(spoken).join(", ")));
+  const accounts = form.accounts.map(spoken).filter((name) => name !== "");
+  if (accounts.length > 0) {
+    parts.push(item("Account", accounts.join(", ")));
   }
   if (parts.length === 0) {
     return "The form is empty so far.";

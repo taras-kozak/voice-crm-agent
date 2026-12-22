@@ -41,6 +41,19 @@ describe("crmDataBlock", () => {
     expect(inside(crmDataBlock({ name: exact }))).toEqual({ name: exact });
   });
 
+  it("cuts a text of 201 characters", () => {
+    expect(inside(crmDataBlock({ name: "a".repeat(201) }))).toEqual({
+      name: `${"a".repeat(199)}…`,
+    });
+  });
+
+  it("keeps a text of 2,000 units whole and cuts a longer one", () => {
+    const whole = `a${"\u0301".repeat(1999)}`;
+
+    expect(inside(crmDataBlock({ name: whole }))).toEqual({ name: whole });
+    expect(inside(crmDataBlock({ name: `b${whole}` }))).toEqual({ name: "b…" });
+  });
+
   it.each(["😀", "👩‍💻"])("does not split the character %s when it cuts", (character) => {
     const result = inside(crmDataBlock({ name: character.repeat(300) }));
 

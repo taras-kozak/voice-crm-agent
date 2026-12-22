@@ -102,6 +102,12 @@ describe("parseToolCall", () => {
     expect(errorOf("fill_form", { say: SAY, fields: { [field]: value } })).toContain(field);
   });
 
+  it("tells the model that a well-formed email is too long, not malformed", () => {
+    const fields = { emailAddress: `anna@${"example.".repeat(70)}com` };
+
+    expect(errorOf("fill_form", { say: SAY, fields })).toMatch(/500/);
+  });
+
   it("refuses fill_form with no field to fill", () => {
     expect(parseToolCall("fill_form", { say: SAY, fields: {} }).ok).toBe(false);
   });

@@ -15,7 +15,7 @@ const say = z
     "One short sentence you say aloud while this action runs, in the present tense: what you are doing right now.",
   );
 
-const text = z.string().trim().max(300);
+const text = z.string().trim().max(MAX_VALUE_LENGTH);
 
 const contactFields = z
   .strictObject({
@@ -29,7 +29,7 @@ const contactFields = z
           z.literal(""),
           z
             .email("is not a valid email address; write it in the form name@example.com")
-            .max(MAX_VALUE_LENGTH),
+            .max(MAX_VALUE_LENGTH, `is longer than ${MAX_VALUE_LENGTH} characters`),
         ]),
       )
       .optional(),
@@ -39,7 +39,7 @@ const contactFields = z
     addressState: text.optional(),
     addressPostalCode: text.optional(),
     addressCountry: text.optional(),
-    description: z.string().trim().max(MAX_VALUE_LENGTH).optional(),
+    description: text.optional(),
   })
   .refine((fields) => Object.keys(fields).length > 0, "name at least one field to fill")
   .meta({ minProperties: 1 })

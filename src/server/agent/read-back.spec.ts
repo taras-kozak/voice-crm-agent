@@ -56,6 +56,16 @@ describe("readBackSentence", () => {
     },
   );
 
+  it("closes a plain value with a full stop", () => {
+    expect(readBackSentence(form({ lastName: "Kovalenko" }))).toContain("Kovalenko.");
+  });
+
+  it("leaves out an account without a name", () => {
+    const without = readBackSentence(form({ lastName: "Kovalenko" }));
+
+    expect(readBackSentence(form({ lastName: "Kovalenko" }, [""]))).toBe(without);
+  });
+
   it("does not leave out a value made only of full stops", () => {
     const sentence = readBackSentence(form({ lastName: "." }));
 
