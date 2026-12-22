@@ -521,6 +521,7 @@ describe("Given an action with a sentence to say", () => {
 
   describe("when the sentence before the action is a long one the page does not report", () => {
     it("then the action waits for it in proportion to its length", async () => {
+      const waitMs = 200;
       const msPerCharacter = 5;
       const model = new ScriptedModel(
         calls(toolUse("read_back", {}), toolUse("open_contacts", { say: SAY })),
@@ -528,7 +529,7 @@ describe("Given an action with a sentence to say", () => {
       );
       const { page, crm, say } = await openCall(model, {
         manualSpeech: true,
-        agentTiming: { speechWaitMs: 40, speechMsPerCharacter: msPerCharacter },
+        agentTiming: { speechWaitMs: waitMs, speechMsPerCharacter: msPerCharacter },
       });
       withAnnaOnTheForm(crm);
 
@@ -536,10 +537,12 @@ describe("Given an action with a sentence to say", () => {
       const readBack = await page.sentence(2);
       const saidAt = Date.now();
       await until(() => crm.actions.includes("openContacts"));
+      const waitedMs = Date.now() - saidAt;
 
-      expect(Date.now() - saidAt).toBeGreaterThanOrEqual(
-        readBack.text.length * msPerCharacter - 20,
-      );
+      // The save question comes between the two, and is not reported either.
+      const question = await page.sentence(3);
+      const characters = readBack.text.length + question.text.length;
+      expect(waitedMs).toBeGreaterThanOrEqual(2 * waitMs + characters * msPerCharacter - 20);
     });
   });
 });
@@ -1593,7 +1596,8 @@ describe("Given a form that was read back to the user", () => {
       );
       const { crm, say, requestNumber, page } = await openCall(model);
       withAnnaOnTheForm(crm);
-      say("That's everything");
+      // What the user said before the read-back is in it, so it is no objection.
+      say("Her last name is Kovalenko, no email. That's everything.");
       await page.sentence(3);
       await wait(10);
       say(between);
@@ -1621,6 +1625,34 @@ describe("Given a form that was read back to the user", () => {
       const { said } = await readTwice({}, 5, "No, the last name is wrong");
 
       expect(said.filter((text) => text.includes(ANNA.lastName))).toHaveLength(2);
+    });
+  });
+
+  describe("when the agent said the user's word before it asked the question again", () => {
+    it("then the word counts as the answer to the repeated question", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        replies("Okay, take your time."),
+        calls(toolUse("read_back", {})),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Okay" })),
+        replies("Saved."),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      await page.sentence(3);
+      await wait(10);
+      say("One moment");
+      await page.sentence(4);
+      await wait(10);
+      say("Go on");
+      await page.sentence(5);
+      await wait(10);
+
+      say("Okay");
+      await requestNumber(5);
+
+      expect(crm.saved).toHaveLength(1);
     });
   });
 

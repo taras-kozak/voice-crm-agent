@@ -13,7 +13,7 @@ import {
   type AgentSpeech,
 } from "./echo-guard.ts";
 import type { Speaker } from "./speaker.ts";
-import { alignTaken } from "./taken-words.ts";
+import { alignTaken, countRecorded } from "./taken-words.ts";
 import type { Transcript, TranscriptLine } from "./transcript.ts";
 
 /** The server takes no longer `user_text` (`MAX_USER_TEXT` in the protocol). */
@@ -113,6 +113,8 @@ interface Taken {
   /** The words of the turn before them. */
   before: string;
   utterance: Utterance;
+  /** The browser ended the result that held the others: what begins after them is new. */
+  isLeftover: boolean;
 }
 
 /** Words on their way to the server. */
@@ -120,8 +122,14 @@ interface Utterance {
   line: TranscriptLine;
   /** As the browser heard them. */
   heard: string;
+  /** Until when they were recorded, or when they were sent without a recording. */
+  until: number;
+  /** The last of those, shown after the words went out: the recording should hold them. */
+  late: string[];
   /** Undefined while the recording is being written down; "" when it held only the agent. */
   words: string | undefined;
+  /** Whether those came from the recording, which can hold more than the browser showed so far. */
+  isRecorded: boolean;
 }
 
 export class VoiceInput {
@@ -171,8 +179,9 @@ export class VoiceInput {
   /** All the words still being recognized; none when the recognizer took them back. */
   interim(result: string, heardAt: number): void {
     const now = performance.now();
+    this.forgetLeftover(heardAt);
     // What follows words already sent was heard later than the result they stand in.
-    const since = this.taken === undefined ? heardAt : (this.heardSince ?? now);
+    const since = (this.taken?.words ?? []).length === 0 ? heardAt : (this.heardSince ?? now);
     const text = this.withoutTaken(result, false);
     this.interimResult = result;
     if (result === "") {
@@ -205,7 +214,8 @@ export class VoiceInput {
   }
 
   final(result: string, heardAt: number | undefined): void {
-    if (this.taken === undefined) {
+    this.forgetLeftover(heardAt);
+    if ((this.taken?.words ?? []).length === 0) {
       this.heardSince = heardAt;
     }
     const text = this.withoutTaken(result, true);
@@ -253,7 +263,8 @@ export class VoiceInput {
     if (draft === undefined) {
       return;
     }
-    const wentOn = now - draft.at > LATE_WORDS_MS && count - draft.count > 1;
+    const isQuiet = now - (this.deps.lastSound() ?? -Infinity) > LATE_WORDS_MS;
+    const wentOn = isQuiet && count > draft.count;
     if (wentOn || (heardAt ?? 0) > draft.at) {
       // Its text ends before these words.
       turn.draft = undefined;
@@ -379,15 +390,19 @@ export class VoiceInput {
     // Interim words can lack the end of what was said, so even a short answer is written down.
     const whole = turn.interim === "" && isShortAnswer(heard);
     const recorded = !record || whole ? undefined : this.draft(turn);
+    // The recording can end before this moment: what was said since is not in its text.
+    const until = (recorded && turn.draft?.at) ?? performance.now();
     const utterance: Utterance = {
       line: turn.line,
       heard,
+      until,
+      late: [],
       words: recorded === undefined ? heard : undefined,
+      isRecorded: false,
     };
-    // The recording can end before this moment: what was said since is not in its text.
-    const until = (recorded && turn.draft?.at) ?? performance.now();
-    if (turn.interim !== "") {
-      const words = tokensOf(this.interimResult);
+    if (turn.interim !== "" || recorded !== undefined) {
+      // None when the browser ended them all: the recording can still hold the start of the next.
+      const words = turn.interim === "" ? [] : tokensOf(this.interimResult);
       this.taken = {
         words,
         // The words before them are the agent's, or were sent already.
@@ -395,20 +410,31 @@ export class VoiceInput {
         at: until,
         before: turn.final,
         utterance,
+        isLeftover: false,
       };
+    }
+    if (turn.interim !== "") {
       this.heardSince = undefined;
     }
     if (recorded !== undefined) {
       this.utteranceEnd = until;
     }
     this.outgoing.push(utterance);
+    if (recorded !== undefined) {
+      // A single word was not enough to stop the agent, but it can be a correction.
+      this.holdAgent(turn);
+    }
     recorded
       ?.then((better) => {
-        utterance.words ??=
-          better === undefined
-            ? utterance.heard
-            : userWordsRecorded(better, utterance.heard, agent);
+        if (utterance.words === undefined) {
+          utterance.words =
+            better === undefined
+              ? utterance.heard
+              : userWordsRecorded(better, utterance.heard, agent);
+          utterance.isRecorded = utterance.words !== utterance.heard;
+        }
         this.sendReady();
+        this.checkLate(utterance);
       })
       .catch(() => undefined);
     this.sendReady();
@@ -420,6 +446,12 @@ export class VoiceInput {
     this.ticking = undefined;
   }
 
+  private forgetLeftover(heardAt: number | undefined): void {
+    if (this.taken?.isLeftover === true && heardAt !== undefined && heardAt > this.taken.at) {
+      this.taken = undefined;
+    }
+  }
+
   /** A result without the words that were sent before it became final. */
   private withoutTaken(result: string, isFinal: boolean): string {
     const { taken } = this;
@@ -428,8 +460,8 @@ export class VoiceInput {
     }
     const tokens = tokensOf(result);
     const { used, missing } = alignTaken(taken.words, tokens);
-    const isLate = this.isLate(tokens.slice(used), taken.at);
-    const known = isLate ? tokens : tokens.slice(0, used);
+    const late = this.countLate(tokens.slice(used), taken, isFinal);
+    const known = tokens.slice(0, used + late);
     const begins = alignTaken(taken.words.slice(0, taken.from), known).used;
     const found = taken.words.length - missing;
     const before = join(taken.before, known.slice(begins).join(" "));
@@ -442,6 +474,10 @@ export class VoiceInput {
       this.taken = undefined;
       return tokens.slice(begins).join(" ");
     }
+    if (late > 0) {
+      utterance.late.push(...known.slice(used));
+      this.taken = { ...taken, words: known, from: begins };
+    }
     if (isFinal) {
       this.taken =
         missing === 0
@@ -451,27 +487,64 @@ export class VoiceInput {
               words: taken.words.slice(found),
               from: Math.max(0, taken.from - found),
               before,
+              isLeftover: true,
             };
       if (missing === 0 && isShortAnswer(utterance.heard)) {
         utterance.words ??= utterance.heard;
         this.sendReady();
       }
     }
-    return isLate ? "" : tokens.slice(used).join(" ");
+    return tokens.slice(known.length).join(" ");
   }
 
   /**
-   * Whether words that follow the sent ones were recorded with them, and only recognized now. One
-   * sound of the microphone, a click, does not make them new.
+   * How many of the words that follow the sent ones were recorded with them, and only recognized
+   * now. The recording's text tells it; until that comes, the time and the microphone do.
    */
-  private isLate(rest: string[], recordedUntil: number): boolean {
+  private countLate(rest: string[], taken: Taken, isFinal: boolean): number {
+    const { at, utterance } = taken;
     const words = rest.join(" ");
-    if (words === "" || isShortAnswer(words) || refuses(words)) {
-      return words === "";
+    const isInText = utterance.words === undefined || utterance.isRecorded;
+    if (words === "" || !isInText || isShortAnswer(words) || refuses(words)) {
+      return 0;
     }
-    const soon = performance.now() - recordedUntil < LATE_WORDS_MS;
-    const quietSince = (this.deps.lastSound() ?? Infinity) <= recordedUntil;
-    return (soon && quietSince) || ((soon || quietSince) && rest.length <= (soon ? 2 : 1));
+    const isQuiet = (this.deps.lastSound() ?? Infinity) <= at;
+    // One more word at the end can be a correction of the last one. A user who says a new one is
+    // seen in an interim result first.
+    const isCorrection =
+      isQuiet && isFinal && taken.words.length > 0 && rest.length === 1 && this.turn === undefined;
+    if (utterance.words !== undefined) {
+      const recorded = countRecorded(utterance.words, tokensOf(utterance.heard), rest);
+      return isCorrection ? 1 : recorded;
+    }
+    const isSoon = performance.now() - at < LATE_WORDS_MS;
+    return isCorrection || (isSoon && (isQuiet || rest.length <= 2)) ? rest.length : 0;
+  }
+
+  /** Words taken for recorded that the text does not hold after all are the user's next ones. */
+  private checkLate(utterance: Utterance): void {
+    const { late, words = "", isRecorded } = utterance;
+    if (!isRecorded || late.length === 0) {
+      return;
+    }
+    const heard = tokensOf(utterance.heard);
+    const known = heard.slice(0, -late.length);
+    const missed = late.slice(countRecorded(words, known, late));
+    utterance.late = [];
+    if (missed.length === 0) {
+      return;
+    }
+    utterance.heard = heard.slice(0, -missed.length).join(" ");
+    if (this.taken?.utterance === utterance) {
+      // The next version of the result brings them.
+      this.taken.words = this.taken.words.slice(0, -missed.length);
+      this.heardSince = utterance.until;
+    } else if (this.turn === undefined) {
+      this.final(missed.join(" "), utterance.until);
+    } else {
+      this.turn.final = join(missed.join(" "), this.turn.final);
+      this.turn.line.setText(wordsOfTurn(this.turn));
+    }
   }
 
   /** Sends what is ready, up to the first utterance that still waits for its text. */

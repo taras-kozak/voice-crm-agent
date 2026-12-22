@@ -26,6 +26,7 @@ const ANSWER_WORDS = new Set([
   "incorrect",
   "not",
   "don't",
+  "cannot",
   "stop",
   "wait",
   "cancel",
@@ -40,6 +41,7 @@ const ANSWER_WORDS = new Set([
 const REFUSALS = new Set([
   "no",
   "nope",
+  "cannot",
   "nah",
   "incorrect",
   "not",

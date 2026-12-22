@@ -35,11 +35,24 @@ export function unheardDetails(
   return unheard;
 }
 
-/** A refusal, a field, or a value: the user may think that the form was changed. */
-const DOUBT =
-  /\b(?:no|nope|nah|not|wrong|incorrect|change|fix|instead|actually|wait|should be|first|last|name|e-?mail|phone|number|account|company|title|address|description)\b|n['\u2019]t\b|[\d@]/iu;
+/** Words that say nothing about a value. Any other can be a value, or name one. */
+const SMALL_TALK = new Set(
+  (
+    "a absolutely agree agreed ahead all alright and can confirm confirmed contact continue " +
+    "correct could course create definitely do everything fine for go good great hmm i is it its " +
+    "just later let lets like looks may me moment now of oh ok okay on one open perfect please " +
+    "proceed record right save second shall should show so sounds sure thank thanks that thats " +
+    "the then this to uh um want well would yeah yep yes yet you yup"
+  ).split(" "),
+);
+const UH_UH = /\buh[\s-]+uh\b/iu;
 
-/** Whether a message says something about the values that were read, beyond a yes. */
+/** Whether a message can be about the values that were read: it holds more than a yes. */
 export function questionsValues(message: string): boolean {
-  return DOUBT.test(message);
+  const words =
+    message
+      .toLowerCase()
+      .replaceAll(/['\u2019]/gu, "")
+      .match(/[\p{L}\p{N}@]+/gu) ?? [];
+  return UH_UH.test(message) || words.some((word) => !SMALL_TALK.has(word));
 }

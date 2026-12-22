@@ -59,6 +59,11 @@ describe("questionsValues", () => {
     "Change it to Kovalenko",
     "Her email is anna@example.com",
     "Yes, the phone is 555 0100",
+    "Her surname is Testenko",
+    "Make it Testenko",
+    "I said Hanna",
+    "You misheard me",
+    "Uh-uh",
   ])("takes %j for more than a yes", (said) => {
     expect(questionsValues(said)).toBe(true);
   });

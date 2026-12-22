@@ -350,14 +350,215 @@ describe("Given the microphone tells when the user is silent", () => {
     voice.final("create a contact", startedAt);
     voice.final("for Anna Testenko", startedAt);
     await pass(DONE_MS);
+    await answer(1, undefined);
 
     expect(wordsAndStops()).toEqual(["Create a contact for Anna Testenko."]);
+  });
+
+  it("does not repeat words that the browser shows only after they were sent", async () => {
+    await saidAndSent("create a contact");
+    voice.interim(CONTACT, startedAt);
+    await answer(0, "Create a contact for Anna Testenko.");
+    await pass(1000);
+
+    voice.final(CONTACT, startedAt);
+    await pass(DONE_MS);
+    await answer(1, undefined);
+
+    expect(wordsAndStops()).toEqual(["Create a contact for Anna Testenko."]);
+  });
+
+  it("does not repeat words of the next result that the last recording holds", async () => {
+    voice.interim("create", startedAt);
+    await pass(800, true);
+    voice.final("create", startedAt);
+    await pass(1000);
+    await answer(0, "Create a contact.");
+
+    voice.interim("a contact", performance.now());
+    voice.final("a contact", performance.now());
+    await pass(DONE_MS);
+    await answer(1, undefined);
+
+    expect(wordsAndStops()).toEqual(["Create a contact."]);
+  });
+
+  it("sends words shown after a message that its recording does not hold", async () => {
+    await saidAndSent(CONTACT);
+    voice.interim(`${CONTACT} her phone is 555 0100`, startedAt);
+    voice.final(`${CONTACT} her phone is 555 0100`, startedAt);
+
+    await answer(0, "Create a contact, Anna Testenko.");
+    await pass(DONE_MS);
+    await answer(1, undefined);
+
+    expect(wordsAndStops()).toEqual(["Create a contact, Anna Testenko.", "her phone is 555 0100"]);
+  });
+
+  it("sends a quiet answer of one word that the browser ends at once", async () => {
+    voice.interim("the last name is", startedAt);
+    await pass(800, true);
+    voice.final("the last name is", startedAt);
+    await pass(DONE_MS);
+    await answer(0, "The last name is");
+    await pass(1000);
+
+    voice.final("Testenko", undefined);
+    await pass(DONE_MS);
+    await answer(1, undefined);
+
+    expect(wordsAndStops()).toEqual(["The last name is", "Testenko"]);
+  });
+
+  it("records the words that the last recording does not hold from its end on", async () => {
+    await saidAndSent(CONTACT);
+    const endedAt = recordings?.at(-1)?.at ?? 0;
+    voice.interim(`${CONTACT} her phone is 555 0100`, startedAt);
+    await pass(3000);
+    await answer(0, "Create a contact, Anna Testenko.");
+
+    voice.final(`${CONTACT} her phone is 555 0100`, startedAt);
+    await pass(DONE_MS);
+
+    const last = recordings?.at(-1);
+    expect(last?.at).toBeGreaterThan(endedAt);
+    expect(last?.from).toBeLessThanOrEqual(endedAt);
+  });
+
+  it("puts words that the last recording lost before those said since", async () => {
+    await saidAndSent(CONTACT);
+    voice.final(`${CONTACT} her phone is 555 0100`, startedAt);
+    await pass(1000);
+    voice.final("and save it", performance.now());
+
+    await answer(0, "Create a contact, Anna Testenko.");
+    await pass(DONE_MS);
+    await answer(1, undefined);
+
+    expect(wordsAndStops()).toEqual([
+      "Create a contact, Anna Testenko.",
+      "her phone is 555 0100 and save it",
+    ]);
+  });
+
+  it("sends words shown after a message that left without a recording's text", async () => {
+    await saidAndSent("create a contact");
+    await answer(0, undefined);
+
+    voice.interim(CONTACT, startedAt);
+    voice.final(CONTACT, startedAt);
+    await pass(DONE_MS);
+    await answer(1, undefined);
+
+    expect(wordsAndStops()).toEqual(["create a contact", "for Anna Testenko"]);
+  });
+
+  it("sends one word shown after a message that left without a recording's text", async () => {
+    await saidAndSent("the last name is");
+    await pass(500);
+    await answer(0, undefined);
+    await pass(1000);
+
+    voice.final("the last name is Testenko", startedAt);
+    await pass(DONE_MS);
+    await answer(1, undefined);
+
+    expect(wordsAndStops()).toEqual(["the last name is", "Testenko"]);
+  });
+
+  it("does not send a last word that the browser only corrected", async () => {
+    await saidAndSent(CONTACT);
+    await answer(0, "Create a contact for Anna Testenko.");
+    await pass(1000);
+
+    voice.final(`${CONTACT} anchor`, startedAt);
+    await pass(DONE_MS);
+    await answer(1, undefined);
+
+    expect(wordsAndStops()).toEqual(["Create a contact for Anna Testenko."]);
+  });
+
+  it("sends a 'no' after words that the recording spells otherwise", async () => {
+    await saidAndSent("the name is Anna test");
+
+    voice.final("the name is Anna test no", startedAt);
+    await answer(0, "The name is Anna Testenko.");
+
+    expect(wordsAndStops()).toEqual(["The name is Anna Testenko.", "no"]);
+  });
+
+  it("sends the answer after a result that lost its last word", async () => {
+    await saidAndSent(`${CONTACT} please`);
+    await answer(0, "Create a contact for Anna Testenko, please.");
+    voice.final(CONTACT, startedAt);
+
+    voice.final("yes", performance.now());
+
+    expect(wordsAndStops()).toEqual(["Create a contact for Anna Testenko, please.", "yes"]);
+  });
+
+  it("stops a save for a correction of one word", async () => {
+    voice.sendTyped("Yes, save it.");
+
+    await saidAndSent("Hanna");
+
+    expect(wordsAndStops()).toEqual(["Yes, save it.", "stop"]);
+  });
+
+  it("asks again for the text when one quiet word ends the sentence", async () => {
+    voice.interim("her email is", startedAt);
+    await pass(800, true);
+    await pass(1200);
+    voice.interim("her email is anna@example.com", startedAt);
+    const shownAt = performance.now();
+    await pass(DONE_MS);
+
+    expect(recordings?.at(-1)?.at).toBeGreaterThan(shownAt);
+  });
+
+  it("does not record the last message again", async () => {
+    voice.interim(CONTACT, startedAt);
+    await pass(800, true);
+    voice.final(CONTACT, startedAt);
+    await pass(800);
+    const endedAt = recordings?.[0]?.at ?? 0;
+    await pass(50, true);
+    voice.interim("her phone is 555 0100", performance.now());
+    await pass(800, true);
+    await pass(1000);
+
+    expect(recordings?.at(-1)?.from).toBeGreaterThan(endedAt - 500);
+  });
+
+  it("sends one word said too quietly for the microphone", async () => {
+    await saidAndSent("the address");
+    await answer(0, "The address:");
+    await pass(1000);
+
+    voice.interim("the address anna@example.com", startedAt);
+    await pass(300);
+    voice.final("the address anna@example.com", startedAt);
+    await pass(DONE_MS);
+    await answer(1, undefined);
+
+    expect(wordsAndStops()).toEqual(["The address:", "anna@example.com"]);
+  });
+
+  it.each(["add", "change", "her email is"])("waits longer after %j", async (words) => {
+    voice.interim(words, startedAt);
+    await pass(300, true);
+
+    await pass(1000);
+    await answer(0, "The text.");
+
+    expect(wordsAndStops()).toEqual([]);
   });
 
   it("sends only what is new when the recording of it gives no text", async () => {
     await saidAndSent(CONTACT);
     await answer(0, "Create a contact for Anna Testenko.");
 
+    await pass(100, true);
     voice.interim(`${CONTACT} her phone is 555 0100`, startedAt);
     await pass(800, true);
     voice.final(`${CONTACT} her phone is 555 0100`, startedAt);

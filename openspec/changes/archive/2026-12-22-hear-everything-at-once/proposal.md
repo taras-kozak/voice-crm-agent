@@ -23,4 +23,4 @@ None.
 
 ## Impact
 
-- `src/client/voice-input.ts`, `src/client/main.ts`, `src/server/agent/` (`agent.ts`, `save-gate.ts`, `prompt.ts`, `tools.ts`, new `heard-details.ts`). No new dependency.
+- `src/client/` (`voice-input.ts`, `recorder.ts`, `echo-guard.ts`, `main.ts`, new `taken-words.ts`), `src/server/agent/` (`agent.ts`, `save-gate.ts`, `prompt.ts`, `tools.ts`, new `heard-details.ts`). No new dependency.

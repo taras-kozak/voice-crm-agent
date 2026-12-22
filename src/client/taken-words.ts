@@ -21,6 +21,21 @@ function lettersOf(words: readonly string[]): { letters: string[]; ends: number[
   return { letters, ends };
 }
 
+/** The changes that turn one more letter into each number of the other letters, row by row. */
+function nextRow(row: readonly number[], letter: string, others: readonly string[]): number[] {
+  const next = [(row[0] ?? 0) + 1];
+  for (const [position, other] of others.entries()) {
+    next.push(
+      Math.min(
+        (row[position] ?? 0) + (letter === other ? 0 : 1),
+        (row[position + 1] ?? 0) + 1,
+        (next[position] ?? 0) + 1,
+      ),
+    );
+  }
+  return next;
+}
+
 /**
  * The fewest changed letters that turn the sent words into the result's first words, or the first
  * sent words into the whole result. Letters and not words: "testing co" becomes "Testenko". Of
@@ -40,17 +55,7 @@ export function alignTaken(sent: readonly string[], result: readonly string[]): 
   };
   endOfResult(0);
   for (const [index, letter] of from.letters.entries()) {
-    const next = [index + 1];
-    for (const [position, other] of to.letters.entries()) {
-      next.push(
-        Math.min(
-          (row[position] ?? 0) + (letter === other ? 0 : 1),
-          (row[position + 1] ?? 0) + 1,
-          (next[position] ?? 0) + 1,
-        ),
-      );
-    }
-    row = next;
+    row = nextRow(row, letter, to.letters);
     const word = from.ends.indexOf(index + 1);
     if (word !== -1) {
       endOfResult(word);
@@ -63,4 +68,25 @@ export function alignTaken(sent: readonly string[], result: readonly string[]): 
     }
   }
   return { used: best.used, missing: best.missing };
+}
+
+/**
+ * How many of the words shown late a recording's text holds after the ones known before: with
+ * them the text is matched best. Of equal matches the longest: those words are misheard ones.
+ */
+export function countRecorded(
+  text: string,
+  known: readonly string[],
+  late: readonly string[],
+): number {
+  const target = lettersOf([text]).letters;
+  const { letters, ends } = lettersOf([...known, ...late]);
+  let row = [0, ...target].map((_, count) => count);
+  const changes = [row.at(-1) ?? 0];
+  for (const letter of letters) {
+    row = nextRow(row, letter, target);
+    changes.push(row.at(-1) ?? 0);
+  }
+  const after = ends.slice(known.length).map((end) => changes[end] ?? 0);
+  return after.lastIndexOf(Math.min(...after));
 }

@@ -533,6 +533,7 @@ describe("when the text comes from a recording", () => {
     ["no change the last name", "Change the last name."],
     ["don't use that email address", "Use that email address."],
     ["nah save it", "Yeah, save it."],
+    ["you cannot save it", "You can save it."],
     ["incorrect save it", "Correct, save it."],
   ])(
     "keeps the browser's %j when the recording lost a refusal or what stood before the permission",

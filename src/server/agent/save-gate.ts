@@ -80,9 +80,13 @@ const ANSWERS = [
   "it looks good",
   "everything is good",
   "its all correct",
+  "this is correct",
+  "everythings correct",
+  "thats perfect",
+  "all right",
 ];
 /** Whole answers to "Shall I create this contact?", so nothing but thanks may follow them. */
-const LEAVE = ["you can", "you may", "you shall"];
+const LEAVE = ["you can", "you may", "you shall", "you can yes"];
 /** Whole phrases that tell the agent to go on with the save. */
 const PLAIN_REQUESTS = [
   "do it",
@@ -113,11 +117,12 @@ const PLAIN_REQUESTS = [
 const CREATE_REQUESTS = [
   "create",
   ...["create", "add", "make"].flatMap((verb) =>
-    ["contact", "the contact", "this contact", "a contact", "a new contact"].map(
-      (object) => `${verb} ${object}`,
-    ),
+    ["contact", "the contact", "this contact"].map((object) => `${verb} ${object}`),
   ),
   ...["it", "this", "that", "him", "her", "this one"].map((object) => `create ${object}`),
+  "create this contact for me",
+  "save him",
+  "save her",
 ];
 const WEAK_REQUESTS = [
   ...CREATE_REQUESTS,
@@ -125,11 +130,9 @@ const WEAK_REQUESTS = [
   "continue",
   "proceed",
   "do that",
-  "save him",
-  "save her",
-  ...["add", "make"].flatMap((verb) =>
-    ["it", "this", "that", "him", "her", "this one"].map((object) => `${verb} ${object}`),
-  ),
+  // Not "a new contact", which can be another one, nor "make it", which can go on with a value.
+  "create a contact",
+  ...["it", "this", "that", "him", "her", "this one"].map((object) => `add ${object}`),
 ];
 /**
  * "You can save it", "I want you to create it": the same request as a whole sentence. Not "you can
@@ -152,6 +155,8 @@ const REQUESTS = [
   ...LEADS.flatMap((lead) =>
     [...PLAIN_REQUESTS, ...CREATE_REQUESTS].map((request) => `${lead} ${request}`),
   ),
+  "you can create a contact",
+  "you can do that",
 ];
 /** Said around a permission; none of them is one. */
 const COURTESY = [
@@ -166,6 +171,7 @@ const COURTESY = [
   "all good",
   "thats fine",
   "its fine",
+  "that is fine",
 ];
 /** What the user may ask for in the same breath, after the save. */
 const NEXT_STEP =
@@ -230,10 +236,14 @@ function wordsOf(text: string): string[] {
 /** "O.K.", "O K" and "O-K", which would else be read as the two words "o" and "k". */
 const SPELLED_OK = /(?<![\p{L}\p{N}])o(?:\.\s?|[\s-])k(?![\p{L}\p{N}])/giu;
 
+const UH_UH = /\buh[\s-]+uh\b/giu;
+/** Sounds that say nothing. */
+const FILLER = /^(?:u+m+|uh|hm+|oh|ah|well)$/;
+
 /** The words as the lists of phrases write them; the recognizer spells "okay" in several ways. */
 function plainWords(text: string): string[] {
-  return wordsOf(text.replaceAll(SPELLED_OK, "ok"))
-    .filter((word) => word !== "um" && word !== "uh")
+  return wordsOf(text.replaceAll(SPELLED_OK, "ok").replaceAll(UH_UH, "no"))
+    .filter((word) => !FILLER.test(word))
     .map((word) => (word === "ok" ? "okay" : word.replaceAll("'", "")));
 }
 
