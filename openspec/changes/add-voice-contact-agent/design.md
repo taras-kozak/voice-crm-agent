@@ -159,7 +159,7 @@ Alternative: unit tests per module with its neighbours mocked. Rejected: they pi
 - [Latency: model turn plus browser actions] → effort `low`, short tool results, speech starts with the first action instead of after the plan.
 - [A loop or a forgotten tab spends the credential's quota] → caps per call and a daily token budget that reconnecting cannot reset.
 - [The link leaks, or a reviewer shares it] → the daily budget and the provider's spending limit bound the loss; the code is one environment variable to change.
-- [The budget runs out, or the server has no credential, when a reviewer arrives] → the page says so, shows the video and offers the field for the reviewer's own key.
+- [The budget runs out, or the server has no credential, when a reviewer arrives] → the page says so and offers the field for the reviewer's own key; when the budget is spent it also shows the video.
 - [A reviewer will not paste a key into a stranger's page] → the video and the local run remain; the code that handles the key is short and open to read, and the page says what happens to it.
 - [The machine is reclaimed or down when a reviewer opens the link] → the video link is in the submission too; the link is checked the day the form is sent and every few days after.
 - [Text in the shared demo written to steer the agent] → CRM text in a data block, a fixed tool list, the Save gate and the navigation limits in code.
