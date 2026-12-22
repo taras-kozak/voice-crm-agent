@@ -1137,6 +1137,29 @@ describe("Given a form that was read back to the user", () => {
     });
   });
 
+  describe("when the CRM turns the save down as a duplicate and the model tries again", () => {
+    it("then the same 'Yes' does not click Save twice", async () => {
+      const save = () => calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes" }));
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        save(),
+        save(),
+        replies("A contact like this exists. What should I do?"),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      crm.saved.push({ id: "c0000000000000009", contact: structuredClone(crm.form) });
+      say("That's everything");
+      await page.sentence(3);
+      await wait(10);
+
+      say("Yes");
+      await requestNumber(4);
+
+      expect(crm.actions.filter((action) => action === "save")).toHaveLength(1);
+    });
+  });
+
   describe("when nothing confirmed a save and the user asks for it again", () => {
     /** Runs a save nothing confirms, these actions, and then a save on a new "Save it". */
     async function secondSave(...between: ReturnType<typeof toolUse>[]) {

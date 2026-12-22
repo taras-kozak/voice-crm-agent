@@ -153,7 +153,7 @@ The server SHALL decide in code whether a save may run, from the form's changes,
 
 ### Requirement: No second save after an unknown outcome
 
-When a save of the form ended as `unknown`, the Save check SHALL refuse every further save of that form, whatever the user says and whether or not the form changed: the first click may have created the record. Only opening a new form SHALL clear this. The `tool_result` SHALL tell the model not to save again and to look for the contact instead.
+When a save of the form ended as `unknown`, the server SHALL refuse every further save of that form, whatever the user says and whether or not the form changed: the first click may have created the record. Only opening a new form SHALL clear this. The `tool_result` SHALL tell the model not to save again and to look for the contact instead.
 
 #### Scenario: Second save after an unknown outcome
 

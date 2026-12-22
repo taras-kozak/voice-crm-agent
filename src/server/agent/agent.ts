@@ -91,7 +91,7 @@ const NEEDS_NEW_YES =
   'Not saved: the user has not agreed since they interrupted you or since the last try to save, and one "yes" allows one try. Ask them to say "save it" if they want the contact saved, and wait.';
 
 const MAY_BE_STORED =
-  "Save was not clicked again: it was clicked before and nothing confirmed it, so the contact may already be stored. Do not save this form again, whatever the user says. Tell the user, and offer to look for the contact with find_contacts.";
+  "Save was not clicked again: it was clicked before and nothing confirmed it, so the contact may already be stored. Do not save this form again, whatever the user says. Tell the user, and offer to look for the contact: open_contacts first, then find_contacts. If it is not there, start_new_contact opens a form that can be saved.";
 
 /** Actions that can change the form, so a read-back given before them no longer holds. */
 const FORM_ACTIONS: ReadonlySet<ToolCall["name"]> = new Set<ToolCall["name"]>([
@@ -435,7 +435,7 @@ class ContactAgent implements CallAgent {
     if (this.interruption === undefined) {
       this.interruption = { heard, approximate, words: [], expired: false };
     } else if (this.interruption.heard === undefined && heard !== undefined) {
-      // The words came first (typed, or recognized before the page's interrupt report).
+      // The page sends the interruption first, but the words may come first too.
       this.interruption.heard = heard;
       this.interruption.approximate = approximate;
     }
@@ -983,7 +983,6 @@ class ContactAgent implements CallAgent {
     this.saving = undefined;
     if (outcome.ok) {
       this.savedName = contactName(outcome.stored) || "you gave me";
-      this.saveUnconfirmed = false;
       this.formChanged(false);
     } else if (outcome.reason === "unknown") {
       this.saveUnconfirmed = true;
