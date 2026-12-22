@@ -69,12 +69,15 @@ describe("checkSave", () => {
     expect(reasonFor(state, "…")).toBe("quote_not_found");
   });
 
-  it.each(["It is correct. ", "Yes, it is. ", "That is fine. ", "You can save it. "])(
-    "decides quickly about a long message of %j",
+  it.each(["It is correct. ", "Yes, it is correct. ", "You can go ahead and save it. "])(
+    "decides quickly about a message that repeats %j",
     (sentence) => {
+      const words = sentence.split(" ").length - 1;
+      const short = `${sentence.repeat(39 / words)}Not.`;
       const said = `${sentence.repeat(1000 / sentence.length)}Not.`;
       const startedAt = performance.now();
 
+      expect(reasonFor(afterReadBack(short), short)).toBe("not_a_confirmation");
       expect(reasonFor(afterReadBack(said), said)).toBe("not_a_confirmation");
       expect(performance.now() - startedAt).toBeLessThan(500);
     },
@@ -205,6 +208,8 @@ describe("checkSave", () => {
     "Thanks",
     "Right, so",
     "Oh, right",
+    "It is all right, thanks",
+    "It is okay, thanks",
     "Oh well, okay",
     "Right, now",
     "Okay, now",
@@ -230,6 +235,7 @@ describe("checkSave", () => {
     "Hmm, yes",
     "Oh yes",
     "Yes, it is",
+    "Yes, it is correct",
     "Yes, I do",
     "Yep, that's it",
     "You can",

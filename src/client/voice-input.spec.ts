@@ -302,7 +302,10 @@ describe("Given the microphone tells when the user is silent", () => {
     expect(wordsAndStops()).toEqual(["Make it Anna.", "Testenko"]);
   });
 
-  it("sends words once and in order when the text of the message before comes late", async () => {
+  it.each([
+    ["last", [1, 0]],
+    ["first", [0, 1]],
+  ])("sends words once and in order when the slow text before them comes %s", async (_, order) => {
     await saidAndSent("her phone is 555");
     await pass(50, true);
     voice.interim("her phone is 555 Hanna", startedAt);
@@ -310,8 +313,9 @@ describe("Given the microphone tells when the user is silent", () => {
     voice.interim("her phone is 555 Hanna Kovalenko please", startedAt);
     await pass(DONE_MS);
 
-    await answer(1, "Hanna Kovalenko, please.");
-    await answer(0, "Her phone is 555.");
+    for (const index of order) {
+      await answer(index, ["Her phone is 555.", "Hanna Kovalenko, please."][index]);
+    }
     await pass(DONE_MS);
 
     expect(wordsAndStops()).toEqual(["Her phone is 555.", "Hanna Kovalenko, please."]);
@@ -368,6 +372,121 @@ describe("Given the microphone tells when the user is silent", () => {
     await answer(1, "Add a title.");
 
     expect(wordsAndStops()).toEqual(["create Anna", "Add a title."]);
+  });
+
+  /** "Anna Testenko" is taken for the end of the message before, whose text comes last. */
+  async function saidInThree(): Promise<void> {
+    await saidAndSent("create a contact now");
+    await pass(50, true);
+    voice.interim("create a contact now Anna Testenko", startedAt);
+    await pass(300, true);
+    await pass(2000);
+    voice.interim("create a contact now Anna Testenko her phone is 555 0100", startedAt);
+    await pass(300, true);
+  }
+
+  it.each([
+    ["later", undefined],
+    ["earlier", 1],
+  ])(
+    "keeps words that neither recording holds when the next one's text comes %s",
+    async (_, early) => {
+      await saidInThree();
+      await pass(DONE_MS);
+      if (early !== undefined) {
+        await answer(early, "Her phone is 555 0100.");
+      }
+
+      await answer(0, "Create a contact now.");
+      await answer(1, "Her phone is 555 0100.");
+
+      expect(wordsAndStops()).toEqual([
+        "Create a contact now.",
+        "Anna Testenko Her phone is 555 0100.",
+      ]);
+    },
+  );
+
+  it.each([
+    ["the same result", ""],
+    ["a result of their own", "create a contact now Anna Testenko"],
+  ])("records from the words on that the last recording lacks, in %s", async (_, ended) => {
+    await saidInThree();
+    const later = "her phone is 555 0100";
+    if (ended !== "") {
+      voice.final(ended, startedAt);
+      voice.interim(later, performance.now());
+    }
+    const endedAt = recordings?.[0]?.at ?? 0;
+
+    // Its text is asked for in the pause, before the first one comes.
+    await pass(450);
+    await answer(0, "Create a contact now.");
+    if (ended === "") {
+      voice.interim(`create a contact now Anna Testenko ${later}`, startedAt);
+    }
+    await pass(DONE_MS);
+    await answer((recordings?.length ?? 0) - 1, "Anna Testenko, her phone is 555 0100.");
+
+    expect(recordings?.at(-1)?.from).toBeLessThanOrEqual(endedAt);
+    expect(wordsAndStops()).toEqual([
+      "Create a contact now.",
+      "Anna Testenko, her phone is 555 0100.",
+    ]);
+  });
+
+  it("does not repeat a message that waits in the recording of the one after it", async () => {
+    await saidInThree();
+    await pass(DONE_MS);
+    const endedAt = recordings?.at(-1)?.at ?? 0;
+    await pass(300, true);
+    voice.interim(
+      "create a contact now Anna Testenko her phone is 555 0100 and save it",
+      startedAt,
+    );
+    await answer(0, "Create a contact now.");
+    await pass(300, true);
+    await pass(DONE_MS);
+
+    expect(recordings?.at(-1)?.from).toBeGreaterThan(endedAt - 500);
+  });
+
+  it("does not repeat a last word that only the final result holds, before the text comes", async () => {
+    await saidAndSent("yes save");
+    await pass(500);
+
+    voice.final("yes save it", startedAt);
+    await answer(0, "Yes, save it.");
+    await pass(DONE_MS);
+
+    expect(wordsAndStops()).toEqual(["Yes, save it."]);
+  });
+
+  it("uses the recording of a message after words the browser took back", async () => {
+    await saidAndSent("create Anna");
+    await answer(0, undefined);
+    voice.interim("create Anna Testenko", startedAt);
+    voice.interim("", performance.now());
+    await pass(5000);
+    await pass(300, true);
+
+    voice.interim("add a tie tell", performance.now());
+    await pass(DONE_MS);
+    await answer(1, "Add a title.");
+
+    expect(wordsAndStops()).toEqual(["create Anna", "Add a title."]);
+  });
+
+  it("uses the next recording when the text before was what the browser heard", async () => {
+    await saidAndSent("create Anna");
+    await answer(0, "create Anna");
+    await pass(300, true);
+
+    voice.interim("create Anna and add a tie tell", startedAt);
+    await pass(DONE_MS);
+    await answer(1, "And add a title.");
+
+    expect(wordsAndStops()).toEqual(["create Anna", "And add a title."]);
   });
 
   it("does not repeat two words shown late after a click", async () => {
@@ -632,6 +751,7 @@ describe("Given the microphone tells when the user is silent", () => {
     await answer(0, "Create a contact, Anna Testenko.");
     await pass(DONE_MS);
     await answer(1, undefined);
+    await answer(2, undefined);
 
     expect(wordsAndStops()).toEqual([
       "Create a contact, Anna Testenko.",

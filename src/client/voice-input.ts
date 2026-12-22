@@ -124,13 +124,17 @@ interface Utterance {
   line: TranscriptLine;
   /** As the browser heard them. */
   heard: string;
+  /** Since when they are recorded. */
+  from: number;
   /** Until when they were recorded, or when they were sent without a recording. */
   until: number;
+  /** Said before them, but in no recording that has a text. */
+  lead: string;
   /** The last of those, shown after the words went out: the recording should hold them. */
   late: string[];
   /** Undefined while the recording is being written down; "" when it held only the agent. */
   words: string | undefined;
-  /** Whether those came from the recording, which can hold more than the browser showed so far. */
+  /** Whether the recording gave a text, which can hold more than the browser showed so far. */
   isRecorded: boolean;
 }
 
@@ -397,13 +401,14 @@ export class VoiceInput {
     // Interim words can lack the end of what was said, so even a short answer is written down.
     const whole = turn.interim === "" && isShortAnswer(heard);
     const recorded = !record || whole || this.isUnrecorded ? undefined : this.draft(turn);
-    this.isUnrecorded = false;
     // The recording can end before this moment: what was said since is not in its text.
     const until = (recorded && turn.draft?.at) ?? performance.now();
     const utterance: Utterance = {
       line: turn.line,
       heard,
+      from: turn.from,
       until,
+      lead: "",
       late: [],
       words: recorded === undefined ? heard : undefined,
       isRecorded: false,
@@ -439,8 +444,8 @@ export class VoiceInput {
           utterance.words =
             better === undefined
               ? utterance.heard
-              : userWordsRecorded(better, utterance.heard, agent);
-          utterance.isRecorded = utterance.words !== utterance.heard;
+              : join(utterance.lead, userWordsRecorded(better, utterance.heard, agent));
+          utterance.isRecorded = better !== undefined;
         }
         this.checkLate(utterance);
         this.sendReady();
@@ -464,6 +469,10 @@ export class VoiceInput {
   /** A result without the words that were sent before it became final. */
   private withoutTaken(result: string, isFinal: boolean): string {
     const { taken } = this;
+    if (this.turn === undefined && result !== "") {
+      // A new message begins.
+      this.isUnrecorded = false;
+    }
     if (taken === undefined || result === "") {
       return result;
     }
@@ -521,22 +530,23 @@ export class VoiceInput {
       return 0;
     }
     const isQuiet = this.isQuietSince(at);
-    if (utterance.words === undefined) {
-      return isSoonAfter(at) && (isQuiet || rest.length <= 2) ? rest.length : 0;
-    }
-    if (!isQuiet) {
-      // Said aloud since: the text can hold a word the browser missed, but not these.
-      return 0;
-    }
     // One more word at the end can be a correction of the last one. A user who says a new one is
     // seen in an interim result first.
     const isCorrection =
+      isQuiet &&
       isFinal &&
       !taken.goesOn &&
       taken.words.length > 0 &&
       rest.length === 1 &&
       this.turn === undefined;
-    return isCorrection ? 1 : countRecorded(utterance.words, tokensOf(utterance.heard), rest);
+    if (isCorrection) {
+      return 1;
+    }
+    if (utterance.words === undefined) {
+      return isSoonAfter(at) && (isQuiet || rest.length <= 2) ? rest.length : 0;
+    }
+    // Said aloud since: the text can hold a word the browser missed, but not these.
+    return isQuiet ? countRecorded(utterance.words, tokensOf(utterance.heard), rest) : 0;
   }
 
   /** A microphone that tells nothing does not tell silence either. */
@@ -559,23 +569,29 @@ export class VoiceInput {
     }
     utterance.heard = heard.slice(0, -missed.length).join(" ");
     const next = this.outgoing[this.outgoing.indexOf(utterance) + 1];
+    if (next === undefined) {
+      this.recordFrom(utterance.until);
+    }
     if (this.taken?.utterance === utterance) {
       // The next version of the result brings them.
       this.taken.words = this.taken.words.slice(0, -missed.length);
       this.taken.goesOn = true;
       this.heardSince = utterance.until;
     } else if (next !== undefined) {
-      // Its recording holds them; without one it is sent as heard.
-      const isAsHeard = next.words === next.heard && !next.isRecorded;
-      next.heard = join(missed.join(" "), next.heard);
-      if (isAsHeard) {
-        next.words = next.heard;
-      }
+      putBefore(next, missed.join(" "), utterance.until);
     } else if (this.turn === undefined) {
       this.final(missed.join(" "), utterance.until);
     } else {
       this.turn.final = join(missed.join(" "), this.turn.final);
       this.turn.line.setText(wordsOfTurn(this.turn));
+    }
+  }
+
+  /** The open turn has words said since then: its recording begins no later. */
+  private recordFrom(at: number): void {
+    if (this.turn !== undefined && this.turn.from > at) {
+      this.turn.from = at - SILENCE_MS;
+      this.turn.draft = undefined;
     }
   }
 
@@ -657,7 +673,6 @@ export class VoiceInput {
     this.turn?.line.remove();
     this.endTurn();
     this.taken = undefined;
-    this.isUnrecorded = false;
     for (const { line } of this.outgoing) {
       line.remove();
     }
@@ -710,4 +725,15 @@ export class VoiceInput {
 /** The browser can still be behind: words it shows now can have been said before that moment. */
 function isSoonAfter(at: number): boolean {
   return performance.now() - at < LATE_WORDS_MS;
+}
+
+/** The missed words were said after `since`: a recording that began by then holds them. */
+function putBefore(next: Utterance, missed: string, since: number): void {
+  next.heard = join(missed, next.heard);
+  const holdsThem = next.from <= since;
+  if (next.words === undefined) {
+    next.lead = holdsThem ? "" : missed;
+  } else if (!holdsThem || !next.isRecorded) {
+    next.words = join(missed, next.words);
+  }
 }

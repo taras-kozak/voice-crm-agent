@@ -171,9 +171,8 @@ const COURTESY = [
   "thats fine",
   "its fine",
   "that is fine",
-  // "It is correct" is a phrase of its own: a text that can be read in two ways, many times over,
-  // makes the check slow.
-  "it is(?! correct)",
+  // Alone it can begin a polite "no": "It is all right, thanks".
+  "(?<=\\b(?:yes|yeah|yep|yup) )it is",
   "i do",
   "thats it",
 ];
@@ -189,6 +188,8 @@ const SOUND_ALIKES: readonly [RegExp, string][] = [
   [/\b(?:shore|shure|schur)\b/g, "sure"],
   [/\bde ?witt?\b/g, "do it"],
 ];
+/** No plain permission is longer. */
+const MAX_PERMISSION_WORDS = 40;
 /** The word that asks for the save itself, whatever the agent said last. */
 const SAVE_WORD = "save";
 
@@ -197,8 +198,8 @@ const anyOf = (phrases: string[]) => `(?:${phrases.join("|")})`;
 /**
  * Answers, then requests, then courtesy; thanks may also stand among the answers. The order
  * matters: "Please correct" and "Do it right" hold only listed words, but ask for a change, and
- * so may "Correct, please". A "now" has one place before the first request and one after the
- * last, so no text can be read in many ways and slow the check down.
+ * so may "Correct, please". Some texts can be read in more than one way ("it is correct" is one
+ * phrase or two), and each such phrase doubles the work, so only short texts are checked.
  */
 const PERMISSION = new RegExp(
   "^(?!.*\\b(?:correct|right) please $)" +
@@ -287,9 +288,11 @@ export function permits(text: string): boolean {
   if (QUESTION_OR_SYMBOL.test(text)) {
     return false;
   }
-  const words = plainWords(text)
-    .map((word) => `${word} `)
-    .join("");
+  const plain = plainWords(text);
+  if (plain.length > MAX_PERMISSION_WORDS) {
+    return false;
+  }
+  const words = plain.map((word) => `${word} `).join("");
   return PERMISSION.test(words) && !NO_CONSENT.test(words);
 }
 

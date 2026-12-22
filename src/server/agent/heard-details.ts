@@ -38,11 +38,11 @@ export function unheardDetails(
 /** Words that say nothing about a value. Any other can be a value, or name one. */
 const SMALL_TALK = new Set(
   (
-    "a absolutely cool her him hold nice sec very agree agreed ahead all alright and can confirm confirmed contact continue " +
-    "correct could course create definitely do everything fine for go good great hmm i is it its " +
-    "just later let lets like looks may me moment now of oh ok okay on one open perfect please " +
-    "proceed record right save second shall should show so sounds sure thank thanks that thats " +
-    "the then this to uh um want well would yeah yep yes yet you yup"
+    "a absolutely agree agreed ahead all alright and can confirm confirmed contact continue cool " +
+    "correct could course create definitely do everything fine for go good great her him hmm hold " +
+    "i is it its just later let lets like looks may me moment nice now of oh ok okay on one open " +
+    "perfect please proceed record right save sec second shall should show so sounds sure thank " +
+    "thanks that thats the then this to uh um very want well would yeah yep yes yet you yup"
   ).split(" "),
 );
 const UH_UH = /\buh[\s-]+uh\b/iu;
