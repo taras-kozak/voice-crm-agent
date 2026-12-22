@@ -105,6 +105,14 @@ describe("checkSave", () => {
     "That's all right, thanks",
     "That's fine, thanks",
     "All good, thanks",
+    "Fine, thanks",
+    "You can save it later",
+    "Yes, you can save it after I add the phone",
+    "You can not save it",
+    "You can't save it",
+    "Yes, you should not create it",
+    "Yes, open the record",
+    "You can create this contact without the email",
   ])("refuses %j, which refuses or puts off the save", (said) => {
     expect(reasonFor(afterReadBack(said), said)).toBe("not_a_confirmation");
   });
@@ -222,6 +230,18 @@ describe("checkSave", () => {
     "Perfect, thank you. Save it.",
     "Thank you, yes",
     "Okay, now save it",
+    // Said in calls on a real model, or close to it.
+    "Yes, you can create this contact.",
+    "Yes, you shall.",
+    "Nice, you can save it.",
+    "Yes, you can.",
+    "You can create this contact",
+    "Yes, yes, you can save it now, thank you",
+    "Great, so save it",
+    "Okay, let's save it",
+    "Yes, I want you to create it",
+    "Yes, create it and then open the record",
+    "Save it and show me the contact, please",
   ])("allows %j", (said) => {
     expect(reasonFor(afterReadBack(said), said)).toBe("allowed");
   });

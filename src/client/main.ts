@@ -190,6 +190,8 @@ function toggleMicrophone(): void {
     return;
   }
   if (listener.on) {
+    // Before the recording is gone.
+    voice.finishTurn();
     stopListening();
     voice.dropPending();
     showMicrophone("off");
@@ -461,6 +463,7 @@ function sendTypedText(): void {
   if (speaker.speaking) {
     interrupt();
   }
+  voice.sendNow();
   transcript.add("user", text);
   send({ type: "user_text", text });
   ui.textInput.value = "";

@@ -11,6 +11,7 @@ import type { Logger } from "../log.ts";
 import { describeApiError } from "../model-api.ts";
 import type { EndReason } from "../protocol.ts";
 import { crmDataBlock } from "./crm-text.ts";
+import { unheardDetails } from "./heard-details.ts";
 import {
   afterFallback,
   type ContentBlock,
@@ -42,8 +43,9 @@ export interface AgentTiming {
   /** How long the next action waits at least for the page to report the previous sentence. */
   speechWaitMs: number;
   /**
-   * A long sentence (a read-back) takes longer to speak: the wait grows to this much per
-   * character of it, a slow speaking rate.
+   * A long sentence (a read-back) takes longer to speak: the wait grows by this much per
+   * character of it. Together they are longer than the page itself waits for its voice
+   * (`browser-speaker.ts`), so a missing report means that the page did not send one.
    */
   speechMsPerCharacter: number;
   /** After an interruption without words: how long until the agent asks whether to go on. */
@@ -61,7 +63,7 @@ export interface AgentTiming {
 
 const DEFAULT_TIMING: AgentTiming = {
   speechWaitMs: 6000,
-  speechMsPerCharacter: 80,
+  speechMsPerCharacter: 200,
   noWordsMs: 5000,
   actionReportMs: 5000,
   goodbyeMs: 10_000,
@@ -652,10 +654,7 @@ class ContactAgent implements CallAgent {
 
   private async previousSentenceEnded(signal?: AbortSignal): Promise<void> {
     const characters = this.speech.lastSaid?.text.length ?? 0;
-    const waitMs = Math.max(
-      this.timing.speechWaitMs,
-      characters * this.timing.speechMsPerCharacter,
-    );
+    const waitMs = this.timing.speechWaitMs + characters * this.timing.speechMsPerCharacter;
     const outcome = await this.speech.ended(waitMs, signal);
     if (outcome === "timeout") {
       this.deps.log("speech_report_missing", { session: this.context.sessionId });
@@ -849,10 +848,21 @@ class ContactAgent implements CallAgent {
       return listed.ok ? describeAccountNames(listed.names, listed.total) : failed(listed);
     }
     if (call.name === "read_back") {
-      return this.readBack(signal);
+      return this.readBack(call.input.whole_form_again === true, signal);
     }
     if (call.name === "save_contact") {
       return this.save(call.input.say, call.input.user_confirmation, signal);
+    }
+    if (call.name === "fill_form") {
+      const { emailAddress, phoneNumber } = call.input.fields;
+      const unheard = unheardDetails({ emailAddress, phoneNumber }, this.gate.userMessages);
+      if (unheard.length > 0) {
+        this.deps.log("detail_not_heard", { session: this.context.sessionId });
+        return {
+          text: `Nothing was filled: the user has not told you any ${unheard.join(" or ")}. Never make one up. Fill the other fields without it, and ask the user for it.`,
+          isError: true,
+        };
+      }
     }
     if (!(await this.narrate(call.input.say, signal))) {
       return { text: NOT_EXECUTED };
@@ -958,7 +968,7 @@ class ContactAgent implements CallAgent {
    * Reads the form, speaks its values and, once they were heard, asks whether to save. The
    * save check later asks whether both were heard, and whether anything was said after them.
    */
-  private async readBack(signal: AbortSignal): Promise<ToolOutcome> {
+  private async readBack(wholeAgain: boolean, signal: AbortSignal): Promise<ToolOutcome> {
     await this.previousSentenceEnded(signal);
     if (signal.aborted) {
       return { text: NOT_EXECUTED };
@@ -971,6 +981,25 @@ class ContactAgent implements CallAgent {
       return failed(read);
     }
     const { formVersion } = this.gate;
+    const last = this.saveQuestion;
+    if (
+      !wholeAgain &&
+      last?.formVersion === formVersion &&
+      last.values.end?.complete === true &&
+      last.values.text === readBackSentence(read.form)
+    ) {
+      // The user heard exactly this: only the question is asked again.
+      const saidBefore = this.said.length;
+      this.saveQuestion = {
+        ...last,
+        sentence: this.say(SAVE_QUESTION),
+        sentencesBefore: saidBefore,
+      };
+      return describeForm(
+        `The user has already heard this form read aloud, so they were only asked "${SAVE_QUESTION}" again. The form holds:`,
+        read.form,
+      );
+    }
     const sentencesBefore = this.said.length;
     const values = this.say(readBackSentence(read.form));
     if (isEmptyForm(read.form)) {

@@ -130,8 +130,8 @@ describe("Given a call on a Gemini key in a desktop browser", () => {
       });
 
       await hear(page, MISHEARD);
-      await hear(page, "yes");
       await until(() => asked.length === 1);
+      await hear(page, "yes");
       // The server hears that words are on their way, so the agent does not go on without them.
       await until(() => server?.agents[0]?.received.includes("activity") === true);
       expect(texts()).toEqual([]);

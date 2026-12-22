@@ -73,9 +73,18 @@ const ANSWERS = [
   "confirm",
   "confirmed",
   "i confirm",
+  "i agree",
+  "agreed",
+  "its good",
+  "it is correct",
+  "it looks good",
+  "everything is good",
+  "you can",
+  "you may",
+  "you shall",
 ];
 /** Whole phrases that tell the agent to go on with the save. */
-const REQUESTS = [
+const PLAIN_REQUESTS = [
   "do it",
   "please do",
   "go for it",
@@ -90,6 +99,11 @@ const REQUESTS = [
   "go ahead and create it",
   "go ahead and create the contact",
   "go ahead and create this contact",
+  "go ahead and do it",
+  "save contact",
+  "add it",
+  "add the contact",
+  "add this contact",
 ];
 /**
  * Requests that count only beside a phrase above: "create this contact" is the end of the
@@ -97,7 +111,19 @@ const REQUESTS = [
  * mishear it.
  */
 const WEAK_REQUESTS = ["go on", "create it", "create the contact", "create this contact"];
-const THANKS = ["thanks", "thank you"];
+/** "You can save it", "I want you to save it": the same request as a whole sentence. */
+const LEADS = ["you can", "you may", "you shall", "you should", "i want you to", "lets"];
+const REQUESTS = [
+  ...PLAIN_REQUESTS,
+  ...LEADS.flatMap((lead) =>
+    [...PLAIN_REQUESTS, ...WEAK_REQUESTS].map((request) => `${lead} ${request}`),
+  ),
+];
+/** Said around a permission; none of them is one. */
+const COURTESY = ["thanks", "thank you", "nice", "great", "good", "very good", "cool", "fine"];
+/** What the user may ask for in the same breath, after the save. */
+const NEXT_STEP =
+  "(?:(?:and )?(?:then )?(?:please )?(?:open|show)(?: me)? (?:it|the record|this record|the contact|her record|his record) )?";
 /**
  * Words the agent may say, a name above all, that the recognizer can write as a phrase above
  * because they sound the same.
@@ -120,12 +146,14 @@ const anyOf = (phrases: string[]) => `(?:${phrases.join("|")})`;
  */
 const PERMISSION = new RegExp(
   "^(?!.*\\b(?:correct|right) please $)" +
-    `(?:${anyOf([...ANSWERS, ...THANKS])} )*` +
-    `(?:(?:now )?(?:(?:please )?${anyOf([...REQUESTS, ...WEAK_REQUESTS])} )+(?:now )?)?` +
-    `(?:${anyOf(["please", ...THANKS])} )*$`,
+    `(?:${anyOf([...ANSWERS, ...COURTESY])} )*` +
+    `(?:(?:(?:and|so|then|now) )?(?:(?:please )?${anyOf([...REQUESTS, ...WEAK_REQUESTS])} )+(?:now )?${NEXT_STEP})?` +
+    `(?:${anyOf(["please", ...COURTESY])} )*$`,
 );
 /** The same without an answer or a full request: no permission alone. */
-const NO_CONSENT = new RegExp(`^(?:${anyOf([...WEAK_REQUESTS, ...THANKS, "please", "now"])} )*$`);
+const NO_CONSENT = new RegExp(
+  `^(?:${anyOf([...WEAK_REQUESTS, ...COURTESY, "please", "now", "and", "so", "then"])} )*$`,
+);
 
 /** A question mark, or a symbol such as an emoji, which can turn a "yes" around. */
 const QUESTION_OR_SYMBOL = /[?\u061F\u203D\u2047-\u2049\uFE56\uFF1F]|\p{S}/u;
