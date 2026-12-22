@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 // Runs the deploy scripts themselves. Only the programs that reach another system are stand-ins:
-// docker, ssh and gh.
+// docker, ssh and gh. So is flock, which macOS does not have.
 
 const repository = fileURLToPath(new URL("..", import.meta.url));
 const FIRST = "1".repeat(40);
@@ -17,7 +17,7 @@ const SETTINGS = { ACCESS_CODE: "a-code-of-twenty-characters", DEMO_HOST: "demo.
 // Writes down each request. `compose run` does what the container would do with the server's
 // settings: runs the given code on this repository's sources, with the values of `.env`.
 const DOCKER = `#!/usr/bin/env bash
-echo "$1 $2" >>"$HOME/docker.log"
+echo "$*" >>"$HOME/docker.log"
 if [[ "$1 $2" == "compose up" ]]; then
   cp .env "$HOME/started.env"
   exit "\${UP_EXIT:-0}"
@@ -68,15 +68,19 @@ afterEach(async () => {
 describe("Given the machine's deploy program", () => {
   beforeEach(async () => {
     await standIn("docker", DOCKER);
+    await standIn("flock", '#!/usr/bin/env bash\nexit "${FLOCK_EXIT:-0}"\n');
   });
 
   function request(command: string, input?: Buffer | string, env: Record<string, string> = {}) {
     return run("remote-deploy.sh", [], { SSH_ORIGINAL_COMMAND: command, ...env }, input);
   }
 
+  function archive(): Buffer {
+    return spawnSync("tar", ["-czf", "-", "-C", repository, "compose.yaml"]).stdout;
+  }
+
   function sendSources(commit: string) {
-    const archive = spawnSync("tar", ["-czf", "-", "-C", repository, "compose.yaml"]).stdout;
-    return request(`source ${commit}`, archive);
+    return request(`source ${commit}`, archive());
   }
 
   function settings(values: Record<string, string>) {
@@ -106,12 +110,43 @@ describe("Given the machine's deploy program", () => {
     });
   });
 
-  describe("when a setting cannot be quoted", () => {
-    it("then the workflow has nothing to send", () => {
-      const refused = settings({ ...SETTINGS, VIDEO_URL: "https://video.example/it's" });
+  describe("when a setting cannot be used", () => {
+    it.each([
+      ["VIDEO_URL", "https://video.example/it's"],
+      ["VIDEO_URL", "https://video.example/\nHOST=x"],
+      ["VIDEO_URL", "https://video.example/\\"],
+      ["DEMO_HOST", "Demo.Example"],
+      ["DEMO_HOST", "https://demo.example"],
+      ["DEMO_HOST", ""],
+    ])("then the workflow has nothing to send: %s=%j", (name, value) => {
+      const refused = settings({ ...SETTINGS, [name]: value });
 
       expect(refused.status).not.toBe(0);
-      expect(refused.stderr).toContain("VIDEO_URL");
+      expect(refused.stderr).toContain(name);
+    });
+  });
+
+  describe("when the new version replaces the running one", () => {
+    // Without the build, Compose would start the image of the version before and report success.
+    it("then it was built, then read its settings, and has to become healthy", async () => {
+      deploy(FIRST, SETTINGS);
+
+      const calls = ((await fileInHome("docker.log")) ?? "").split("\n");
+      expect(calls[0]).toMatch(/^compose build/);
+      expect(calls[1]).toMatch(/^compose run/);
+      expect(calls[2]).toMatch(/^compose up .*--wait( |$)/);
+    });
+  });
+
+  describe("when another deploy is still running on the machine", () => {
+    it("then this one changes nothing", async () => {
+      sendSources(FIRST);
+
+      const second = request(`start ${FIRST}`, settings(SETTINGS).stdout, { FLOCK_EXIT: "1" });
+
+      expect(second.status).not.toBe(0);
+      expect(await fileInHome("docker.log")).toBeUndefined();
+      expect(await fileInHome("voice-crm-agent.next/.env")).toBeUndefined();
     });
   });
 
@@ -169,7 +204,7 @@ describe("Given the machine's deploy program", () => {
 
   describe("when an archive is cut short", () => {
     it("then nothing of it stays on the machine", async () => {
-      expect(request(`source ${FIRST}`, "not an archive").status).not.toBe(0);
+      expect(request(`source ${FIRST}`, archive().subarray(0, 200)).status).not.toBe(0);
 
       expect(
         (await readdir(home)).filter((name) => /^(release|voice-crm-agent)/.test(name)),

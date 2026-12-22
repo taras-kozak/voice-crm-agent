@@ -31,12 +31,15 @@ case "$verb" in
     ;;
 esac
 
-# A deploy whose connection dropped can still be building here when the next one arrives.
-exec 9>"$HOME/voice-crm-deploy.lock"
-if ! flock --wait 600 9; then
-  echo "Another deploy is still running on the machine." >&2
-  exit 1
-fi
+# A deploy whose connection dropped can still be building here when the next one arrives. Called
+# after standard input was read, so that a stalled connection holds up nobody else.
+wait_for_other_deploys() {
+  exec 9>"$HOME/voice-crm-deploy.lock"
+  if ! flock --wait 600 9; then
+    echo "Another deploy is still running on the machine." >&2
+    exit 1
+  fi
+}
 
 case "$verb" in
   source)
@@ -44,23 +47,25 @@ case "$verb" in
     trap 'rm -rf "$unpacked"' EXIT
     tar --extract --gzip --no-same-owner --directory "$unpacked"
     echo "$argument" >"$unpacked/DEPLOYED_COMMIT"
+    wait_for_other_deploys
     rm -rf "$next"
     mv "$unpacked" "$next"
     echo "Unpacked $argument."
     ;;
   start)
+    settings="$(cat)"
+    # A connection that breaks looks like a normal end of input. Without this line a setting
+    # that did not arrive, such as the daily budget, would silently take its default.
+    if [[ "${settings##*$'\n'}" != "# end of settings" ]]; then
+      echo "The settings did not arrive whole; nothing was started." >&2
+      exit 1
+    fi
+    wait_for_other_deploys
     if [[ ! -f "$next/DEPLOYED_COMMIT" || "$(<"$next/DEPLOYED_COMMIT")" != "$argument" ]]; then
       echo "$argument is not unpacked: send its sources first." >&2
       exit 2
     fi
-    cat >"$next/.env"
-    # A connection that breaks looks like a normal end of input. Without this line a setting
-    # that did not arrive, such as the daily budget, would silently take its default.
-    if [[ "$(tail -n 1 "$next/.env")" != "# end of settings" ]]; then
-      rm -f "$next/.env"
-      echo "The settings did not arrive whole; nothing was started." >&2
-      exit 1
-    fi
+    printf '%s\n' "$settings" >"$next/.env"
     cd "$next"
     docker compose build
     # The server refuses to start on a setting it cannot read. Ask it before the running

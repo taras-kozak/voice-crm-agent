@@ -73,6 +73,7 @@ jobs:
             IdentityFile $RUNNER_TEMP/ssh/key
             IdentitiesOnly yes
             BatchMode yes
+            ServerAliveInterval 30
             StrictHostKeyChecking yes
             UserKnownHostsFile $RUNNER_TEMP/ssh/known_hosts
           CONFIG

@@ -7,7 +7,7 @@ A push to `main` deploys it through `.github/workflows/deploy.yml`.
 push to main ─▶ GitHub Actions ──SSH (deploy key, pinned host key)──▶ machine
                   sources as a tar.gz, then the .env                    │
                                                                         ▼
-                                              docker compose up --build --wait
+                                              docker compose build, then up --wait
 browser ──HTTPS / WSS──▶ caddy :443 ──▶ app :3000 ──▶ Chromium ──▶ the CRM
 ```
 
@@ -108,6 +108,10 @@ rebuild the machine, connect it again, and replace the access code and the Claud
 
 The workflow accepts the machine only by the host key in `DEPLOY_HOST_KEY`. If the machine is
 replaced, run `connect-github.sh` for the new one; it replaces every value.
+
+A push does not update `remote-deploy.sh` on the machine: that copy belongs to root, and only
+`setup-machine.sh` installs it. After a change to that file, run `connect-github.sh` again before the next
+deploy. It also makes a new access code, so the reviewers' link changes.
 
 ## Deploying
 

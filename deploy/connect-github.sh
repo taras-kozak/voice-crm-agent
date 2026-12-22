@@ -17,6 +17,10 @@ set -euo pipefail
 target="${1:?Give the admin login, for example opc@203.0.113.7}"
 demo_host="${2:?Give the public host name, for example 203-0-113-7.sslip.io}"
 shift 2
+if [[ ! "$demo_host" =~ ^[a-z0-9.-]+$ ]]; then
+  echo "The public host name must be bare and in lowercase, for example 203-0-113-7.sslip.io" >&2
+  exit 1
+fi
 here="$(cd "$(dirname "$0")" && pwd)"
 
 # The workflow knows an address and nothing of this computer's SSH configuration, so take the
