@@ -34,6 +34,19 @@ const TRACK_OBJECT_URLS = `
   };
 `;
 
+/** Lets a test stop frames from loading: while `stallFrames` is set, a new `src` is ignored. */
+const STALL_FRAMES = `
+  const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+  Object.defineProperty(HTMLImageElement.prototype, "src", {
+    get: src.get,
+    set(value) {
+      if (window.stallFrames !== true) {
+        src.set.call(this, value);
+      }
+    },
+  });
+`;
+
 let built: BuiltPage;
 let server: TestServer | undefined;
 let context: BrowserContext | undefined;
@@ -72,11 +85,16 @@ function $(page: Page, id: string) {
   return page.locator(`#${id}`);
 }
 
-/** Presses Start call and waits until the server started the call's agent. */
+/** Presses Start call and waits until both ends are in the call: the agent runs, the page heard `call_open`. */
 async function startCall(page: Page, started: TestServer): Promise<void> {
   const call = started.agents.length;
   await $(page, ids.startCall).click();
   await until(() => started.agents[call]?.started === true);
+  await untilListening(page);
+}
+
+async function untilListening(page: Page): Promise<void> {
+  await pageUntil(page, `!document.getElementById(${JSON.stringify(ids.interrupt)}).disabled`);
 }
 
 /** Polls an expression in the page until it is true. The page's policy forbids `eval`, so no `waitForFunction`. */
@@ -161,7 +179,7 @@ describe("Given the page opened from the reviewers' link", () => {
 
 describe("Given the page opened from a link without the code", () => {
   describe("when the user presses Start call", () => {
-    it("then the page says why the call cannot start and offers no field to type a code or key", async () => {
+    it("then the page says why the call cannot start and opens no field for a key", async () => {
       const { page, server: started } = await open({ environment: { ACCESS_CODE } });
 
       await $(page, ids.startCall).click();
@@ -172,19 +190,39 @@ describe("Given the page opened from a link without the code", () => {
       expect(started.crmCalls).toHaveLength(0);
     });
   });
+
+  describe("when the user then pastes the full link into the same tab", () => {
+    it("then the code leaves the address bar and Start call opens the call", async () => {
+      const { page, server: started } = await open({ environment: { ACCESS_CODE } });
+      await $(page, ids.startCall).click();
+      await $(page, ids.startMessage).waitFor({ state: "visible" });
+
+      // Only the fragment differs, so the browser does not load the page again.
+      await page.goto(`${started.address}/#code=${ACCESS_CODE}`);
+
+      await pageUntil(page, `location.hash === ""`);
+      await startCall(page, started);
+      expect(await $(page, ids.startPanel).isHidden()).toBe(true);
+    });
+  });
 });
 
-describe("Given the reviewers' link opened over plain HTTP from another host", () => {
-  describe("when the user presses Start call", () => {
+describe("Given the page opened over plain HTTP from another host", () => {
+  describe.each([
+    { title: "with the code in the link", fragment: `#code=${ACCESS_CODE}`, key: "" },
+    { title: "with the user's own key only", fragment: "", key: VISITOR_KEY },
+    { title: "without a code or a key", fragment: "", key: "" },
+  ])("when the user presses Start call $title", ({ fragment, key }) => {
     it("then the page says why, sends nothing and opens no connection", async () => {
       const {
         page,
         server: started,
         sockets,
-      } = await open(
-        { environment: { ACCESS_CODE } },
-        { fragment: `#code=${ACCESS_CODE}`, host: PLAIN_HTTP_HOST },
-      );
+      } = await open({ environment: { ACCESS_CODE } }, { fragment, host: PLAIN_HTTP_HOST });
+      if (key !== "") {
+        await $(page, ids.ownKeyToggle).click();
+        await $(page, ids.key).fill(key);
+      }
 
       await $(page, ids.startCall).click();
 
@@ -210,6 +248,47 @@ describe("Given a call whose CRM is still opening", () => {
       await $(page, ids.startPanel).waitFor({ state: "visible" });
       screen.release();
       await until(() => started.crmCalls[0]?.closed === true);
+    });
+  });
+});
+
+describe("Given a call whose CRM is on screen before the server listens", () => {
+  describe("when the server starts to listen", () => {
+    it("then the status changes at that moment, not with the first frame", async () => {
+      const screen = hold();
+      const { page, server: started } = await open({ screenStart: screen.wait });
+      await $(page, ids.startCall).click();
+      await until(() => started.crmCalls[0]?.screenRequested === true);
+      await pageUntil(page, `!document.getElementById(${JSON.stringify(ids.endCall)}).disabled`);
+      const opening = await $(page, ids.callStatus).textContent();
+
+      await showFrame(page, started);
+      expect(await $(page, ids.callStatus).textContent()).toBe(opening);
+      screen.release();
+
+      await untilListening(page);
+      expect(await $(page, ids.callStatus).textContent()).not.toBe(opening);
+    });
+  });
+});
+
+describe("Given the user starts the call with Enter and keeps the key down", () => {
+  describe("when focus has moved to End call", () => {
+    it("then the repeats do not end the call", async () => {
+      const screen = hold();
+      const { page, server: started } = await open({ screenStart: screen.wait });
+      await $(page, ids.startCall).focus();
+      await page.keyboard.down("Enter");
+      await pageUntil(page, `document.activeElement.id === ${JSON.stringify(ids.endCall)}`);
+
+      await page.keyboard.down("Enter");
+      await page.keyboard.down("Enter");
+      screen.release();
+
+      await untilListening(page);
+      await page.keyboard.up("Enter");
+      expect(started.crmCalls).toHaveLength(1);
+      expect(started.crmCalls[0]?.closed).toBe(false);
     });
   });
 });
@@ -297,6 +376,60 @@ describe("Given a call in progress", () => {
       };
       expect(urls.created).toHaveLength(2);
       expect([...urls.revoked].sort()).toEqual([...urls.created].sort());
+    });
+  });
+
+  describe("when the call ends while a frame is still loading", () => {
+    it("then the memory of that frame and of the one on screen is released", async () => {
+      const { page, server: started } = await open(
+        {},
+        { initScript: TRACK_OBJECT_URLS + STALL_FRAMES },
+      );
+      await startCall(page, started);
+      await showFrame(page, started);
+      await page.evaluate("window.stallFrames = true");
+      started.crmCalls[0]?.repaint(TINY_JPEG);
+      await pageUntil(page, "window.objectUrls.created.length === 2");
+
+      await $(page, ids.endCall).click();
+
+      expect(
+        await page.evaluate(
+          "window.objectUrls.created.every((url) => window.objectUrls.revoked.includes(url))",
+        ),
+      ).toBe(true);
+    });
+  });
+
+  describe("when the connection to the server is lost", () => {
+    it("then the transcript says so and Start call works again", async () => {
+      const { page, server: started } = await open();
+      await startCall(page, started);
+
+      await started.close();
+      server = undefined;
+
+      await $(page, ids.startPanel).waitFor({ state: "visible" });
+      expect(await $(page, ids.transcript).locator("li.system").count()).toBe(1);
+      expect(await $(page, ids.startCall).isEnabled()).toBe(true);
+    });
+  });
+
+  describe("when the user and the agent say the same words", () => {
+    it("then the text of each line tells who spoke", async () => {
+      const { page, server: started } = await open();
+      await startCall(page, started);
+      const words = "Anna Kovalenko";
+      await $(page, ids.textInput).fill(words);
+      await $(page, ids.textInput).press("Enter");
+
+      started.agents[0]?.context.port.say("s1", words);
+
+      await $(page, ids.transcript).locator("li.agent").waitFor();
+      const [typed, said] = await $(page, ids.transcript).locator("li").allTextContents();
+      expect(typed).toContain(words);
+      expect(said).toContain(words);
+      expect(said).not.toBe(typed);
     });
   });
 
@@ -404,23 +537,25 @@ describe("Given a call in progress", () => {
 
       await until(() => started.agents[1]?.started === true);
       await until(() => started.crmCalls[0]?.closed === true);
+      await untilListening(page);
       expect(started.crmCalls[1]?.closed).toBe(false);
       expect(await $(page, ids.textInput).isEnabled()).toBe(true);
     });
   });
 
   describe("when the user starts a second call after the first ended", () => {
-    it("then the transcript holds only the new call's lines", async () => {
+    it("then the transcript holds only the new call's lines and the text input is empty", async () => {
       const { page, server: started } = await open();
       await startCall(page, started);
       const sentence = "I'm opening the Contacts list.";
       started.agents[0]?.context.port.say("s1", sentence);
       await $(page, ids.transcript).getByText(sentence).waitFor();
+      await $(page, ids.textInput).fill("Half a li");
       await $(page, ids.endCall).click();
 
       await startCall(page, started);
 
-      await $(page, ids.textInput).waitFor({ state: "visible" });
+      expect(await $(page, ids.textInput).inputValue()).toBe("");
       expect(await $(page, ids.transcript).locator("li").count()).toBe(0);
     });
   });
@@ -437,7 +572,7 @@ describe("Given a call in progress", () => {
         reached.push(await focusedId(page));
       }
 
-      // The microphone is off in a browser without speech recognition, so it holds no focus.
+      // The microphone is off in this build, so it holds no focus.
       expect(reached).toEqual([ids.sendText, ids.interrupt, ids.endCall]);
     });
   });
@@ -485,17 +620,46 @@ describe("Given a server without a Claude credential of its own", () => {
       await $(page, ids.startMessage).waitFor({ state: "visible", timeout: 1000 });
       expect(await $(page, ids.key).isVisible()).toBe(true);
       expect(await $(page, ids.startCall).isEnabled()).toBe(true);
+      expect(await $(page, ids.key).getAttribute("aria-invalid")).toBe("true");
       expect(sockets).toEqual([]);
     });
   });
 
-  describe("when a call on the user's own key ends", () => {
-    it("then the field is empty and nothing of the key is in the browser's storage", async () => {
+  describe("when the user presses Enter in the key field", () => {
+    it("then the call starts on that key", async () => {
+      const { page, server: started } = await open({ hasServerCredential: false });
+      await $(page, ids.ownKeyToggle).click();
+      await $(page, ids.key).fill(VISITOR_KEY);
+
+      await $(page, ids.key).press("Enter");
+
+      await until(() => started.agents[0]?.started === true);
+      expect(started.agents[0]?.context.visitorKey).toBe(VISITOR_KEY);
+    });
+  });
+
+  describe("when the user closes the key field and opens it again", () => {
+    it("then the key typed before is gone", async () => {
+      const { page } = await open({ hasServerCredential: false });
+      await $(page, ids.ownKeyToggle).click();
+      await $(page, ids.key).fill(VISITOR_KEY);
+
+      await $(page, ids.ownKeyToggle).click();
+      await $(page, ids.ownKeyToggle).click();
+
+      expect(await $(page, ids.key).isVisible()).toBe(true);
+      expect(await $(page, ids.key).inputValue()).toBe("");
+    });
+  });
+
+  describe("when a call on the user's own key starts and ends", () => {
+    it("then the field is empty from the start and nothing of the key is in the browser's storage", async () => {
       const { page, server: started } = await open({ hasServerCredential: false });
       await $(page, ids.ownKeyToggle).click();
       await $(page, ids.key).fill(VISITOR_KEY);
       await startCall(page, started);
       expect(started.agents[0]?.context.visitorKey).toBe(VISITOR_KEY);
+      expect(await $(page, ids.key).inputValue()).toBe("");
 
       await $(page, ids.endCall).click();
 
@@ -515,21 +679,26 @@ describe("Given a server whose daily budget is spent", () => {
 
       await $(page, ids.videoLink).waitFor({ state: "visible" });
       expect(await $(page, ids.videoLink).getAttribute("href")).toBe(VIDEO_URL);
+      expect(await $(page, ids.startMessage).textContent()).toMatch(/recorded/i);
       expect(await $(page, ids.key).isVisible()).toBe(true);
     });
   });
 
-  describe("when the server's video address is not a web address", () => {
-    it("then the page shows no video link", async () => {
-      const { page } = await open({
-        budgetSpent: true,
-        environment: { VIDEO_URL: "javascript:alert(1)" },
-      });
+  describe.each<{ title: string; environment: Record<string, string> }>([
+    { title: "has no video address", environment: {} },
+    {
+      title: "has a video address that is not a web address",
+      environment: { VIDEO_URL: "javascript:alert(1)" },
+    },
+  ])("when the server $title", ({ environment }) => {
+    it("then the page shows no video link and does not speak of a video", async () => {
+      const { page } = await open({ budgetSpent: true, environment });
 
       await $(page, ids.startCall).click();
 
       await $(page, ids.key).waitFor({ state: "visible" });
       expect(await $(page, ids.videoLink).isVisible()).toBe(false);
+      expect(await $(page, ids.startMessage).textContent()).not.toMatch(/recorded/i);
     });
   });
 

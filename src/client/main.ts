@@ -6,6 +6,7 @@ import { CallConnection } from "./connection.ts";
 import { FrameView } from "./frame-view.ts";
 import { pageLocators } from "./locators.ts";
 import {
+  BUDGET_SPENT_WITH_VIDEO,
   CONNECTION_LOST,
   ENDINGS,
   KEY_MALFORMED,
@@ -45,7 +46,7 @@ const ui = {
 };
 
 // Read once and kept in memory only: never in storage, and no longer in the address bar.
-const accessCode = takeAccessCode(window.location, window.history);
+let accessCode = takeAccessCode(window.location, window.history);
 const transcript = new Transcript(ui.transcript);
 const frames = new FrameView(ui.frame);
 const speaker: Speaker = new SilentSpeaker();
@@ -60,11 +61,20 @@ function setStatus(text: string): void {
   ui.status.textContent = text;
 }
 
+function markKeyInvalid(invalid: boolean): void {
+  if (invalid) {
+    ui.key.setAttribute("aria-invalid", "true");
+  } else {
+    ui.key.removeAttribute("aria-invalid");
+  }
+}
+
 /** A closed panel forgets its key: nothing typed there outlives the panel. */
 function showKeyPanel(open: boolean): void {
   keyPanelOpen = open;
   if (!open) {
     ui.key.value = "";
+    markKeyInvalid(false);
   }
   ui.keyPanel.hidden = !open;
   ui.ownKeyToggle.setAttribute("aria-expanded", String(open));
@@ -83,13 +93,14 @@ function showStartMessage(text: string | undefined): void {
   ui.startMessage.textContent = text ?? "";
 }
 
-/** Only an http(s) address from the server becomes a link. */
-function showVideo(address: string | undefined): void {
+/** Only an http(s) address from the server becomes a link. Returns whether there is one. */
+function showVideo(address: string | undefined): boolean {
   const valid = address !== undefined && /^https?:\/\//.test(address);
   ui.videoLine.hidden = !valid;
   if (valid) {
     ui.videoLink.href = address;
   }
+  return valid;
 }
 
 function send(message: ClientMessage): void {
@@ -97,8 +108,8 @@ function send(message: ClientMessage): void {
 }
 
 /**
- * Back to the state before a call. A key that was used is forgotten here. Before a call, the
- * note says why none started; after one, why it ended.
+ * Back to the state before a call. Before a call, the note says why none started; after one,
+ * why it ended.
  */
 function leaveCall(note: string | undefined): void {
   const wasInCall = inCall;
@@ -109,10 +120,10 @@ function leaveCall(note: string | undefined): void {
   connection = undefined;
   frames.clear();
   setControls("off");
+  ui.textInput.value = "";
   ui.startCall.disabled = false;
   ui.startPanel.hidden = false;
   if (wasInCall) {
-    showKeyPanel(false);
     showStartMessage(undefined);
     showVideo(undefined);
     setStatus(note ?? ENDINGS.user);
@@ -130,11 +141,12 @@ function leaveCall(note: string | undefined): void {
 }
 
 function refuse(type: keyof typeof REFUSALS, videoUrl?: string): void {
-  showStartMessage(REFUSALS[type]);
-  showVideo(videoUrl);
+  const hasVideo = showVideo(videoUrl);
+  showStartMessage(type === "budget_spent" && hasVideo ? BUDGET_SPENT_WITH_VIDEO : REFUSALS[type]);
   if (type !== "denied" && type !== "busy") {
     showKeyPanel(true);
   }
+  markKeyInvalid(type === "key_rejected");
 }
 
 function sayAloud(id: string, text: string): void {
@@ -157,6 +169,8 @@ function onServerMessage(message: ServerMessage): void {
       inCall = true;
       transcript.clear();
       ui.startPanel.hidden = true;
+      // The server holds the key for this call now: the page needs it no longer.
+      showKeyPanel(false);
       setControls("starting");
       setStatus("Opening the CRM…");
       ui.endCall.focus();
@@ -164,6 +178,7 @@ function onServerMessage(message: ServerMessage): void {
     case "call_open":
       listening = true;
       setControls("listening");
+      setStatus("In call.");
       ui.textInput.focus();
       break;
     case "say":
@@ -203,14 +218,17 @@ function startCall(): void {
   }
   const key = keyPanelOpen ? ui.key.value.trim() : "";
   showVideo(undefined);
-  // Credentials travel only over an encrypted socket; loopback counts as secure, for development.
-  if (!window.isSecureContext && (accessCode !== undefined || key !== "")) {
+  // A call may carry a code or a key, so none starts over an unencrypted socket, not even one
+  // without them: the server would only ask for one. Loopback counts as secure, for development.
+  if (!window.isSecureContext) {
     showStartMessage(NOT_SECURE);
     return;
   }
-  // The server drops a start it cannot parse, so a key that cannot be right never leaves.
+  // The server closes on a start it cannot parse, without a reason the page could show, so a
+  // key that cannot be right never leaves.
   if (key !== "" && !isWellFormedKey(key)) {
     showStartMessage(KEY_MALFORMED);
+    markKeyInvalid(true);
     ui.key.focus();
     return;
   }
@@ -235,7 +253,6 @@ function startCall(): void {
       },
       frame: (jpeg) => {
         if (connection === own && inCall) {
-          setStatus("In call.");
           frames.show(jpeg, () => {
             send({ type: "frame_ack" });
           });
@@ -282,7 +299,19 @@ function sendTypedText(): void {
   ui.textInput.value = "";
 }
 
+// A full link pasted into the open page changes only the fragment, and the page does not reload.
+window.addEventListener("hashchange", () => {
+  accessCode = takeAccessCode(window.location, window.history) ?? accessCode;
+});
 ui.startCall.addEventListener("click", startCall);
+ui.key.addEventListener("input", () => {
+  markKeyInvalid(false);
+});
+ui.key.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.repeat && !event.isComposing) {
+    startCall();
+  }
+});
 ui.ownKeyToggle.addEventListener("click", () => {
   showKeyPanel(!keyPanelOpen);
   if (keyPanelOpen) {
@@ -302,6 +331,10 @@ document.addEventListener("keydown", (event) => {
   // A held key repeats, and Escape during composition only cancels the composition.
   if (event.key === "Escape" && !event.repeat && !event.isComposing) {
     interrupt();
+  }
+  // Focus moves from Start call to End call and back: a held Enter would press each in turn.
+  if (event.key === "Enter" && event.repeat && event.target instanceof HTMLButtonElement) {
+    event.preventDefault();
   }
 });
 ui.microphoneReason.textContent = "Voice is not connected in this build: type instead.";

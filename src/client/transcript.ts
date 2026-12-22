@@ -3,6 +3,9 @@
 
 export type LineRole = "user" | "agent" | "action" | "system";
 
+/** Colour and side tell the speakers apart on screen; a screen reader hears these words. */
+const SPEAKERS: Partial<Record<LineRole, string>> = { user: "You: ", agent: "Agent: " };
+
 export interface TranscriptLine {
   setText(text: string): void;
   /** Keeps only the part that was spoken and marks the line as interrupted. */
@@ -27,15 +30,24 @@ export class Transcript {
   add(role: LineRole, text: string): TranscriptLine {
     const item = document.createElement("li");
     item.className = role;
-    item.textContent = text;
+    const speaker = SPEAKERS[role];
+    if (speaker !== undefined) {
+      const label = document.createElement("span");
+      label.className = "visually-hidden";
+      label.textContent = speaker;
+      item.append(label);
+    }
+    const words = document.createElement("span");
+    words.textContent = text;
+    item.append(words);
     this.list.append(item);
     this.list.scrollTop = this.list.scrollHeight;
     return {
       setText: (next) => {
-        item.textContent = next;
+        words.textContent = next;
       },
       cutOff: (spoken) => {
-        item.textContent = spoken === "" ? "…" : `${spoken}…`;
+        words.textContent = spoken === "" ? "…" : `${spoken}…`;
         item.classList.add("interrupted");
       },
       setPending: (pending) => {

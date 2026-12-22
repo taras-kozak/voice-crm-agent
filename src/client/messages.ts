@@ -9,13 +9,17 @@ type Refusal = Extract<
 export const REFUSALS: Record<Refusal, string> = {
   denied:
     "This link is incomplete, so the call cannot start. The full link, with its access code, is in the application.",
-  busy: "Other calls are using the demo right now. Please try again in a few minutes.",
+  busy: "Every place for a call is taken right now. If you just ended a call, try again in a few seconds; otherwise in a few minutes.",
   key_required:
     "This demo has no Claude credit of its own right now. To talk to the agent, enter your own Claude API key below.",
   key_rejected: "The Claude API did not accept this key. Check it and try again.",
   budget_spent:
-    "Today's demo budget is used up. You can watch the recorded demo, or talk to the agent on your own Claude API key.",
+    "Today's demo budget is used up. You can talk to the agent on your own Claude API key.",
 };
+
+/** Instead of `REFUSALS.budget_spent` when the page shows the link to the video. */
+export const BUDGET_SPENT_WITH_VIDEO =
+  "Today's demo budget is used up. You can watch the recorded demo, or talk to the agent on your own Claude API key.";
 
 export const ENDINGS: Record<EndReason, string> = {
   user: "Call ended.",

@@ -147,6 +147,8 @@ h2 {
 }
 
 .transcript li {
+  /* Holds the visually hidden speaker label, which would otherwise stretch the page. */
+  position: relative;
   padding: 6px 10px;
   border-radius: 8px;
   overflow-wrap: anywhere;

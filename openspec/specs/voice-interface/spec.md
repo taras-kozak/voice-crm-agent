@@ -55,17 +55,37 @@ The page SHALL open the call only when the user presses Start call, and SHALL sh
 
 #### Scenario: New call right after one ended
 
-- **WHEN** the user ends a call and starts the next one at once
+- **WHEN** the user ends a call and starts the next one at once, and the server has a free place
 - **THEN** the new call opens and stays open
+
+#### Scenario: Ended call still holds the last place
+
+- **WHEN** the user ends a call and starts the next one before the server closed the ended call's browser, and no other place is free
+- **THEN** the server answers `busy`, and the page says that a place is free again a few seconds after a call ended
+
+#### Scenario: Enter held down
+
+- **WHEN** the user starts a call with the Enter key and keeps it down
+- **THEN** one call starts, and the key's repeats do not end it
+
+#### Scenario: Status while the CRM opens
+
+- **WHEN** a frame arrives before the server listens
+- **THEN** the page shows the frame, and the status says that the call is open only once `call_open` arrives
 
 ### Requirement: The access code comes from the link
 
-The page SHALL read the access code from the address fragment (`#code=<code>`), remove it from the address bar, keep it in memory only, and send it in `start_call`; a code longer than 200 characters is not sent, and a `+` in the code stays a `+`. The page MUST NOT send the code or a key from a page that is not a secure context (plain HTTP on a host other than loopback), and SHALL say why. It SHALL tell the user in plain words when the server refuses the call or the day's budget is spent.
+The page SHALL read the access code from the address fragment (`#code=<code>`), remove it from the address bar, keep it in memory only, and send it in `start_call`; a code longer than 200 characters is not sent, and a `+` in the code stays a `+`. It SHALL read the code also when a link with a code is opened in the tab that already shows the page. The page MUST NOT start a call, with or without a code or a key, from a page that is not a secure context (plain HTTP on a host other than loopback), and SHALL say why. It SHALL tell the user in plain words when the server refuses the call or the day's budget is spent.
 
 #### Scenario: Reviewer opens the link
 
 - **WHEN** the page loads from `https://<host>/#code=abc…` and the user presses Start call
 - **THEN** `start_call` carries the code, the address bar no longer shows it, and it is not written to storage
+
+#### Scenario: Full link pasted into the open page
+
+- **WHEN** the page was opened without the code, and the user opens the full link in the same tab and presses Start call
+- **THEN** `start_call` carries the code, and the address bar no longer shows it
 
 #### Scenario: Plain HTTP
 
@@ -80,16 +100,21 @@ The page SHALL read the access code from the address fragment (`#code=<code>`), 
 #### Scenario: Budget spent
 
 - **WHEN** the server answers `budget_spent`
-- **THEN** the page says today's demo budget is used up, shows a link to the recorded video, and shows the field for the visitor's own key
+- **THEN** the page says today's demo budget is used up, shows the field for the visitor's own key, and, when the server sent a web address for the recorded video, shows a link to it
+
+#### Scenario: No recorded video
+
+- **WHEN** the server answers `budget_spent` without a video address
+- **THEN** the page shows no video link, and its message does not speak of a video
 
 #### Scenario: Video address that is not a web address
 
 - **WHEN** the server's video address is `javascript:alert(1)`
-- **THEN** the page shows no video link, because only an `http` or `https` address becomes one
+- **THEN** the page shows no video link and does not speak of a video, because only an `http` or `https` address becomes one
 
 ### Requirement: Field for the visitor's own Claude key
 
-The page SHALL offer a field for the visitor's own Claude API key: shown when the server answers `key_required` or `budget_spent`, and reachable from a link next to Start call otherwise. The field MUST be a password input, the key MUST NOT be written to any browser storage, and the page SHALL clear it when the call ends or the field is closed. A key that cannot be a Claude key (fewer than 20 or more than 300 characters, or a space or a character outside printable ASCII) MUST NOT be sent: the page SHALL say so at once and keep the field open. Next to the field the page SHALL say that the key is sent to this server over HTTPS, used for this call only and not stored, and SHALL advise a key made for this trial with a spend limit, revoked afterwards.
+The page SHALL offer a field for the visitor's own Claude API key: shown when the server answers `key_required` or `budget_spent`, and reachable from a link next to Start call otherwise. The field MUST be a password input, the key MUST NOT be written to any browser storage, and the page SHALL clear it when the call starts or the field is closed; a refused call leaves it in the field, so the visitor can try again. A key that cannot be a Claude key (fewer than 20 or more than 300 characters, or a space or a character outside printable ASCII) MUST NOT be sent: the page SHALL say so at once and keep the field open. Next to the field the page SHALL say that the key is sent to this server over HTTPS, used for this call only and not stored, and SHALL advise a key made for this trial with a spend limit, revoked afterwards.
 
 #### Scenario: Server without a credential
 
@@ -104,21 +129,21 @@ The page SHALL offer a field for the visitor's own Claude API key: shown when th
 #### Scenario: Key that cannot be right
 
 - **WHEN** the user enters `sk-short` in the field and presses Start call
-- **THEN** the page says at once that this is not a Claude API key, keeps the field open, and opens no connection
+- **THEN** the page says at once that this is not a Claude API key, keeps the field open and marked as invalid, and opens no connection
 
-#### Scenario: Call ended
+#### Scenario: Call on the visitor's key
 
-- **WHEN** a call that used the visitor's key ends
+- **WHEN** a call that uses the visitor's key starts, and when it ends
 - **THEN** the field is empty, and local storage and session storage hold nothing from it
 
 ### Requirement: Transcript
 
-The transcript SHALL show the user's lines, the agent's sentences and short action lines ("Filled first name, last name, email"), and SHALL be announced to screen readers. Every line MUST be inserted as text, never as markup. A new call SHALL start with an empty transcript.
+The transcript SHALL show the user's lines, the agent's sentences and short action lines ("Filled first name, last name, email"), and SHALL be announced to screen readers. The text of a user's or agent's line SHALL tell who spoke, also where colour and side are not seen. Every line MUST be inserted as text, never as markup. A new call SHALL start with an empty transcript and an empty text input.
 
 #### Scenario: Screen reader
 
 - **WHEN** a new transcript line appears
-- **THEN** it is inside an `aria-live="polite"` region
+- **THEN** it is inside an `aria-live="polite"` region, and its text names the speaker when the user or the agent spoke
 
 #### Scenario: Markup in CRM text
 
@@ -128,7 +153,7 @@ The transcript SHALL show the user's lines, the agent's sentences and short acti
 #### Scenario: Second call
 
 - **WHEN** the user starts a call after an earlier one ended
-- **THEN** the transcript holds only the new call's lines
+- **THEN** the transcript holds only the new call's lines, and a line left half typed in the earlier call is gone
 
 ### Requirement: Keyboard-operable controls
 

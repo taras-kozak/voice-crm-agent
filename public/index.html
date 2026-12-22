@@ -64,7 +64,7 @@
               autocomplete="off"
               autocapitalize="off"
               spellcheck="false"
-              aria-describedby="key-notice"
+              aria-describedby="start-message key-notice"
             />
             <p id="key-notice" class="hint">
               The key is sent to this server over HTTPS, used for this call only and not stored. Use
@@ -86,7 +86,15 @@
     </main>
 
     <footer class="controls" aria-label="Call controls">
-      <button id="microphone" type="button" aria-pressed="false" disabled>Microphone</button>
+      <button
+        id="microphone"
+        type="button"
+        aria-pressed="false"
+        aria-describedby="microphone-reason"
+        disabled
+      >
+        Microphone
+      </button>
       <span id="microphone-reason" class="hint"></span>
       <form id="text-form" class="text-form">
         <label class="visually-hidden" for="text-input">Type what you would say</label>

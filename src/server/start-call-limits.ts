@@ -1,6 +1,6 @@
 // What a `start_call` may carry. The server's schema and the page share these rules, so the
 // page can tell a visitor at once that a key cannot be right instead of sending a message the
-// server will drop. No dependencies: the page bundle imports this file.
+// server answers by closing the connection. No dependencies: the page bundle imports this file.
 
 /** The access code's length: the configuration refuses a longer one, the page cannot send it. */
 export const MAX_ACCESS_CODE_LENGTH = 200;
