@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { CONTACT_FIELDS } from "../crm/types.ts";
+import { valueProblem } from "../crm/driver.ts";
 import { parseToolCall, TOOL_DEFINITIONS, TOOL_NAMES, type ToolName } from "./tools.ts";
 
 const SAY = "I'm doing that now.";
@@ -82,6 +84,22 @@ describe("parseToolCall", () => {
     const parsed = parseToolCall("fill_form", { say: SAY, fields: { emailAddress: "" } });
 
     expect(parsed.ok).toBe(true);
+  });
+
+  it("accepts a description as long as the driver types, and no longer", () => {
+    const accepts = (length: number) =>
+      parseToolCall("fill_form", { say: SAY, fields: { description: "x".repeat(length) } }).ok;
+
+    expect(accepts(500)).toBe(true);
+    expect(accepts(501)).toBe(false);
+  });
+
+  // A value the driver would not type must be refused before the tool runs.
+  it.each(CONTACT_FIELDS)("refuses a %s too long for the driver", (field) => {
+    const value = field === "emailAddress" ? `anna@${"example.".repeat(70)}com` : "x".repeat(501);
+
+    expect(valueProblem(field, value)).toBeDefined();
+    expect(errorOf("fill_form", { say: SAY, fields: { [field]: value } })).toContain(field);
   });
 
   it("refuses fill_form with no field to fill", () => {

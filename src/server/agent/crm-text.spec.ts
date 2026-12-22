@@ -28,14 +28,11 @@ describe("crmDataBlock", () => {
 
   it("cuts every text to 200 characters with the ellipsis, however deep it sits", () => {
     const long = "a".repeat(500);
+    const cut = `${"a".repeat(199)}…`;
 
-    const result = inside(crmDataBlock({ name: long, existing: [{ name: long }] })) as {
-      name: string;
-      existing: { name: string }[];
-    };
+    const result = inside(crmDataBlock({ name: long, existing: [{ name: long }] }));
 
-    expect(result.name).toHaveLength(200);
-    expect(result.existing[0]?.name).toHaveLength(200);
+    expect(result).toEqual({ name: cut, existing: [{ name: cut }] });
   });
 
   it("keeps a text of 200 characters whole", () => {
@@ -45,9 +42,9 @@ describe("crmDataBlock", () => {
   });
 
   it.each(["😀", "👩‍💻"])("does not split the character %s when it cuts", (character) => {
-    const result = inside(crmDataBlock({ name: character.repeat(300) })) as { name: string };
+    const result = inside(crmDataBlock({ name: character.repeat(300) }));
 
-    expect(result.name).toBe(`${character.repeat(199)}…`);
+    expect(result).toEqual({ name: `${character.repeat(199)}…` });
   });
 
   it("limits the size of a text whose characters carry endless combining marks", () => {
@@ -55,11 +52,10 @@ describe("crmDataBlock", () => {
 
     const result = inside(
       crmDataBlock({ many: marked.repeat(150), one: `Acme e${"\u0301".repeat(100_000)}` }),
-    ) as { many: string; one: string };
+    );
 
     // 39 characters of 51 units each are the most that fit beside the ellipsis.
-    expect(result.many).toBe(`${marked.repeat(39)}…`);
-    expect(result.one).toBe("Acme …");
+    expect(result).toEqual({ many: `${marked.repeat(39)}…`, one: "Acme …" });
   });
 
   it("does not let a value close the block", () => {

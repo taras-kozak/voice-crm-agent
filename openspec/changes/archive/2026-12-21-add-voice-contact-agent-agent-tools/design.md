@@ -6,7 +6,7 @@ Slice 4 of `add-voice-contact-agent`: the agent's parts that need no model. The 
 
 ### One schema per tool
 
-Each tool's input is a zod schema. `z.toJSONSchema` turns it into the definition the model gets, and the same schema checks the call before anything runs, so the two cannot drift apart. The definition carries the same limits the check applies: a pattern for a record id, `minProperties` for at least one field, `additionalProperties: false` for a key the tool does not take. Each schema is strict, so the check refuses an unknown key instead of dropping it. A refused call names the field, so the model can correct it in its next step.
+Each tool's input is a zod schema. `z.toJSONSchema` turns it into the definition the model gets, and the same schema checks the call before anything runs, so the two cannot drift apart. The definition carries the same limits the check applies: a pattern for a record id, the driver's 500 characters for a field value, `minProperties` for at least one field, `additionalProperties: false` for a key the tool does not take. Each schema is strict, so the check refuses an unknown key instead of dropping it. A refused call names the field, so the model can correct it in its next step.
 The tool list is the whole surface the model has in the CRM: there is no tool that edits or deletes a saved record.
 
 ### Save gate in code

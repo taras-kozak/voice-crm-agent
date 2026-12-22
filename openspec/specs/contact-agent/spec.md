@@ -8,7 +8,7 @@ What holds whatever the model does: which tools it has and what a call may conta
 
 ### Requirement: Validated tool input
 
-Every tool input SHALL be described by one schema, from which both the definition sent to the model and the check of a call are made. A call SHALL be accepted only when its input passes the schema; a refused call SHALL get an error that names the problem. Every tool that changes the screen SHALL require a `say` field. The schema SHALL reject an email address that is not in address format and a record id that is not an EspoCRM id.
+Every tool input SHALL be described by one schema, from which both the definition sent to the model and the check of a call are made. A call SHALL be accepted only when its input passes the schema; a refused call SHALL get an error that names the problem. Every tool that changes the screen SHALL require a `say` field. The schema SHALL reject an email address that is not in address format, a record id that is not an EspoCRM id, and a field value longer than the 500 characters the driver types.
 
 #### Scenario: Missing say
 
@@ -19,6 +19,11 @@ Every tool input SHALL be described by one schema, from which both the definitio
 
 - **WHEN** the model calls `fill_form` with email "anna at example dot com"
 - **THEN** the call is refused, and the error names the email field and says it is not a valid address
+
+#### Scenario: Description too long for the form
+
+- **WHEN** the model calls `fill_form` with a description of 501 characters
+- **THEN** the call is refused, and the error names the description
 
 #### Scenario: Tool that does not exist
 

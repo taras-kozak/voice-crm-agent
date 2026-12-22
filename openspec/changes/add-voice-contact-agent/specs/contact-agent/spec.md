@@ -198,7 +198,7 @@ The agent SHALL log for every turn the time from the user's final words to the s
 
 ### Requirement: Validated tool input
 
-The agent MUST parse each tool input with its schema before the tool runs. An input that fails SHALL produce an error `tool_result` that names the problem, and the tool SHALL NOT run. The schema SHALL reject an email address that is not in address format and a record id that is not an EspoCRM id.
+The agent MUST parse each tool input with its schema before the tool runs. An input that fails SHALL produce an error `tool_result` that names the problem, and the tool SHALL NOT run. The schema SHALL reject an email address that is not in address format, a record id that is not an EspoCRM id, and a field value longer than the 500 characters the driver types.
 
 #### Scenario: Missing say
 
@@ -209,6 +209,11 @@ The agent MUST parse each tool input with its schema before the tool runs. An in
 
 - **WHEN** the model calls `fill_form` with email "anna at example dot com"
 - **THEN** the tool does not run, and the `tool_result` says the email is not a valid address
+
+#### Scenario: Description too long for the form
+
+- **WHEN** the model calls `fill_form` with a description of 501 characters
+- **THEN** the tool does not run, and the `tool_result` names the description
 
 #### Scenario: Tool that does not exist
 

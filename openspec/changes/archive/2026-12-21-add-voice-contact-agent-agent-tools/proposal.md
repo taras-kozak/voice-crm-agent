@@ -17,6 +17,6 @@ Slice 4 of `add-voice-contact-agent`, the plan for the voice-driven agent that c
 
 ## Impact
 
-- New code: `src/server/agent/` with four modules and their unit tests. `HIGHLIGHT_TARGETS` in `src/server/crm/types.ts` is exported for the `highlight` tool's schema, and `RECORD_ID` moves there from `driver.ts` for the `open_record` tool's.
+- New code: `src/server/agent/` with four modules and their unit tests. `HIGHLIGHT_TARGETS` in `src/server/crm/types.ts` is exported for the `highlight` tool's schema, and `RECORD_ID` and `MAX_VALUE_LENGTH` move there from `driver.ts` for the schemas of `open_record` and `fill_form`.
 - Nothing calls these modules yet; the placeholder agent still answers calls.
 - No new dependency, no external system.

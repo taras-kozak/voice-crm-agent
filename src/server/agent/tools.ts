@@ -4,7 +4,7 @@
 import type { Anthropic } from "@anthropic-ai/sdk";
 import { z } from "zod";
 
-import { HIGHLIGHT_TARGETS, RECORD_ID } from "../crm/types.ts";
+import { HIGHLIGHT_TARGETS, MAX_VALUE_LENGTH, RECORD_ID } from "../crm/types.ts";
 
 const say = z
   .string()
@@ -27,7 +27,9 @@ const contactFields = z
       .pipe(
         z.union([
           z.literal(""),
-          z.email("is not a valid email address; write it in the form name@example.com"),
+          z
+            .email("is not a valid email address; write it in the form name@example.com")
+            .max(MAX_VALUE_LENGTH),
         ]),
       )
       .optional(),
@@ -37,7 +39,7 @@ const contactFields = z
     addressState: text.optional(),
     addressPostalCode: text.optional(),
     addressCountry: text.optional(),
-    description: z.string().trim().max(2000).optional(),
+    description: z.string().trim().max(MAX_VALUE_LENGTH).optional(),
   })
   .refine((fields) => Object.keys(fields).length > 0, "name at least one field to fill")
   .meta({ minProperties: 1 })
