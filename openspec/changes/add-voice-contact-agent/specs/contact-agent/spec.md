@@ -49,7 +49,7 @@ The agent MUST parse each tool input with its schema before the tool runs. An in
 
 ### Requirement: Read-back comes from the form
 
-The agent SHALL have a `read_back` tool that reads the current form through the driver and sends for speech a sentence the server builds from those values, so the user hears what the form holds and not what the model remembers. The session SHALL record when the page reports that sentence as spoken to its end.
+The agent SHALL have a `read_back` tool that reads the current form through the driver and sends for speech a sentence the server builds from those values, so the user hears what the form holds and not what the model remembers. The server SHALL follow it with a sentence of its own that asks "Shall I save it?". The session SHALL record the read-back as heard only when the page reports both sentences as spoken to their end.
 
 #### Scenario: Read-back after a correction
 
@@ -70,11 +70,22 @@ The `save_contact` tool SHALL require a `user_confirmation` field quoting the us
 3. That message is the latest user message.
 4. That message holds no word of refusal or delay: "no", "not", "don't", "do not", "wait", "stop", "hold", "cancel", "change", "myself".
 5. That message, without case and punctuation, is made only of these words and phrases, with at least one of them, plus the optional "please" and "thanks", and it holds no question mark anywhere: "yes", "yeah", "yep", "sure", "okay", "ok", "correct", "right", "that's right", "looks good", "go ahead", "confirm", "save", "save it", "save the contact".
+6. That message holds a request to save ("save", "save it", "save the contact"), or the agent sent no sentence for speech between the read-back, which ends with the save question, and that message.
 
 #### Scenario: Confirmed
 
 - **WHEN** the read-back was heard to its end, the user then said "Yes, save it", and the model calls `save_contact` with `user_confirmation: "Yes, save it"`
 - **THEN** the driver saves the contact
+
+#### Scenario: Bare yes to the save question
+
+- **WHEN** the read-back and its "Shall I save it?" were heard to their end, the agent said nothing after them, the user then said "Yes", and the model calls `save_contact` with `user_confirmation: "Yes"`
+- **THEN** the driver saves the contact
+
+#### Scenario: Bare yes to another question
+
+- **WHEN** the read-back was heard to its end, the agent then asked "Should I add a phone number?", the user said "Yes", and the model calls `save_contact` with `user_confirmation: "Yes"`
+- **THEN** the save does not run, and the `tool_result` says the message does not answer the save question
 
 #### Scenario: Confirmation older than a correction
 
