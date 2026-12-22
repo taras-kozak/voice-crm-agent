@@ -164,6 +164,7 @@ export class Listener {
     for (const [index, result] of [...event.results].entries()) {
       const text = result[0]?.transcript.trim() ?? "";
       if (text === "") {
+        this.firstHeard.delete(index);
         continue;
       }
       const heardAt = this.firstHeard.get(index) ?? now;
@@ -173,6 +174,12 @@ export class Listener {
         interimSince = Math.min(interimSince, heardAt);
       } else if (index >= event.resultIndex) {
         this.events.final(text, heardAt);
+      }
+    }
+    // The browser can merge results: the next one at this place is new.
+    for (const index of this.firstHeard.keys()) {
+      if (index >= event.results.length) {
+        this.firstHeard.delete(index);
       }
     }
     this.events.interim(interim.join(" "), interimSince);

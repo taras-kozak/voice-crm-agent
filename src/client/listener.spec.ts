@@ -1,0 +1,79 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { Listener } from "./listener.ts";
+
+type Result = [text: string, isFinal: boolean];
+
+let results: (at: number, ...list: Result[]) => void;
+let heard: { text: string; isFinal: boolean; heardAt: number | undefined }[];
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  heard = [];
+  const start = performance.now();
+  class Recognition {
+    continuous = false;
+    interimResults = false;
+    lang = "";
+    onresult: ((event: SpeechRecognitionEvent) => void) | null = null;
+    onerror = null;
+    onend = null;
+    start(): void {
+      results = (at, ...list) => {
+        vi.advanceTimersByTime(start + at - performance.now());
+        const event = {
+          resultIndex: 0,
+          results: list.map(([transcript, isFinal]) =>
+            Object.assign([{ transcript }], { isFinal }),
+          ),
+        };
+        this.onresult?.(event as unknown as SpeechRecognitionEvent);
+      };
+    }
+    abort(): void {
+      this.onresult = null;
+    }
+  }
+  const note = (isFinal: boolean) => (text: string, heardAt: number | undefined) => {
+    if (text !== "") {
+      heard.push({ text, isFinal, heardAt: heardAt === undefined ? undefined : heardAt - start });
+    }
+  };
+  new Listener(Recognition, {
+    interim: note(false),
+    final: note(true),
+    runEnded: () => undefined,
+    failed: () => undefined,
+  }).start();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("Given results that the browser ends long after their words were heard", () => {
+  it("dates several interim results from the first of them", () => {
+    results(0, ["create a", false]);
+    results(500, ["create a", false], ["contact", false]);
+
+    expect(heard.at(-1)).toEqual({ text: "create a contact", isFinal: false, heardAt: 0 });
+  });
+
+  it.each<[string, Result[]]>([
+    ["merges two results into one", [["the first name is Anna", true]]],
+    [
+      "empties a result",
+      [
+        ["the first name is Anna", true],
+        ["", false],
+      ],
+    ],
+  ])("dates what comes next as new when it %s", (_, after) => {
+    results(0, ["the first name", false], ["is Anna", false]);
+    results(1000, ...after);
+
+    results(6000, ["the first name is Anna", true], ["the last name", false]);
+
+    expect(heard.at(-1)).toEqual({ text: "the last name", isFinal: false, heardAt: 6000 });
+  });
+});

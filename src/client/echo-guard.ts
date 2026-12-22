@@ -22,6 +22,8 @@ const ANSWER_WORDS = new Set([
   "ok",
   "no",
   "nope",
+  "nah",
+  "incorrect",
   "not",
   "don't",
   "stop",
@@ -126,20 +128,27 @@ function sentencesOf(agent: AgentSpeech): string[][] {
 /**
  * Where the first answer of the user's own stands in a result, or -1. That the agent said the same
  * word is not enough to make it an echo: a read-back can hold "no" or "stop" too. The agent's
- * comes back beside a word the agent said beside it; alone, only as the beginning of a sentence.
+ * comes back beside a word the agent said beside it. The first word of a sentence is the agent's
+ * whatever follows it while its echo can still arrive: the name after "Okay," is often misheard.
  */
-function ownAnswerAt(words: string[], sentences: string[][]): number {
+function ownAnswerAt(words: string[], agent: AgentSpeech): number {
+  const sentences = sentencesOf(agent);
+  const audible = sentencesOf({
+    ...agent,
+    ended: agent.ended.filter((sentence) => sentence.agoMs <= ECHO_TAIL_MS),
+  });
   return words.findIndex((word, index) => {
     if (!ANSWER_WORDS.has(word)) {
       return false;
     }
     const pairs = [words.slice(Math.max(0, index - 1), index + 1), words.slice(index, index + 2)];
-    const echoed = sentences.some(
-      (sentence) =>
-        (sentence.length === 1 && sentence[0] === word) ||
-        (words.length === 1 && sentence[0] === word) ||
-        pairs.some((pair) => pair.length === 2 && standsIn(pair, sentence)),
-    );
+    const echoed =
+      audible.some((sentence) => sentence[0] === word) ||
+      sentences.some(
+        (sentence) =>
+          (words.length > 1 && sentence.length === 1 && sentence[0] === word) ||
+          pairs.some((pair) => pair.length === 2 && standsIn(pair, sentence)),
+      );
     return !echoed;
   });
 }
@@ -196,7 +205,7 @@ export function userWords(result: string, agent: AgentSpeech): string {
   const heard = tokens.flatMap((token, index) => wordsOf(token).map((word) => ({ word, index })));
   const words = heard.map(({ word }) => word);
   // The user's own answer ends the echo: "no, shall I create this contact" begins with their "no".
-  const answer = ownAnswerAt(words, sentences);
+  const answer = ownAnswerAt(words, agent);
   const before = answer === -1 ? words : words.slice(0, answer);
   const cut = Math.max(
     0,
@@ -263,7 +272,7 @@ export function interruptsAgent(words: string, agent: AgentSpeech): boolean {
   const said = new Set(sentences.flat());
   const own = wordsOf(words);
   return (
-    ownAnswerAt(own, sentences) !== -1 || own.filter((word) => !said.has(word)).length >= USER_WORDS
+    ownAnswerAt(own, agent) !== -1 || own.filter((word) => !said.has(word)).length >= USER_WORDS
   );
 }
 
@@ -277,7 +286,7 @@ export function interruptsAgent(words: string, agent: AgentSpeech): boolean {
  * earlier one. A piece is enough: the recognizer can split a long read-back anywhere. A piece
  * of the sentence that has just ended is not: it can be the answer to a question with options.
  * It is one again when a later sentence was only shown: that one is what the user answers.
- * A result with an answer in it that none of these sentences holds is never an echo: "yes
+ * A result with an answer of the user's own in it (see `ownAnswerAt`) is never an echo: "yes
  * create this contact" over that very question.
  */
 export function isEcho(result: string, agent: AgentSpeech): boolean {
@@ -289,7 +298,7 @@ export function isEcho(result: string, agent: AgentSpeech): boolean {
   const fresh = last !== undefined && last.agoMs <= ECHO_TAIL_MS ? last : undefined;
   const recent = fresh === undefined ? undefined : wordsOf(fresh.text);
   const recentWhole = fresh === undefined ? [] : wholeWordsOf(fresh);
-  if (ownAnswerAt(words, sentencesOf(agent)) !== -1) {
+  if (ownAnswerAt(words, agent) !== -1) {
     return false;
   }
   if (agent.speaking !== undefined) {
