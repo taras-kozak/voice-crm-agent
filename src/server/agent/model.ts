@@ -111,6 +111,12 @@ export function claudeModel(client: Anthropic, config: Config): Model {
         cache_control: { type: "ephemeral" },
         messages: messages as unknown as RequestParams["messages"],
       });
+      // Kept here, one per request: the SDK forgets its `currentMessage` when the stream closes,
+      // even before the reply ended. Every snapshot holds the totals so far, so none is added up.
+      let usage: Usage | undefined;
+      stream.on("streamEvent", (_event, snapshot) => {
+        usage = snapshot.usage;
+      });
       return {
         reply: stream.finalMessage().then((message) => ({
           stopReason: message.stop_reason,
@@ -120,10 +126,7 @@ export function claudeModel(client: Anthropic, config: Config): Model {
         abort: () => {
           stream.abort();
         },
-        tokensSoFar: () => {
-          const usage = stream.currentMessage?.usage;
-          return usage === undefined ? 0 : tokensOf(usage);
-        },
+        tokensSoFar: () => (usage === undefined ? 0 : tokensOf(usage)),
       };
     },
   };

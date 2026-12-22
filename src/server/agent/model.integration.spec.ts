@@ -39,9 +39,12 @@ let api: Server | undefined;
 
 /**
  * The Claude Messages API, as far as one streaming request uses it: it answers each request
- * with these events. A stream without a `message_stop` stays open.
+ * with these events. A stream without a `message_stop` stays open, unless the API cuts it off.
  */
-async function givenApi(events: StreamEvent[]): Promise<ApiRequest[]> {
+async function givenApi(
+  events: StreamEvent[],
+  { cutsOff = false }: { cutsOff?: boolean } = {},
+): Promise<ApiRequest[]> {
   const requests: ApiRequest[] = [];
   api = createServer((request, response) => {
     void text(request).then((body) => {
@@ -58,7 +61,7 @@ async function givenApi(events: StreamEvent[]): Promise<ApiRequest[]> {
       for (const event of events) {
         response.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
       }
-      if (events.at(-1)?.type === "message_stop") {
+      if (cutsOff || events.at(-1)?.type === "message_stop") {
         response.end();
       }
     });
@@ -235,6 +238,35 @@ describe("Given a reply that is still streaming", () => {
       expect(await outcome).toBe("failed");
       await until(() => requests[0]?.closed === true);
       expect(open.tokensSoFar()).toBe(1231);
+    });
+  });
+});
+
+describe("Given an API that closes the stream before the reply ended", () => {
+  const text = block(0, { type: "text", text: "" }, { type: "text_delta", text: "Who is" });
+  const beforeStop = ended("end_turn", { output_tokens: 4 }).slice(0, -1);
+
+  describe.each<{ title: string; events: StreamEvent[]; tokens: number }>([
+    { title: "after the text", events: [started(), ...text], tokens: 1231 },
+    {
+      title: "after the final count of tokens",
+      events: [started(), ...text, ...beforeStop],
+      tokens: 1234,
+    },
+  ])("when it closes $title", ({ events, tokens }) => {
+    it("then the reply fails, and each request knows the tokens it used itself", async () => {
+      await givenApi(events, { cutsOff: true });
+      const model = claudeModel(claudeClient(VISITOR_KEY), loadConfig({}));
+
+      const first = model.request(HISTORY);
+      await expect(first.reply).rejects.toThrow();
+      const second = model.request(HISTORY);
+      const secondBeforeItStarted = second.tokensSoFar();
+      await expect(second.reply).rejects.toThrow();
+
+      expect(first.tokensSoFar()).toBe(tokens);
+      expect(secondBeforeItStarted).toBe(0);
+      expect(second.tokensSoFar()).toBe(tokens);
     });
   });
 });
