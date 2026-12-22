@@ -460,6 +460,17 @@ describe("when the first words of a result arrive while the agent speaks", () =>
     expect(interruptsAgent("no the contact", saving)).toBe(true);
   });
 
+  it("hears a 'no' said over a sentence that begins with one, after the same word as there", () => {
+    const saving: AgentSpeech = {
+      ...speaking("No problem, I'm saving the contact now."),
+      ended: [{ text: "I'm entering the email.", agoMs: 0 }],
+    };
+    const words = "I'm entering the email no problem I'm saving the contact no leave it empty";
+
+    expect(interruptsAgent(words, saving)).toBe(true);
+    expect(userWords(words, saving)).not.toBe("");
+  });
+
   it.each(["no no", "no the contact", "saving the contact no"])(
     "stops the save for %j though the sentence itself begins with 'No'",
     (words) => {
