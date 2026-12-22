@@ -8,6 +8,10 @@ The loop keeps its history in the shape of the Claude Messages API, and `gemini-
 
 `@google/genai` 3.12.0 adds 38 packages, one of them deprecated and one with an install script this repository blocks. The server needs one streaming request and one key check. The wire format was read from the SDK's own types and source, and the answer to an unknown key (400 with `API_KEY_INVALID`, not 401) from the API itself.
 
+### `generateContent`, not the Interactions API
+
+Google recommends its newer Interactions API for new code and calls `generateContent` fully supported. The older one is stateless: the server sends the whole history each time, as it does for Claude, so the history stays append-only. Moving later touches `gemini.ts` and `gemini-model.ts` only.
+
 ### No server key for Gemini
 
 A visitor brings the Gemini key. A server key would open the free tier to other people through this demo, and Google's terms allow only paid use for an app offered to users in the EEA, Switzerland and the UK; the page tells the visitor that.

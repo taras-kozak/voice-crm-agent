@@ -45,8 +45,8 @@ pnpm start
 
 Then open <http://127.0.0.1:3000>. The server needs a Claude credential, given in one of three
 ways: `ant auth login` on the same machine, `ANTHROPIC_API_KEY` in `.env` (copy `.env.example`),
-or a key typed into the page, which may also be a Gemini key. Everything else has a default; `.env.example` lists every setting.
-Run it as a normal user, not as root: Chromium's sandbox stays on, and on Linux Chromium refuses
+or a key typed into the page, which may also be a Gemini key. Everything else has a default;
+`.env.example` lists every setting. Run it as a normal user, not as root: Chromium's sandbox stays on, and on Linux Chromium refuses
 to start as root with it, so no call would open.
 
 Recent Ubuntu versions forbid the user namespaces that sandbox is made of, and then the page opens

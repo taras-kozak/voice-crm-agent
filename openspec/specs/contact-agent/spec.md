@@ -392,4 +392,18 @@ On a visitor's Gemini key the agent SHALL run the same loop, instructions, tools
 #### Scenario: Spent quota
 
 - **WHEN** the Gemini API answers 429
-- **THEN** the agent says that the key has reached its usage limit, the request is not repeated, and the log holds the error's type and status only
+- **THEN** the request is not repeated, and the log holds the error's type and status only
+
+### Requirement: A failed request says what helps
+
+When a request to the model fails, the agent SHALL say so in one short sentence that quotes nothing of the error, and SHALL listen again. On a visitor's key, for Claude or Gemini, the sentence SHALL tell a usage limit (429) from a refusal of the key or its account (400, 401, 402 or 403), and in both cases SHALL offer another key. For any other failure, and for every failure on the server's own credential, it SHALL ask the user to try again in a moment.
+
+#### Scenario: Key without credit
+
+- **WHEN** a request on a visitor's key is answered with 402
+- **THEN** the agent says that the provider refused the request on that key, and to check its credit and limits or call with another key
+
+#### Scenario: Limit on the server's credential
+
+- **WHEN** a request on the server's own credential is answered with 429
+- **THEN** the agent asks the user to try again in a moment, and speaks of no key

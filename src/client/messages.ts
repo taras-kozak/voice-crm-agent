@@ -14,7 +14,7 @@ export const REFUSALS: Record<Refusal, string> = {
   key_required:
     "This demo has no model credit of its own right now. To talk to the agent, choose Claude or Gemini below and enter your own API key.",
   key_rejected:
-    "This key was not accepted. Check the key and the model chosen above it, and try again.",
+    "This key was not accepted. Check the key, its account and the model chosen above it. A new key can take a minute to work.",
   budget_spent:
     "Today's demo budget is used up. You can talk to the agent on your own Claude or Gemini API key.",
 };

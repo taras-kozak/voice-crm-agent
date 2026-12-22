@@ -1,5 +1,6 @@
-// The edge between the agent and the Claude API (`gemini-model.ts` is the one to Gemini). The loop sees a model as something that
-// takes the conversation so far and returns one reply; the tests pass in a scripted one.
+// The edge between the agent and the Claude API (`gemini-model.ts` is the one to Gemini). The
+// loop sees a model as something that takes the conversation so far and returns one reply; the
+// tests pass in a scripted one.
 import type { Anthropic } from "@anthropic-ai/sdk";
 
 import type { VisitorKey } from "../call-agent.ts";

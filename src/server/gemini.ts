@@ -151,11 +151,15 @@ export async function* streamGemini(
  * Listing models is free. The API answers a key it does not know with 400 and the reason
  * `API_KEY_INVALID`, and one it does not let in with 401 or 403.
  */
-export function geminiKeyCheck(log: Logger, apiUrl: string = GEMINI_API): CheckKey {
+export function geminiKeyCheck(
+  log: Logger,
+  apiUrl: string = GEMINI_API,
+  timeoutMs: number = CHECK_TIMEOUT_MS,
+): CheckKey {
   return async (key, signal) => {
     try {
       const response = await send(`${apiUrl}/models?pageSize=1`, key, {
-        signal: AbortSignal.any([signal, AbortSignal.timeout(CHECK_TIMEOUT_MS)]),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
       });
       await response.body?.cancel();
       return "ok";

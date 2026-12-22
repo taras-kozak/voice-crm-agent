@@ -8,7 +8,7 @@ import { geminiModel } from "./agent/gemini-model.ts";
 import { modelForCall } from "./agent/model-for.ts";
 import type { HistoryMessage } from "./agent/model.ts";
 import { SYSTEM_PROMPT } from "./agent/prompt.ts";
-import { TOOL_NAMES } from "./agent/tools.ts";
+import { TOOL_DEFINITIONS, TOOL_NAMES } from "./agent/tools.ts";
 import { loadConfig } from "./config.ts";
 import { CONTACT_FIELDS, HIGHLIGHT_TARGETS } from "./crm/types.ts";
 import { geminiKeyCheck } from "./gemini.ts";
@@ -37,7 +37,9 @@ type Answer =
   | { status: number; type: string; reason?: string }
   /** `tail` is sent as it is, after the pieces. */
   | { chunks: object[]; staysOpen?: boolean; tail?: string }
-  | { drops: true };
+  | { drops: true }
+  | { silent: true }
+  | { redirectTo: string };
 
 let api: Server | undefined;
 let server: TestServer | undefined;
@@ -60,6 +62,13 @@ async function givenApi(...answers: Answer[]): Promise<{ url: string; requests: 
         seen.closed = true;
       });
       if (answer === undefined) {
+        return;
+      }
+      if ("silent" in answer) {
+        return;
+      }
+      if ("redirectTo" in answer) {
+        response.writeHead(307, { Location: answer.redirectTo }).end();
         return;
       }
       if ("drops" in answer) {
@@ -159,7 +168,13 @@ describe("Given the tools as Gemini gets them", () => {
       await modelAt(url).request([QUESTION]).reply;
 
       const sent = requests[0]?.body["tools"] as
-        | { functionDeclarations: { name: string; parametersJsonSchema: object }[] }[]
+        | {
+            functionDeclarations: {
+              name: string;
+              description: string;
+              parametersJsonSchema: object;
+            }[];
+          }[]
         | undefined;
       const tools = sent?.[0]?.functionDeclarations ?? [];
       const schemaOf = (name: string) =>
@@ -179,6 +194,10 @@ describe("Given the tools as Gemini gets them", () => {
       expect(schemaOf("highlight")).toMatchObject({
         properties: { target: { type: "string", enum: [...HIGHLIGHT_TARGETS] } },
       });
+      expect(schemaOf("open_contacts")).toMatchObject({ additionalProperties: false });
+      expect(tools.map((tool) => tool.description)).toEqual(
+        TOOL_DEFINITIONS.map((tool) => tool.description),
+      );
       expect(JSON.stringify(tools)).not.toMatch(/"(pattern|format|const|minLength|maxLength)":/);
     });
   });
@@ -269,13 +288,15 @@ describe("Given a reply that calls two tools", () => {
     functionCall: { id: "call-1", name: "open_contacts", args: { say: "Opening." } },
     thoughtSignature: "signature-1",
   };
+  // The API may sign an empty last part.
+  const signedEnd = { text: "", thoughtSignature: "signature-2" };
   // The API may leave the id out.
   const second = { functionCall: { name: "list_accounts" } };
 
   describe("when the agent sends the results back", () => {
     it("then the reply returns unchanged, signature included, and each result names its tool", async () => {
       const { url, requests } = await givenApi({
-        chunks: [piece([signed]), piece([second]), piece([{ text: "" }], "STOP")],
+        chunks: [piece([signed]), piece([second]), piece([{ text: "" }, signedEnd], "STOP")],
       });
       const model = modelAt(url);
 
@@ -302,7 +323,7 @@ describe("Given a reply that calls two tools", () => {
       ]);
       expect(turns(requests, 2)).toEqual([
         { role: "user", parts: [{ text: "Create a contact" }] },
-        { role: "model", parts: [signed, second] },
+        { role: "model", parts: [signed, second, signedEnd] },
         {
           role: "user",
           parts: [
@@ -406,10 +427,10 @@ describe("Given a reply that does not end", () => {
 });
 
 describe("Given an API that refuses a request", () => {
-  describe("when it is overloaded for a moment", () => {
+  describe.each([408, 500, 502, 503, 504])("when it answers %d once", (status) => {
     it("then the second try gets the reply", async () => {
       const { url, requests } = await givenApi(
-        { status: 503, type: "UNAVAILABLE" },
+        { status, type: "UNAVAILABLE" },
         { chunks: [piece([{ text: "Hi" }], "STOP")] },
       );
 
@@ -461,6 +482,12 @@ describe("Given a visitor's Gemini key", () => {
       logged: 0,
     },
     {
+      title: "the API does not authenticate it",
+      answer: { status: 401, type: "UNAUTHENTICATED" },
+      result: "rejected",
+      logged: 0,
+    },
+    {
       title: "the API does not let it in",
       answer: { status: 403, type: "PERMISSION_DENIED" },
       result: "rejected",
@@ -494,6 +521,64 @@ describe("Given a visitor's Gemini key", () => {
       expect(logs).toHaveLength(logged);
       expect(JSON.stringify(logs)).not.toContain(KEY);
       expect(JSON.stringify(logs)).not.toContain(API_ERROR_TEXT);
+    });
+  });
+});
+
+describe("Given an API address that sends requests on to another host", () => {
+  describe("when a key is checked and a reply is requested", () => {
+    it("then both fail, and the other host never hears of the key", async () => {
+      let heard = 0;
+      const other = createServer((_request, response) => {
+        heard += 1;
+        response.end("{}");
+      });
+      await new Promise<void>((resolve) => {
+        other.listen(0, "127.0.0.1", resolve);
+      });
+      const { url } = await givenApi({
+        redirectTo: `http://127.0.0.1:${(other.address() as AddressInfo).port}/`,
+      });
+
+      const checked = await geminiKeyCheck(() => undefined, url)(KEY, AbortSignal.any([]));
+      const requested = await outcomeOf(modelAt(url).request([QUESTION]).reply);
+      await new Promise((resolve) => {
+        other.close(resolve);
+      });
+
+      expect(checked).toBe("unreachable");
+      expect(requested).not.toBe("replied");
+      expect(heard).toBe(0);
+    });
+  });
+});
+
+describe("Given an API that never answers", () => {
+  describe("when the page leaves during the key check", () => {
+    it("then the check ends, its connection closes, and nothing is logged", async () => {
+      const { url, requests } = await givenApi({ silent: true });
+      const events: string[] = [];
+      const leaving = new AbortController();
+      const result = geminiKeyCheck((event) => events.push(event), url)(KEY, leaving.signal);
+      await until(() => requests.length === 1);
+
+      leaving.abort();
+
+      expect(await result).toBe("unreachable");
+      await until(() => requests[0]?.closed === true);
+      expect(events).toEqual([]);
+    });
+  });
+
+  describe("when the time for a key check or a reply runs out", () => {
+    it("then neither waits any longer", async () => {
+      const { url } = await givenApi({ silent: true });
+
+      const check = geminiKeyCheck(() => undefined, url, 50);
+      const reply = outcomeOf(geminiModel(KEY, loadConfig({}), url, 50).request([QUESTION]).reply);
+
+      expect(await check(KEY, AbortSignal.any([]))).toBe("unreachable");
+      expect(await reply).toEqual({ errorType: "TimeoutError", status: 0 });
     });
   });
 });

@@ -106,7 +106,7 @@ function showKeyPanel(open: boolean): void {
   keyPanelOpen = open;
   if (!open) {
     ui.key.value = "";
-    markKeyInvalid(false);
+    forgetKeyRemark();
   }
   ui.keyPanel.hidden = !open;
   ui.ownKeyToggle.setAttribute("aria-expanded", String(open));

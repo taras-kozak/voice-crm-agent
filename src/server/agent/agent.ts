@@ -82,6 +82,9 @@ const CANNOT_ANSWER = "Sorry, I can't answer right now. Please try again in a mo
 /** The visitor's key ran out of requests or tokens, which can last until the next day. */
 const QUOTA_SPENT =
   "Sorry, I can't answer: this API key has reached its usage limit. Please try again later, or call with another key.";
+/** The API turned the visitor's key or account down: no credit, a spend limit, a region. */
+const KEY_REFUSED =
+  "Sorry, I can't answer: the model's provider refused the request made with your API key. Please check the key's credit and limits, or call with another key.";
 const COULD_NOT_FINISH = "Sorry, I could not finish that step. Could you say that again?";
 /** For a reply without text: the actions before it may all have worked. */
 const WHAT_NEXT = "What would you like to do next?";
@@ -111,6 +114,8 @@ const LIMIT_SENTENCES: Partial<Record<EndReason, string>> = {
   turns: "This call has reached its limit of steps, so I'm ending it.",
   budget: "Today's budget for this demo is used up, so I'm ending the call.",
 };
+
+const KEY_REFUSED_STATUSES: ReadonlySet<number> = new Set([400, 401, 402, 403]);
 
 type Phase = "idle" | "requesting" | "tools" | "speaking" | "ended";
 
@@ -582,9 +587,19 @@ class ContactAgent implements CallAgent {
     const described = describeApiError(error);
     this.deps.log("model_error", { session: this.context.sessionId, ...described });
     this.phase = "idle";
-    const keySpent = described.status === 429 && this.context.visitorKey !== undefined;
-    this.say(keySpent ? QUOTA_SPENT : CANNOT_ANSWER);
+    this.say(this.failureSentence(described.status));
     this.logTurn();
+  }
+
+  /** Trying again in a moment helps with a fault of the API, not with one of the visitor's key. */
+  private failureSentence(status: number): string {
+    if (this.context.visitorKey === undefined) {
+      return CANNOT_ANSWER;
+    }
+    if (status === 429) {
+      return QUOTA_SPENT;
+    }
+    return KEY_REFUSED_STATUSES.has(status) ? KEY_REFUSED : CANNOT_ANSWER;
   }
 
   private async handleReply(reply: ModelReply): Promise<void> {

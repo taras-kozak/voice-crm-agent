@@ -273,7 +273,7 @@ The server MUST NOT send the Claude credential, a visitor's key, raw API errors 
 #### Scenario: API error
 
 - **WHEN** the model API returns an error
-- **THEN** the page receives a short message that the agent cannot answer right now, and the details are only in the server log
+- **THEN** the page receives a short message that the agent cannot answer, and the details are only in the server log
 
 ### Requirement: The browser sandbox stays on
 
@@ -311,7 +311,7 @@ The server SHALL accept in `start_call` an optional API key and the provider it 
 #### Scenario: API error that quotes the request
 
 - **WHEN** the model API answers a request made with a visitor's key with an error
-- **THEN** the page receives the short message that the agent cannot answer right now, and the server log holds the error's type and status without the request's headers
+- **THEN** the page receives a short message that says what the visitor can do and quotes nothing of the error, and the server log holds the error's type and status without the request's headers
 
 #### Scenario: Page leaves during the check
 

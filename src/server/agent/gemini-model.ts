@@ -32,9 +32,12 @@ const SCHEMA_KEYWORDS = new Set([
   "additionalProperties",
 ]);
 
+/** Left out on purpose: `parseToolCall` checks every input against the full schema. */
+const LEFT_OUT = new Set(["const", "format", "pattern", "minLength", "maxLength", "minProperties"]);
+
 /**
- * A tool's input schema with the keywords the API documents. The others (a pattern, a length)
- * are left out rather than risked: `parseToolCall` checks every input against the full schema.
+ * A tool's input schema with keywords the API documents. A keyword that is in no list stops the
+ * server's start: a new tool field must not reach the model with a part of its meaning missing.
  */
 function plainSchema(schema: unknown): Record<string, unknown> {
   const plain: Record<string, unknown> = {};
@@ -54,6 +57,8 @@ function plainSchema(schema: unknown): Record<string, unknown> {
       } else {
         plain[keyword] = options;
       }
+    } else if (!LEFT_OUT.has(keyword)) {
+      throw new Error(`Decide how the schema keyword "${keyword}" reaches Gemini.`);
     }
   }
   return plain;
@@ -138,8 +143,13 @@ function stopReasonOf(finishReason: string, content: readonly ContentBlock[]): s
   return content.some((block) => block.type === "tool_use") ? "tool_use" : "end_turn";
 }
 
-/** Streaming requests on the visitor's key. `apiUrl` points them elsewhere, for tests. */
-export function geminiModel(key: string, config: Config, apiUrl: string = GEMINI_API): Model {
+/** Streaming requests on the visitor's key. Tests point them elsewhere and wait less. */
+export function geminiModel(
+  key: string,
+  config: Config,
+  apiUrl: string = GEMINI_API,
+  timeoutMs: number = REQUEST_TIMEOUT_MS,
+): Model {
   return {
     request(messages) {
       const stop = new AbortController();
@@ -155,7 +165,7 @@ export function geminiModel(key: string, config: Config, apiUrl: string = GEMINI
       let tokens = 0;
 
       async function read(): Promise<ModelReply> {
-        const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
+        const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(timeoutMs)]);
         const parts: GeminiPart[] = [];
         let finishReason: string | undefined;
         const request = { apiUrl, key, model: config.geminiModel, body };

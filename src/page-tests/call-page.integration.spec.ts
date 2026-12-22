@@ -1043,6 +1043,9 @@ describe("Given a server without a credential of its own", () => {
       await $(page, ids.providerGemini).check();
       expect(await $(page, ids.geminiNotice).isVisible()).toBe(true);
       expect(await $(page, ids.claudeNotice).isVisible()).toBe(false);
+      expect(await $(page, ids.providerGemini).getAttribute("aria-describedby")).toBe(
+        ids.geminiNotice,
+      );
       await $(page, ids.key).fill(GEMINI_KEY);
       await startCall(page, started);
 
@@ -1073,6 +1076,43 @@ describe("Given a server without a credential of its own", () => {
       await $(page, ids.startMessage).waitFor({ state: "visible", timeout: 1000 });
       expect(await $(page, ids.key).getAttribute("aria-invalid")).toBe("true");
       expect(sockets).toEqual([]);
+    });
+  });
+
+  describe("when the user enters each kind of key that cannot be right", () => {
+    it("then the page tells them apart: a key of the other provider either way, and no key at all", async () => {
+      const { page } = await open({ hasServerCredential: false });
+      await $(page, ids.ownKeyToggle).click();
+      const remarkOn = async (choice: string, key: string) => {
+        await $(page, choice).check();
+        await $(page, ids.key).fill(key);
+        await $(page, ids.startCall).click();
+        await $(page, ids.startMessage).waitFor({ state: "visible" });
+        return (await $(page, ids.startMessage).textContent()) ?? "";
+      };
+
+      const claudeKey = await remarkOn(ids.providerGemini, VISITOR_KEY);
+      const geminiKey = await remarkOn(ids.providerClaude, GEMINI_KEY);
+      const noKey = await remarkOn(ids.providerClaude, MALFORMED_KEY);
+
+      expect(new Set([claudeKey, geminiKey, noKey]).size).toBe(3);
+      // Each names first whose key it is.
+      expect(claudeKey.indexOf("Claude")).toBeLessThan(claudeKey.indexOf("Gemini"));
+      expect(geminiKey.indexOf("Gemini")).toBeLessThan(geminiKey.indexOf("Claude"));
+    });
+  });
+
+  describe("when the user closes the field after the page refused the key in it", () => {
+    it("then the page takes back what it said about that key", async () => {
+      const { page } = await open({ hasServerCredential: false });
+      await $(page, ids.ownKeyToggle).click();
+      await $(page, ids.key).fill(GEMINI_KEY);
+      await $(page, ids.startCall).click();
+      await $(page, ids.startMessage).waitFor({ state: "visible" });
+
+      await $(page, ids.ownKeyToggle).click();
+
+      expect(await $(page, ids.startMessage).isVisible()).toBe(false);
     });
   });
 

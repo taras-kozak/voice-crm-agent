@@ -6,6 +6,8 @@ The hosted demo has no model credit of its own, so every visitor needs a key, an
 
 - The page offers a choice between Claude and Gemini next to the key field, with a link to where each key is made and what a free Gemini key means.
 - `start_call` names the provider of the key. The key is checked at that provider and the call runs on it there.
+- On either provider the agent now tells a visitor whose key is refused or has reached a limit, instead of asking them to try again in a moment.
+- Some tool descriptions state a limit in words, for both models: the reduced schema does not carry it.
 - The agent's loop, instructions, tools and Save check stay the same; a second model edge translates the conversation for the Gemini API.
 
 ## Capabilities
