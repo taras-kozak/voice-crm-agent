@@ -3,13 +3,15 @@ import { connect as connectTcp, type Socket } from "node:net";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { MAX_FRAME_BYTES, MAX_USER_TEXT } from "./protocol.ts";
+import { MAX_FRAME_BYTES, MAX_USER_TEXT, type ClientMessage } from "./protocol.ts";
 import { createPlaceholderAgent } from "./placeholder-agent.ts";
 import {
   GOODBYE_ID,
   LINK_TO_OUTSIDE,
   OUTSIDE_SCRIPT,
   PAGE_HTML,
+  PAGE_ORIGIN,
+  UNUSED_TYPE_FILE,
   hold,
   startTestServer,
   until,
@@ -19,6 +21,8 @@ import {
 
 const ACCESS_CODE = "c0de-for-the-reviewers-2026";
 const VISITOR_KEY = "sk-ant-visitor-key-for-this-test-only";
+/** Not a key the schema lets through: it has a space inside. */
+const MALFORMED_KEY = VISITOR_KEY.replace("-key-", " key-");
 const VIDEO_URL = "https://video.example.org/demo";
 
 let server: TestServer | undefined;
@@ -48,6 +52,14 @@ function get(
   });
 }
 
+function upgradeRequest(path: string, origin: string | undefined): string {
+  return (
+    `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\n` +
+    "Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+    `Sec-WebSocket-Version: 13\r\n${origin === undefined ? "" : `Origin: ${origin}\r\n`}\r\n`
+  );
+}
+
 /**
  * Sends a WebSocket upgrade over plain TCP and resets the connection at once, before the
  * server's answer is written: what a scanner or a dropped network does.
@@ -56,11 +68,7 @@ function upgradeAndReset(address: string, path: string, origin: string): Promise
   const { hostname, port } = new URL(address);
   return new Promise((resolve) => {
     const socket = connectTcp(Number(port), hostname, () => {
-      socket.write(
-        `GET ${path} HTTP/1.1\r\nHost: ${hostname}\r\nUpgrade: websocket\r\n` +
-          "Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
-          `Sec-WebSocket-Version: 13\r\nOrigin: ${origin}\r\n\r\n`,
-      );
+      socket.write(upgradeRequest(path, origin));
       socket.resetAndDestroy();
       setTimeout(resolve, 5);
     });
@@ -71,20 +79,21 @@ function upgradeAndReset(address: string, path: string, origin: string): Promise
 }
 
 /**
- * A client whose upgrade is refused and that never closes its own side of the connection.
- * Resolves once the refusal has arrived.
+ * Sends a WebSocket upgrade over plain TCP, as a client that is not a browser can, and never
+ * closes its own side of the connection. Resolves with the status once the answer has arrived.
  */
-function refusedAndLeftOpen(address: string): Promise<Socket> {
+function upgradeAndStay(
+  address: string,
+  path: string,
+  origin?: string,
+): Promise<{ status: number; socket: Socket }> {
   const { hostname, port } = new URL(address);
   return new Promise((resolve, reject) => {
     const socket = connectTcp({ port: Number(port), host: hostname, allowHalfOpen: true }, () => {
-      socket.write(
-        `GET /elsewhere HTTP/1.1\r\nHost: ${hostname}\r\nUpgrade: websocket\r\n` +
-          "Connection: Upgrade\r\n\r\n",
-      );
+      socket.write(upgradeRequest(path, origin));
     });
-    socket.once("data", () => {
-      resolve(socket);
+    socket.once("data", (answer) => {
+      resolve({ status: Number(answer.toString().split(" ")[1]), socket });
     });
     socket.once("error", reject);
   });
@@ -166,6 +175,20 @@ describe("Given a local server without an access code", () => {
     });
   });
 
+  describe.each([
+    { title: "without an Origin header", path: "/ws", origin: undefined, refusal: 403 },
+    { title: "on another path", path: "/elsewhere", origin: PAGE_ORIGIN, refusal: 404 },
+  ])("when a client opens a socket $title", ({ path, origin, refusal }) => {
+    it(`then the upgrade is refused with ${refusal}`, async () => {
+      const { address } = await given();
+
+      const { status, socket } = await upgradeAndStay(address, path, origin);
+
+      socket.destroy();
+      expect(status).toBe(refusal);
+    });
+  });
+
   describe("when a page opens the socket and never starts a call", () => {
     it("then no browser is started and the connection is closed", async () => {
       const { connect, crmCalls } = await given({ startCallTimeoutMs: 40 });
@@ -177,9 +200,57 @@ describe("Given a local server without an access code", () => {
     });
   });
 
+  describe("when the CRM login outlasts the time a page has to start its call", () => {
+    it("then the connection stays open and the agent starts after the login", async () => {
+      const login = hold();
+      const { connect, agents } = await given({ startCallTimeoutMs: 200, crmLogin: login.wait });
+      const page = await connect();
+
+      page.send({ type: "start_call" });
+      await page.next("call_started");
+
+      expect(await Promise.race([page.closed, sleep(300)])).toBe("still open");
+      login.release();
+      await until(() => agents[0]?.started === true);
+    });
+  });
+
+  describe("when the agent speaks and acts, and the page reports what was heard", () => {
+    it("then each side gets everything the other sent", async () => {
+      const sentence = { id: "sentence-1", text: "I will add Zoë Müller to the contacts." };
+      const action = "Typed the name Zoë Müller";
+      const interrupt = { spoken: "I will add Zoë", approximate: false };
+      const speechDone = {
+        id: sentence.id,
+        complete: false,
+        spoken: "I will add Zoë Mül",
+        approximate: true,
+      };
+      const { connect, agents } = await given();
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => agents[0]?.started === true);
+
+      agents[0]?.context.port.say(sentence.id, sentence.text);
+      agents[0]?.context.port.action(action);
+      expect(await page.next("say")).toEqual({ type: "say", ...sentence });
+      expect(await page.next("action")).toEqual({ type: "action", text: action });
+      page.send({ type: "interrupt", ...interrupt });
+      page.send({ type: "speech_done", ...speechDone });
+
+      await until(() => agents[0]?.received.length === 2);
+      expect(agents[0]?.interrupts).toEqual([interrupt]);
+      expect(agents[0]?.speechReports).toEqual([speechDone]);
+    });
+  });
+
   describe("when the page sends a message that does not match the schema", () => {
     it.each([
       { title: "a user_text without text", raw: JSON.stringify({ type: "user_text" }) },
+      {
+        title: "a user_text of spaces only",
+        raw: JSON.stringify({ type: "user_text", text: "   " }),
+      },
       {
         title: "a user_text longer than the limit",
         raw: JSON.stringify({ type: "user_text", text: "a".repeat(MAX_USER_TEXT + 1) }),
@@ -314,6 +385,30 @@ describe("Given a local server without an access code", () => {
       expect(logs.find((line) => line.event === "call_closed")?.fields["session"]).toBe(
         agents[0]?.context.sessionId,
       );
+      const next = await connect();
+      next.send({ type: "start_call" });
+      expect(await next.next("call_started")).toBeDefined();
+    });
+  });
+
+  describe("when the page leaves and the agent throws while it is closed", () => {
+    it("then the browser is still closed and the place is free again", async () => {
+      const { connect, crmCalls } = await given({
+        environment: { MAX_CONCURRENT_CALLS: "1" },
+        createAgent: (context) => ({
+          ...createPlaceholderAgent(context),
+          close: () => {
+            throw new Error("agent bug");
+          },
+        }),
+      });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await page.next("say");
+
+      page.close();
+
+      await until(() => crmCalls[0]?.closed === true);
       const next = await connect();
       next.send({ type: "start_call" });
       expect(await next.next("call_started")).toBeDefined();
@@ -511,19 +606,17 @@ describe("Given a local server without an access code", () => {
     });
   });
 
-  describe("when the agent throws while handling a message", () => {
+  describe.each<{ title: string; broken: "start" | "userText" }>([
+    { title: "as it starts", broken: "start" },
+    { title: "while handling a message", broken: "userText" },
+  ])("when the agent throws $title", ({ broken }) => {
     it("then that call ends with an error and the server takes the next call", async () => {
       const { connect } = await given({
-        createAgent: () => ({
-          start: () => undefined,
-          userText: () => {
+        createAgent: (context) => ({
+          ...createPlaceholderAgent(context),
+          [broken]: () => {
             throw new Error("agent bug");
           },
-          interrupt: () => undefined,
-          activity: () => undefined,
-          speechDone: () => undefined,
-          end: async () => undefined,
-          close: () => undefined,
         }),
       });
       const page = await connect();
@@ -553,15 +646,22 @@ describe("Given a local server without an access code", () => {
     });
   });
 
-  describe("when speech recognition keeps hearing the user past the idle period", () => {
-    it("then the call stays open until it goes silent", async () => {
-      const { connect, agents } = await given({ config: { idleMs: 200 } });
+  describe("when the user stays active past the idle period", () => {
+    it.each<{ title: string; message: ClientMessage }>([
+      { title: "speech being recognised", message: { type: "activity" } },
+      { title: "words", message: { type: "user_text", text: "Create a contact" } },
+      {
+        title: "interruptions",
+        message: { type: "interrupt", spoken: "I will", approximate: false },
+      },
+    ])("then $title keep the call open until the user goes silent", async ({ message }) => {
+      const { connect, agents } = await given({ config: { idleMs: 400 } });
       const page = await connect();
       page.send({ type: "start_call" });
       await until(() => agents[0]?.started === true);
 
-      for (let heard = 0; heard < 8; heard += 1) {
-        page.send({ type: "activity" });
+      for (let heard = 0; heard < 12; heard += 1) {
+        page.send(message);
         await sleep(50);
       }
 
@@ -572,11 +672,15 @@ describe("Given a local server without an access code", () => {
 
   describe("when the call reaches its maximum duration", () => {
     it("then the call ends even though the user keeps talking", async () => {
-      const { connect, agents } = await given({ config: { maxCallMs: 60, idleMs: 10_000 } });
+      const { connect, agents } = await given({ config: { maxCallMs: 200, idleMs: 10_000 } });
       const page = await connect();
       page.send({ type: "start_call" });
-      await page.next("call_started");
-      page.send({ type: "user_text", text: "Still here" });
+      await until(() => agents[0]?.started === true);
+
+      for (let said = 0; said < 8; said += 1) {
+        page.send({ type: "user_text", text: "Still here" });
+        await sleep(50);
+      }
 
       const ended = await page.next("call_ended");
 
@@ -632,17 +736,20 @@ describe("Given a local server without an access code", () => {
       await page.frameCount(1);
       page.send({ type: "frame_ack" });
       await page.frameCount(2);
+      const spoken = "Goodbye.";
       page.send({
         type: "speech_done",
         id: GOODBYE_ID,
         complete: true,
-        spoken: "Goodbye.",
+        spoken,
         approximate: false,
       });
 
       expect((await page.next("call_ended")).reason).toBe("user");
       expect(page.frames).toEqual(["frame-1", "frame-2"]);
-      expect(agents[0]?.received).toEqual([`speech_done:${GOODBYE_ID}:true`]);
+      expect(agents[0]?.speechReports).toEqual([
+        { id: GOODBYE_ID, complete: true, spoken, approximate: false },
+      ]);
     });
   });
 
@@ -679,7 +786,7 @@ describe("Given a local server without an access code", () => {
   });
 
   describe("when the page confirms frames that a stalled connection has not delivered", () => {
-    it("then frames are dropped, and the last one arrives without another repaint", async () => {
+    it("then frames are dropped, a sentence still arrives, and so does the last frame", async () => {
       const { connect, crmCalls, agents } = await given();
       const page = await connect();
       page.send({ type: "start_call" });
@@ -694,8 +801,10 @@ describe("Given a local server without an access code", () => {
         page.send({ type: "frame_ack" });
         await until(() => crm?.acks === count);
       }
+      agents[0]?.context.port.say("sentence-1", "I will add the contact.");
       page.resume();
 
+      expect(await page.next("say")).toBeDefined();
       await until(() => page.frames.some((frame) => frame.startsWith(`frame-${repaints}.`)));
       expect(page.frames.length).toBeLessThan(repaints);
       expect(page.frames.at(-1)?.startsWith(`frame-${repaints}.`)).toBe(true);
@@ -805,20 +914,40 @@ describe("Given a server without a Claude credential of its own", () => {
     });
   });
 
-  describe("when a page starts a call with a key the Claude API refuses", () => {
-    it("then the key is rejected before any browser starts, and is not logged", async () => {
+  describe.each([
+    { title: "the Claude API refuses", check: "rejected", answer: "key_rejected" },
+    { title: "the Claude API cannot be asked about", check: "unreachable", answer: "error" },
+  ] as const)("when a page starts a call with a key $title", ({ check, answer }) => {
+    it(`then the page gets only "${answer}", no browser starts, and the key is not logged`, async () => {
       const { connect, crmCalls, logText } = await given({
         hasServerCredential: false,
-        keyCheck: () => "rejected",
+        keyCheck: () => check,
       });
       const page = await connect();
 
       page.send({ type: "start_call", key: VISITOR_KEY });
 
-      await page.next("key_rejected");
       await page.closed;
+      expect(page.messages.map((message) => message.type)).toEqual([answer]);
       expect(crmCalls).toHaveLength(0);
       expect(logText()).not.toContain(VISITOR_KEY);
+    });
+  });
+
+  describe("when a page starts a call with a malformed key", () => {
+    it("then the key is not checked, no browser starts, and the key is not logged", async () => {
+      const { connect, crmCalls, keysChecked, logText } = await given({
+        hasServerCredential: false,
+        keyCheck: () => "rejected",
+      });
+      const page = await connect();
+
+      page.send({ type: "start_call", key: MALFORMED_KEY });
+
+      await page.closed;
+      expect(keysChecked).toHaveLength(0);
+      expect(crmCalls).toHaveLength(0);
+      expect(logText()).not.toContain(MALFORMED_KEY);
     });
   });
 
@@ -839,6 +968,27 @@ describe("Given a server without a Claude credential of its own", () => {
       await until(() => keysChecked.length === 1);
 
       page.close();
+
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(crmCalls).toHaveLength(0);
+    });
+
+    it("then no browser is started even when the key turns out to be good", async () => {
+      const answer = hold();
+      const { connect, crmCalls, keysChecked, logs } = await given({
+        hasServerCredential: false,
+        keyCheck: async () => {
+          await answer.wait;
+          return "ok" as const;
+        },
+      });
+      const page = await connect();
+      page.send({ type: "start_call", key: VISITOR_KEY });
+      await until(() => keysChecked.length === 1);
+
+      page.close();
+      await until(() => logs.some((line) => line.event === "connection_closed"));
+      answer.release();
 
       await until(() => logs.some((line) => line.event === "call_closed"));
       expect(crmCalls).toHaveLength(0);
@@ -875,7 +1025,7 @@ describe("Given a server whose daily budget is spent", () => {
 
 describe("Given the page's files", () => {
   describe("when a browser asks for the page", () => {
-    it("then it gets the page, with scripts and styles limited to this origin", async () => {
+    it("then it gets the page, limited to its own scripts and styles, able to show frames, and closed to framing", async () => {
       const { address } = await given();
 
       const response = await get(address, "/");
@@ -883,16 +1033,22 @@ describe("Given the page's files", () => {
       expect(response.status).toBe(200);
       expect(response.body).toBe(PAGE_HTML);
       expect(response.headers["x-content-type-options"]).toBe("nosniff");
-      expect(response.headers["content-security-policy"]).toContain("script-src 'self'");
-      expect(response.headers["content-security-policy"]).toContain("style-src 'self'");
+      const policy = response.headers["content-security-policy"];
+      expect(policy).toContain("script-src 'self'");
+      expect(policy).toContain("style-src 'self'");
+      expect(policy).toContain("img-src 'self' blob:");
+      expect(policy).toContain("frame-ancestors 'none'");
     });
   });
 
   describe("when a browser asks for a script in the page's folder", () => {
-    it("then it gets it", async () => {
+    it("then it gets it, as a script", async () => {
       const { address } = await given();
 
-      expect((await get(address, "/app.js")).status).toBe(200);
+      const response = await get(address, "/app.js");
+
+      expect(response.status).toBe(200);
+      expect(response.headers["content-type"]).toContain("text/javascript");
     });
   });
 
@@ -901,6 +1057,8 @@ describe("Given the page's files", () => {
     `/%2e%2e/${OUTSIDE_SCRIPT}`,
     `/..%2f${OUTSIDE_SCRIPT}`,
     `/${LINK_TO_OUTSIDE}`,
+    `/${UNUSED_TYPE_FILE}`,
+    "/missing.js",
     "/%00",
   ])("when a client asks for %s", (path) => {
     it("then the answer is 404", async () => {
@@ -926,12 +1084,12 @@ describe("Given the page's files", () => {
   describe("when a client keeps a refused connection open", () => {
     it("then the server can still shut down", async () => {
       const running = await given();
-      const client = await refusedAndLeftOpen(running.address);
+      const { socket } = await upgradeAndStay(running.address, "/elsewhere");
       server = undefined;
 
       const outcome = await Promise.race([running.close().then(() => "closed"), sleep(1000)]);
 
-      client.destroy();
+      socket.destroy();
       expect(outcome).toBe("closed");
     });
   });

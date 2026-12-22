@@ -40,7 +40,7 @@ describe("CallSlots", () => {
 
 describe("DailyBudget", () => {
   const noon = Date.UTC(2026, 11, 21, 12);
-  const day = 24 * 60 * 60 * 1000;
+  const midnight = Date.UTC(2026, 11, 22);
 
   it("is spent once the day's tokens reach the limit", () => {
     const budget = new DailyBudget(1000, () => noon);
@@ -54,13 +54,26 @@ describe("DailyBudget", () => {
   });
 
   it("starts again at midnight UTC", () => {
-    let now = noon;
+    let now = midnight - 1;
     const budget = new DailyBudget(1000, () => now);
-    budget.add(5000);
+    budget.add(1000);
 
-    now = noon + day;
+    const before = budget.spent();
+    now = midnight;
 
+    expect(before).toBe(true);
     expect(budget.spent()).toBe(false);
+  });
+
+  it("counts tokens added after midnight for the new day", () => {
+    let now = midnight - 60_000;
+    const budget = new DailyBudget(1000, () => now);
+    budget.add(1);
+
+    now = midnight + 60_000;
+    budget.add(1000);
+
+    expect(budget.spent()).toBe(true);
   });
 
   it("is spent from the start when the limit is zero", () => {

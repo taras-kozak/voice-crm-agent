@@ -20,13 +20,18 @@ import { createCallServer } from "../server.ts";
 import { InMemoryCrm } from "./in-memory-crm.ts";
 
 /** The origin the test page claims; the server under test allows exactly this one. */
-const PAGE_ORIGIN = "http://page.test";
+export const PAGE_ORIGIN = "http://page.test";
 export const PAGE_HTML = "<!doctype html><title>test page</title>";
 const PAGE_SCRIPT = "export {};";
 /** A file next to the page's folder, which no request may reach. */
 export const OUTSIDE_SCRIPT = "outside.js";
 /** A link in the page's folder that points at the file outside it. */
 export const LINK_TO_OUTSIDE = "linked.js";
+/** A file in the page's folder of a type the page does not use. */
+export const UNUSED_TYPE_FILE = "notes.txt";
+
+/** Below Vitest's own limit of 5 s, so a wait that fails says what it waited for. */
+const WAIT_TIMEOUT_MS = 4000;
 
 interface LogLine {
   event: string;
@@ -110,10 +115,20 @@ class FakeCrmCall implements CrmCall {
 /** The id of the sentence a goodbye-saying agent speaks when the call ends. */
 export const GOODBYE_ID = "goodbye";
 
+interface SpeechReport {
+  id: string;
+  complete: boolean;
+  spoken: string;
+  approximate: boolean;
+}
+
 /** An agent that only records what the session passes to it. */
 class RecordingAgent implements CallAgent {
   readonly context: AgentContext;
   readonly received: string[] = [];
+  /** Every speech report and interrupt in full, for tests about the spoken part. */
+  readonly speechReports: SpeechReport[] = [];
+  readonly interrupts: Omit<SpeechReport, "id" | "complete">[] = [];
   started = false;
   closed = false;
   endedFor: EndReason | undefined;
@@ -134,16 +149,18 @@ class RecordingAgent implements CallAgent {
     this.received.push(`user_text:${text}`);
   }
 
-  interrupt(spoken: string): void {
+  interrupt(spoken: string, approximate: boolean): void {
     this.received.push(`interrupt:${spoken}`);
+    this.interrupts.push({ spoken, approximate });
   }
 
   activity(): void {
     this.received.push("activity");
   }
 
-  speechDone(id: string, complete: boolean): void {
+  speechDone(id: string, complete: boolean, spoken: string, approximate: boolean): void {
     this.received.push(`speech_done:${id}:${String(complete)}`);
+    this.speechReports.push({ id, complete, spoken, approximate });
     if (id === GOODBYE_ID) {
       this.goodbyeSpoken?.();
     }
@@ -232,6 +249,7 @@ class TestPage {
   async next<T extends ServerMessage["type"]>(
     type: T,
   ): Promise<Extract<ServerMessage, { type: T }>> {
+    const deadline = Date.now() + WAIT_TIMEOUT_MS;
     for (;;) {
       const found = this.messages.find((message) => message.type === type);
       if (found !== undefined) {
@@ -240,14 +258,15 @@ class TestPage {
       if (this.socket.readyState === WebSocket.CLOSED) {
         throw new Error(`The socket closed before "${type}" arrived.`);
       }
-      await this.change();
+      await this.change(`"${type}"`, deadline);
     }
   }
 
   /** Waits until the page holds this many frames. */
   async frameCount(count: number): Promise<void> {
+    const deadline = Date.now() + WAIT_TIMEOUT_MS;
     while (this.frames.length < count) {
-      await this.change();
+      await this.change(`frame number ${count}`, deadline);
     }
   }
 
@@ -264,9 +283,23 @@ class TestPage {
     this.socket.resume();
   }
 
-  private change(): Promise<void> {
-    return new Promise((resolve) => {
-      this.waiters.add(resolve);
+  /** Resolves on the next message, frame or close; rejects once the deadline has passed. */
+  private change(awaited: string, deadline: number): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const waiter = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        this.waiters.delete(waiter);
+        const types = this.messages.map((message) => message.type).join(", ");
+        reject(
+          new Error(
+            `Timed out waiting for ${awaited}. Received: [${types}], ${this.frames.length} frames.`,
+          ),
+        );
+      }, deadline - Date.now());
+      this.waiters.add(waiter);
     });
   }
 
@@ -297,12 +330,14 @@ export interface TestServer {
 }
 
 export async function startTestServer(options: TestServerOptions = {}): Promise<TestServer> {
-  // The page's folder, with a script in it, another right outside it, and a link to that one.
+  // The page's folder, with a script and a text file in it, another script right outside it, and
+  // a link to that one.
   const root = await mkdtemp(path.join(tmpdir(), "voice-crm-"));
   const publicDir = path.join(root, "public");
   await mkdir(publicDir);
   await writeFile(path.join(publicDir, "index.html"), PAGE_HTML);
   await writeFile(path.join(publicDir, "app.js"), PAGE_SCRIPT);
+  await writeFile(path.join(publicDir, UNUSED_TYPE_FILE), "notes");
   await writeFile(path.join(root, OUTSIDE_SCRIPT), PAGE_SCRIPT);
   await symlink(path.join(root, OUTSIDE_SCRIPT), path.join(publicDir, LINK_TO_OUTSIDE));
   const config: Config = {
@@ -393,9 +428,13 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
   };
 }
 
-/** Resolves when the condition holds; a test's own timeout bounds the wait. */
+/** Resolves when the condition holds; the error of a wait that failed quotes the condition. */
 export async function until(condition: () => boolean): Promise<void> {
+  const deadline = Date.now() + WAIT_TIMEOUT_MS;
   while (!condition()) {
+    if (Date.now() > deadline) {
+      throw new Error(`Timed out waiting until ${String(condition)}`);
+    }
     await new Promise((resolve) => {
       setTimeout(resolve, 2);
     });

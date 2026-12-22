@@ -1,13 +1,15 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { connectClaude } from "./claude.ts";
 import { until } from "./testing/harness.ts";
 
 const SERVER_KEY = "sk-ant-server-key-for-this-test-only";
 const VISITOR_KEY = "sk-ant-visitor-key-for-this-test-only";
+/** The text of every error the fake API answers with. */
+const API_ERROR_TEXT = "api-error-text-for-this-test-only";
 
 interface LogLine {
   event: string;
@@ -36,7 +38,7 @@ async function givenApi(status: number): Promise<FakeApi> {
     const body =
       current === 200
         ? { data: [], has_more: false, first_id: null, last_id: null }
-        : { type: "error", error: { type: "api_error", message: "test" } };
+        : { type: "error", error: { type: "api_error", message: API_ERROR_TEXT } };
     response.writeHead(current, { "Content-Type": "application/json" }).end(JSON.stringify(body));
   });
   await new Promise<void>((resolve) => {
@@ -62,6 +64,7 @@ function connect(fake: FakeApi, logs: LogLine[]) {
 }
 
 afterEach(async () => {
+  vi.useRealTimers();
   await new Promise((resolve) => {
     api?.close(resolve);
     api?.closeAllConnections();
@@ -108,6 +111,7 @@ describe("Given a server with a working credential", () => {
     it.each([
       { status: 200, result: "ok" },
       { status: 401, result: "rejected" },
+      { status: 403, result: "rejected" },
       { status: 503, result: "unreachable" },
     ])("then an answer of $status means $result, asked with that key only", async (row) => {
       const fake = await givenApi(200);
@@ -120,7 +124,7 @@ describe("Given a server with a working credential", () => {
       expect(fake.keysSeen).toEqual([SERVER_KEY, VISITOR_KEY]);
     });
 
-    it("then a check that got no verdict is logged with its status and without the key", async () => {
+    it("then a check that got no verdict is logged with its status, without the key or the API's text", async () => {
       const fake = await givenApi(200);
       const logs: LogLine[] = [];
       const claude = await connect(fake, logs);
@@ -131,21 +135,41 @@ describe("Given a server with a working credential", () => {
       expect(logs.map((line) => line.event)).toEqual(["visitor_key_unchecked"]);
       expect(logs[0]?.fields["status"]).toBe(503);
       expect(JSON.stringify(logs)).not.toContain(VISITOR_KEY);
+      expect(JSON.stringify(logs)).not.toContain(API_ERROR_TEXT);
     });
   });
 });
 
 describe("Given a key check the Claude API does not answer", () => {
   describe("when the call it belongs to is gone", () => {
-    it("then the check stops at once", async () => {
+    it("then the check stops at once and is not logged as a failure", async () => {
       const fake = await givenApi(200);
-      const claude = await connect(fake, []);
+      const logs: LogLine[] = [];
+      const claude = await connect(fake, logs);
       fake.answer(0);
       const leaving = new AbortController();
 
       const result = claude.checkKey(VISITOR_KEY, leaving.signal);
       await until(() => fake.keysSeen.length === 2);
       leaving.abort();
+
+      expect(await result).toBe("unreachable");
+      expect(logs).toEqual([]);
+    });
+  });
+
+  describe("when 10 seconds have passed", () => {
+    it("then the check gives up", async () => {
+      const fake = await givenApi(200);
+      const claude = await connect(fake, []);
+      fake.answer(0);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+      const result = claude.checkKey(VISITOR_KEY, AbortSignal.any([]));
+      await vi.waitFor(() => {
+        expect(fake.keysSeen).toHaveLength(2);
+      });
+      await vi.advanceTimersByTimeAsync(10_000);
 
       expect(await result).toBe("unreachable");
     });
