@@ -16,6 +16,7 @@ describe("takeAccessCode", () => {
     { title: "a plain code", hash: "#code=abc-123_X", code: "abc-123_X" },
     { title: "a code after another pair", hash: "#lang=en&code=abc", code: "abc" },
     { title: "a percent-encoded code", hash: "#code=a%2Db", code: "a-b" },
+    { title: "a code with an equals sign", hash: "#code=a=b", code: "a=b" },
     { title: "a plus sign, kept as it is", hash: "#code=a+b", code: "a+b" },
     { title: "broken percent-encoding, kept as it is", hash: "#code=a%ZZ", code: "a%ZZ" },
     {
