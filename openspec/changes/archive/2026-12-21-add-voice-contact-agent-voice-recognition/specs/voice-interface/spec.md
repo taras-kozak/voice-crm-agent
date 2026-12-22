@@ -11,12 +11,12 @@ While the agent speaks, the page SHALL ignore recognition results, interim and f
 
 #### Scenario: Echo that arrives late
 
-- **WHEN** the agent finished saying "Shall I create this contact?" and half a second later the recognizer returns the final result "shall I create this contact"
+- **WHEN** the agent finished saying "Shall I save it?" and half a second later the recognizer returns the final result "shall I save it"
 - **THEN** no `user_text` is sent
 
 #### Scenario: Short answer right after a question
 
-- **WHEN** the agent finished saying "Shall I create this contact?" and half a second later the recognizer returns the final result "save it"
+- **WHEN** the agent finished saying "Shall I save it?" and half a second later the recognizer returns the final result "save it"
 - **THEN** the result passes the guard and the server receives `user_text` "save it"
 
 #### Scenario: User repeats part of the agent's words
