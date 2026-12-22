@@ -136,6 +136,15 @@ describe("compareSnapshots", () => {
     expect(compareSnapshots(form, stored)).toEqual([]);
   });
 
+  it("names the account when one name with a comma came back as two accounts", () => {
+    const form = snapshot({}, ["Alpha, Beta"]);
+    const stored = snapshot({}, ["Alpha", "Beta"]);
+
+    expect(compareSnapshots(form, stored).map((difference) => difference.field)).toEqual([
+      "account",
+    ]);
+  });
+
   it("names the account when the link was not stored", () => {
     expect(compareSnapshots(snapshot({}, ["Stratabiz"]), snapshot({}))).toEqual([
       { field: "account", form: "Stratabiz", stored: "" },

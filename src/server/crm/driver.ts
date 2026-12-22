@@ -157,10 +157,18 @@ export function compareSnapshots(
       differences.push({ field, form: formValue, stored: storedValue });
     }
   }
-  const formAccounts = form.accounts.toSorted().join(", ");
-  const storedAccounts = stored.accounts.toSorted().join(", ");
-  if (formAccounts !== storedAccounts) {
-    differences.push({ field: "account", form: formAccounts, stored: storedAccounts });
+  const formAccounts = form.accounts.toSorted();
+  const storedAccounts = stored.accounts.toSorted();
+  // Compared as lists: joined, "Alpha, Beta" and "Alpha" + "Beta" would look the same.
+  const sameAccounts =
+    formAccounts.length === storedAccounts.length &&
+    formAccounts.every((name, index) => name === storedAccounts[index]);
+  if (!sameAccounts) {
+    differences.push({
+      field: "account",
+      form: formAccounts.join(", "),
+      stored: storedAccounts.join(", "),
+    });
   }
   return differences;
 }
@@ -261,9 +269,10 @@ export class EspoDriver implements CrmDriver {
     return this.attempt("open the Contacts list", signal, async () => {
       if (this.hash() !== LIST_HASH) {
         await this.click(this.page.locator(NAVBAR_CONTACTS).first());
-        await this.leaveForm(LIST_HASH, () => this.listShown());
       }
-      await this.page.locator(CREATE_BUTTON).waitFor({ state: "visible" });
+      // Also at the list's address: a move that failed half-way can leave the form, or its
+      // question, on screen there.
+      await this.leaveForm(LIST_HASH, () => this.listShown());
       return { ok: true, page: this.describePage() };
     });
   }
@@ -563,9 +572,10 @@ export class EspoDriver implements CrmDriver {
         } else {
           await this.page.evaluate(setHashScript(target));
         }
-        // From a changed form EspoCRM first asks whether to drop the changes.
-        await this.leaveForm(target, () => this.recordShown());
       }
+      // From a changed form EspoCRM first asks whether to drop the changes. Checked at the
+      // record's address too: a move that failed half-way can leave the form there.
+      await this.leaveForm(target, () => this.recordShown());
       const title = this.page.locator(RECORD_TITLE);
       await title.waitFor({ state: "visible" });
       await this.point(title);

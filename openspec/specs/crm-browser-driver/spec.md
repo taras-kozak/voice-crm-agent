@@ -54,6 +54,11 @@ The driver SHALL provide these actions: open the Contacts list, start a new cont
 - **WHEN** `openContacts`, `cancel` or `openRecord` is called while the form holds changes, and EspoCRM asks whether to leave it
 - **THEN** the question is answered yes, and the action succeeds only once the Contacts list, or the record view with no form field left, is shown
 
+#### Scenario: Address already at the destination
+
+- **WHEN** `openContacts` or `openRecord` is called while the address already names its destination, but an earlier move stopped half-way and the form, or its question, is still on screen
+- **THEN** the question is answered yes, and the action succeeds only once that destination is shown
+
 ### Requirement: Filling a field replaces its value
 
 `fillForm` SHALL clear a field before typing into it, so the field holds exactly the new value, and SHALL clear a field that receives an empty value.
