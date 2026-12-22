@@ -250,7 +250,7 @@ The page SHALL turn the user's speech into text with the browser's speech recogn
 
 ### Requirement: The user is heard to the end
 
-The browser ends a result at every pause. The page SHALL join the results that follow each other into one `user_text` and one line, and SHALL send it once the user has said nothing more for 0.7 seconds, or for 1.5 seconds after words a sentence does not end with, such as "her email is". When the page records the microphone, the silence is measured there, and words still being recognized are sent too: the browser can take seconds to end a result. What the browser returns for them later SHALL NOT be sent again. Without a recording, or when the microphone never falls silent, the time counts from the browser's final result, and words still being recognized SHALL hold the message back. It SHALL be sent without waiting when it is an answer of one or two words, such as "yes" or "no", when it spans more than 25 seconds or is longer than one message, when the user turns the microphone off, and before a typed line. While it waits the page SHALL report recognition activity. The agent still stops at the first words, as "Barge-in stops speech locally" says.
+The browser ends a result at every pause. The page SHALL join the results that follow each other into one `user_text` and one line, and SHALL send it once the user has said nothing more for 0.7 seconds, or for 1.5 seconds after words a sentence does not end with, such as "her email is". When the page records the microphone, the silence is measured there, and words still being recognized are sent too: the browser can take seconds to end a result. What the browser returns for them later SHALL NOT be sent again, also when it corrected them or ends them one by one; words the recording cannot hold, and a refusal the sent words lack, SHALL be sent. A voice too quiet for the microphone's level counts as speech as long as the browser returns new words. Without a recording, or when the microphone never falls silent, the time counts from the browser's final result, and words still being recognized SHALL hold the message back. It SHALL be sent without waiting when it is an answer of one or two words, such as "yes" or "no", when it spans more than 25 seconds or is longer than one message, when the user turns the microphone off, and before a typed line. While it waits the page SHALL report recognition activity. The agent still stops at the first words, as "Barge-in stops speech locally" says.
 
 #### Scenario: Everything in one go, with a pause
 
@@ -261,6 +261,11 @@ The browser ends a result at every pause. The page SHALL join the results that f
 
 - **WHEN** the page records the microphone, the user falls silent, and the browser's final result comes 2 seconds later
 - **THEN** the server receives the words before that result, and nothing for it
+
+#### Scenario: Quiet voice after a pause
+
+- **WHEN** the browser returns "her email is anna@example.com" after a pause, and the microphone's level stays that of silence
+- **THEN** the server receives one `user_text` with the words before and after the pause
 
 #### Scenario: Unfinished sentence
 

@@ -826,7 +826,7 @@ describe("Given a call in which the agent has just asked a question", () => {
 describe("Given a call in which the browser cannot voice the agent's question", () => {
   const answer = "shall I create this contact";
   /** What the server got for a question that was only shown, and then for the answer to it. */
-  const questionThenAnswer = ["speech_done:s1:true", "interrupt:", `user_text:${answer}`];
+  const questionThenAnswer = ["speech_done:s1:true", `user_text:${answer}`];
 
   describe("when the voice fails before it starts and the user answers with the question's words", () => {
     it("then the question still counts as spoken for the server, and the answer reaches it", async () => {
@@ -922,21 +922,22 @@ describe("Given a call in which the browser cannot voice the agent's question", 
       expect(await received(page, started)).toEqual([
         "speech_done:s1:true",
         "speech_done:s2:true",
-        "interrupt:",
         `user_text:${answer}`,
       ]);
     });
   });
 });
 
-describe("Given a call in which the agent works in silence", () => {
+describe("Given a call in which the agent works on a permission to save, in silence", () => {
   describe("when the user says a correction", () => {
     it("then the agent is told to wait at the first words, once, and gets the words when the user is done", async () => {
       const { page, server: started } = await openPage();
+      await hear(page, "yes", "final");
+      await until(() => started.agents[0]?.received.includes("user_text:yes") === true);
 
       await hear(page, "wait it's", "interim");
       await until(() => started.agents[0]?.received.includes("interrupt:") === true);
-      expect(userTexts(started)).toEqual([]);
+      expect(userTexts(started)).toEqual(["yes"]);
       await hear(page, "Wait, it's Hanna", "final");
 
       await until(
