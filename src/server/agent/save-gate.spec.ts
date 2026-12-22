@@ -2,12 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import { checkSave, type SaveGateState } from "./save-gate.ts";
 
-/** A call in which the form was read back to its end, and the user then said these things. */
+/** A call in which the read-back and its save question were heard, and the user then said these things. */
 function afterReadBack(...said: string[]): SaveGateState {
   return {
     formVersion: 3,
     readBack: { formVersion: 3, userMessagesBefore: 1 },
     userMessages: ["Create a contact called Anna Kovalenko", ...said],
+    answersSaveQuestion: true,
   };
 }
 
@@ -70,6 +71,7 @@ describe("checkSave", () => {
       formVersion: 3,
       readBack: { formVersion: 3, userMessagesBefore: 2 },
       userMessages: ["Create a contact", "Save it"],
+      answersSaveQuestion: false,
     };
 
     expect(reasonFor(state, "Save it")).toBe("not_latest");
@@ -155,6 +157,26 @@ describe("checkSave", () => {
     expect(reasonFor(afterReadBack(said), said)).toBe("allowed");
   });
 
+  describe("when the agent said something else after the save question", () => {
+    it.each(["Yes", "Okay, thanks", "Go ahead", "Do it", "That's correct"])(
+      "refuses %j, which may answer that instead",
+      (said) => {
+        const state: SaveGateState = { ...afterReadBack(said), answersSaveQuestion: false };
+
+        expect(reasonFor(state, said)).toBe("other_question");
+      },
+    );
+
+    it.each(["Save it", "Yes, save the contact", "Okay, save"])(
+      "allows %j, which asks for the save itself",
+      (said) => {
+        const state: SaveGateState = { ...afterReadBack(said), answersSaveQuestion: false };
+
+        expect(reasonFor(state, said)).toBe("allowed");
+      },
+    );
+  });
+
   it("refuses a quote that is not itself the permission", () => {
     const state = afterReadBack("Save it");
 
@@ -169,6 +191,12 @@ describe("checkSave", () => {
     ["the answer was unclear", afterReadBack("Hmm, maybe"), "Hmm, maybe", false],
     ["the quote was never said", afterReadBack("Hmm"), "Yes", false],
     ["the quote is not the latest message", afterReadBack("Yes", "Hmm"), "Yes", false],
+    [
+      "the yes may answer another question",
+      { ...afterReadBack("Yes"), answersSaveQuestion: false },
+      "Yes",
+      false,
+    ],
   ])(
     "when %s, tells the model whether to call read_back again",
     (_case, state: SaveGateState, quote, again) => {

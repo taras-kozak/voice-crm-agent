@@ -9,6 +9,11 @@ export interface SaveGateState {
   readBack: HeardReadBack | undefined;
   /** Every user message of the call, in the order received. */
   userMessages: string[];
+  /**
+   * True when the agent said nothing between the save question that ends the heard read-back
+   * and the latest user message, so that message can only be the answer to it.
+   */
+  answersSaveQuestion: boolean;
 }
 
 interface HeardReadBack {
@@ -23,7 +28,8 @@ type RefusalReason =
   | "form_changed"
   | "quote_not_found"
   | "not_latest"
-  | "not_a_confirmation";
+  | "not_a_confirmation"
+  | "other_question";
 
 export type SaveDecision =
   | { allowed: true }
@@ -80,6 +86,8 @@ const FILLER_WORDS = new Set([
   "everything",
   "thing",
 ]);
+/** The word that asks for the save itself, whatever the agent said last. */
+const SAVE_WORD = "save";
 /** Whole messages that give permission without a consent word. */
 const CONSENT_PHRASES = [
   ["do", "it"],
@@ -107,9 +115,10 @@ const QUESTION_OPENERS = new Set([
 ]);
 
 const READ_BACK_FIRST =
-  "Call read_back, then ask the user whether to save, and wait for their answer.";
+  "Call read_back: it also asks the user whether to save. Then wait for their answer.";
+// A bare "yes" to the model's own question would be refused again, so the user has to say "save".
 const ASK_PLAINLY =
-  'The user has heard the current details, so do not read them back again: ask whether to save, and wait for a plain answer such as "Yes, save it".';
+  'The user has heard the current details, so do not read them back again: ask them to say "save it" if they want the contact saved, and wait. After a question of yours, "yes" alone is not enough.';
 
 const MESSAGES: Record<RefusalReason, string> = {
   no_read_back: `Not saved: the user has not heard the current details to the end. ${READ_BACK_FIRST}`,
@@ -117,6 +126,7 @@ const MESSAGES: Record<RefusalReason, string> = {
   quote_not_found: `Not saved: no message from the user contains that quote. ${ASK_PLAINLY}`,
   not_latest: `Not saved: that quote is not from the user's latest message after the read-back. ${ASK_PLAINLY}`,
   not_a_confirmation: `Not saved: the user's latest message is not a plain permission to save. ${ASK_PLAINLY}`,
+  other_question: `Not saved: you spoke after the read-back's question, so the user's short answer may be meant for what you said. ${ASK_PLAINLY}`,
 };
 
 /** Lower-case words, with punctuation dropped and apostrophes inside a word kept. */
@@ -167,7 +177,9 @@ function refuse(reason: RefusalReason): SaveDecision {
  * 4. it is not a question: no question mark, and it does not open with a word such as "is"
  *    or "can";
  * 5. it is plain permission: a consent word or phrase, with nothing beside it but filler;
- *    the quote is one too.
+ *    the quote is one too;
+ * 6. it asks for the save itself ("save"), or it answers the read-back's save question: a bare
+ *    "yes" to anything else the agent asked is not permission to save.
  */
 export function checkSave(state: SaveGateState, quote: string): SaveDecision {
   const { readBack, userMessages } = state;
@@ -188,6 +200,9 @@ export function checkSave(state: SaveGateState, quote: string): SaveDecision {
   }
   if (!permits(userMessages[latest] ?? "") || !permits(quote)) {
     return refuse("not_a_confirmation");
+  }
+  if (!state.answersSaveQuestion && !wordsOf(userMessages[latest] ?? "").includes(SAVE_WORD)) {
+    return refuse("other_question");
   }
   return { allowed: true };
 }

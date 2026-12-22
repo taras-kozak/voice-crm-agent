@@ -61,7 +61,7 @@ Alternative: a separate `speak` tool. Rejected: twice the tool calls, and nothin
 
 ### Save gate in code
 
-The check is built and archived as `2026-12-21-add-voice-contact-agent-agent-tools` (`src/server/agent/save-gate.ts`), with five conditions: a read-back heard after the last form change, the quote in a newer user message, that message the latest, not a question, and plain permission (consent words with filler only). Open here: the loop records form changes, user messages and heard read-backs, and returns a refusal to the model as an error result.
+The check is built and archived as `2026-12-21-add-voice-contact-agent-agent-tools` (`src/server/agent/save-gate.ts`), with six conditions: a read-back heard after the last form change, the quote in a newer user message, that message the latest, not a question, plain permission (consent words with filler only), and a request to save or an answer to the read-back's save question. Open here: the loop ends each read-back with "Shall I save it?", records form changes, user messages, heard read-backs and whether the agent spoke after them, and returns a refusal to the model as an error result.
 
 ### Interruptions: append-only history with notes
 
