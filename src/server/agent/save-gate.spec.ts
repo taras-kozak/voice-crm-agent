@@ -169,6 +169,8 @@ describe("checkSave", () => {
     "Sure",
     "Okay",
     "OK, save",
+    "O.K.",
+    "O.K., save it",
     "Alright",
     "That's correct",
     "That’s right",
@@ -310,6 +312,8 @@ describe("checkSave", () => {
       ["That's right", "Street: 5 Right Lane."],
       ["ok", "Description: Okay."],
       ["Okay", "Description: OK."],
+      ["Okay", "Description: O.K."],
+      ["O.K.", "Description: Okay."],
     ])("refuses %j when the read-back holds %j", (said, value) => {
       expect(reasonFor(afterAgentSaid(`${VALUES} ${value}`, [], said), said)).toBe("own_words");
     });
@@ -321,13 +325,23 @@ describe("checkSave", () => {
       expect(reasonFor(afterAgentSaid(`${VALUES} ${value}`, [], said), said)).toBe("allowed");
     });
 
-    it.each(["this contact", "contact", "create this contact"])(
+    it.each(["shall I", "this contact", "contact", "create this contact"])(
       "allows a yes after %j, a piece of the question that came back first",
       (echo) => {
         const state = { ...afterAgentSaid(VALUES, [], "Yes") };
         state.userMessages = ["Create a contact called Anna Kovalenko", echo, "Yes"];
 
         expect(reasonFor(state, "Yes")).toBe("allowed");
+      },
+    );
+
+    it.each(["I shall create this contact", "contact this"])(
+      "refuses a yes after %j, the question's words in another order",
+      (first) => {
+        const state = { ...afterAgentSaid(VALUES, [], "Yes") };
+        state.userMessages = ["Create a contact called Anna Kovalenko", first, "Yes"];
+
+        expect(reasonFor(state, "Yes")).toBe("mixed_answers");
       },
     );
 

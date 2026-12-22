@@ -144,9 +144,14 @@ function wordsOf(text: string): string[] {
   return plain.match(/[\p{L}\p{N}]+(?:'\p{L}+)*/gu) ?? [];
 }
 
-/** The words as the lists of phrases write them; the recognizer spells "okay" both ways. */
+/** "O.K.", which would else be read as the two words "o" and "k". */
+const DOTTED_OK = /(?<![\p{L}\p{N}])o\.\s?k(?![\p{L}\p{N}])/giu;
+
+/** The words as the lists of phrases write them; the recognizer spells "okay" in several ways. */
 function plainWords(text: string): string[] {
-  return wordsOf(text).map((word) => (word === "ok" ? "okay" : word.replaceAll("'", "")));
+  return wordsOf(text.replaceAll(DOTTED_OK, "ok")).map((word) =>
+    word === "ok" ? "okay" : word.replaceAll("'", ""),
+  );
 }
 
 function containsSequence(words: string[], sequence: string[]): boolean {
