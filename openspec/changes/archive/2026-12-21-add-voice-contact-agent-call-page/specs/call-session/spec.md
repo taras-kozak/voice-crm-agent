@@ -2,7 +2,7 @@
 
 ### Requirement: Live screen stream
 
-The server SHALL stream the browser viewport to the page as JPEG frames over the call's WebSocket while the call is open and while the agent says goodbye, and SHALL stop the stream when the connection closes. It SHALL send no frame while more than 1 MB is still waiting in the connection.
+The server SHALL stream the browser viewport to the page as JPEG frames over the call's WebSocket while the call is open and while the agent says goodbye, and SHALL stop the stream when the connection closes. It SHALL send no frame while more than 1 MB is still waiting in the connection, and SHALL send the newest one once the connection has drained, without waiting for another repaint. It MUST NOT send a frame older than one it already sent.
 
 #### Scenario: Frames follow actions
 
@@ -18,6 +18,11 @@ The server SHALL stream the browser viewport to the page as JPEG frames over the
 
 - **WHEN** the page confirms frames faster than the connection delivers them
 - **THEN** the server holds the newest frame while more than 1 MB waits in the connection, and memory does not grow with the frames
+
+#### Scenario: Last repaint during a slow spell
+
+- **WHEN** the CRM page stops repainting while more than 1 MB waits in the connection
+- **THEN** the page receives the last frame once the connection has drained, and no older frame after it
 
 #### Scenario: First frame confirmed while the call starts
 
