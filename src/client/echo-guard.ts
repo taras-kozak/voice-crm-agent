@@ -12,7 +12,7 @@ export const ECHO_SPAN_MS = 10_000;
 /** That many words in a row from an earlier sentence are its echo; fewer can be an answer. */
 const ECHO_RUN_WORDS = 4;
 
-/** A word of an answer that the agent did not say is the user's, whatever stands beside it. */
+/** Words of an answer: one that is the user's makes the result theirs, whatever stands beside it. */
 const ANSWER_WORDS = new Set([
   "yes",
   "yeah",
@@ -62,8 +62,8 @@ const SHORT_FORMS = new Map([
   ["we're", ["we", "are"]],
 ]);
 
-/** A piece of a phone number, as the recognizer writes it. */
-const IS_NUMBER = /^[+(]?\d[\d()-]*$/;
+/** A piece of a phone number, as the recognizer writes it; the last one can end a phrase. */
+const IS_NUMBER = /^[+(]?\d[\d()-]*[.,;:!?]*$/;
 
 /** The agent's words at the start of a result are cut off it from this many on. */
 const ECHO_START_WORDS = 3;
@@ -132,22 +132,40 @@ function repeatsPieceOf(sentence: string[], words: string[]): boolean {
   });
 }
 
-/** Every word of the agent that can still come back through the microphone. */
-function saidBy(agent: AgentSpeech): Set<string> {
+/** The agent's sentences that can still come back through the microphone, in order. */
+function sentencesOf(agent: AgentSpeech): string[][] {
   const ended = agent.ended.filter((sentence) => sentence.agoMs <= ECHO_SPAN_MS);
-  return new Set([...wordsOf(agent.speaking ?? ""), ...ended.flatMap(wholeWordsOf)]);
+  return [
+    ...ended.map(wholeWordsOf),
+    ...(agent.speaking === undefined ? [] : [wordsOf(agent.speaking)]),
+  ];
 }
 
-/** Whether the result holds an answer that the agent did not say. */
-function hasOwnAnswer(words: string[], said: ReadonlySet<string>): boolean {
-  return words.some((word) => ANSWER_WORDS.has(word) && !said.has(word));
+/**
+ * Where the first answer of the user's own stands in a result, or -1. That the agent said the same
+ * word is not enough to make it an echo: a read-back can hold "no" or "stop" too. The agent's
+ * comes back beside a word the agent said beside it; alone, only as the beginning of a sentence.
+ */
+function ownAnswerAt(words: string[], sentences: string[][]): number {
+  return words.findIndex((word, index) => {
+    if (!ANSWER_WORDS.has(word)) {
+      return false;
+    }
+    const pairs = [words.slice(Math.max(0, index - 1), index + 1), words.slice(index, index + 2)];
+    const echoed = sentences.some(
+      (sentence) =>
+        (sentence.length === 1 && sentence[0] === word) ||
+        (words.length === 1 && sentence[0] === word) ||
+        pairs.some((pair) => pair.length === 2 && standsIn(pair, sentence)),
+    );
+    return !echoed;
+  });
 }
 
 /**
  * How many of the first words repeat what the agent said, from the start of a sentence on. Each
  * word that agrees counts for the echo and each that does not counts against it, so a misheard
- * word in the middle does not end the echo when the agent's words go on after it. An answer the
- * agent did not say does end it: "no, shall I create this contact" begins with the user's "no".
+ * word in the middle does not end the echo when the agent's words go on after it.
  */
 function echoStart(words: string[], said: string[]): number {
   const start = (skipped: number) => (skipped > MISHEARD_AT_START ? -Infinity : -skipped);
@@ -155,11 +173,7 @@ function echoStart(words: string[], said: string[]): number {
   let row = [0, ...said].map((_, skipped) => start(skipped));
   let best = ECHO_START_WORDS - 1;
   let length = 0;
-  const saidWords = new Set(said);
   for (const [index, word] of words.entries()) {
-    if (ANSWER_WORDS.has(word) && !saidWords.has(word)) {
-      break;
-    }
     const next = [start(index + 1)];
     for (const [position, other] of said.entries()) {
       const agrees = word === other;
@@ -195,16 +209,16 @@ export function userWords(result: string, agent: AgentSpeech): string {
   if (agent.speaking === undefined && (last === undefined || last.agoMs > ECHO_TAIL_MS)) {
     return whole;
   }
-  const sentences = [
-    ...spanned.map(wholeWordsOf),
-    ...(agent.speaking === undefined ? [] : [wordsOf(agent.speaking)]),
-  ];
+  const sentences = sentencesOf(agent);
   const tokens = result.split(/\s+/).filter((token) => token !== "");
   const heard = tokens.flatMap((token, index) => wordsOf(token).map((word) => ({ word, index })));
   const words = heard.map(({ word }) => word);
+  // The user's own answer ends the echo: "no, shall I create this contact" begins with their "no".
+  const answer = ownAnswerAt(words, sentences);
+  const before = answer === -1 ? words : words.slice(0, answer);
   const cut = Math.max(
     0,
-    ...sentences.map((_, first) => echoStart(words, sentences.slice(first).flat())),
+    ...sentences.map((_, first) => echoStart(before, sentences.slice(first).flat())),
   );
   const lastCut = heard[cut - 1];
   if (lastCut === undefined || cut === words.length) {
@@ -313,9 +327,12 @@ export function isShortAnswer(words: string): boolean {
  * the agent's own, misheard; an answer such as "no" or "stop" is never too short.
  */
 export function interruptsAgent(words: string, agent: AgentSpeech): boolean {
-  const said = saidBy(agent);
+  const sentences = sentencesOf(agent);
+  const said = new Set(sentences.flat());
   const own = wordsOf(words);
-  return hasOwnAnswer(own, said) || own.filter((word) => !said.has(word)).length >= USER_WORDS;
+  return (
+    ownAnswerAt(own, sentences) !== -1 || own.filter((word) => !said.has(word)).length >= USER_WORDS
+  );
 }
 
 /**
@@ -340,7 +357,7 @@ export function isEcho(result: string, agent: AgentSpeech): boolean {
   const fresh = last !== undefined && last.agoMs <= ECHO_TAIL_MS ? last : undefined;
   const recent = fresh === undefined ? undefined : wordsOf(fresh.text);
   const recentWhole = fresh === undefined ? [] : wholeWordsOf(fresh);
-  if (hasOwnAnswer(words, saidBy(agent))) {
+  if (ownAnswerAt(words, sentencesOf(agent)) !== -1) {
     return false;
   }
   if (agent.speaking !== undefined) {
