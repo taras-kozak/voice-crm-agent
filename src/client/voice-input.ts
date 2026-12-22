@@ -1,5 +1,6 @@
 // What the page does with the words the recognizer hears: drop the agent's own echo, stop the
 // agent when the user talks over it, show the words and send the final ones to the server.
+import { permits } from "../server/agent/save-gate.ts";
 import type { ClientMessage } from "../server/protocol.ts";
 import {
   ECHO_SPAN_MS,
@@ -34,6 +35,8 @@ const UNFINISHED =
   /\b(?:and|or|but|with|for|to|of|at|dot|is|are|the|a|an|my|her|his|their|name|email|called)$/iu;
 /** A turn is sent before its recording gets too long to be written down. */
 const LONGEST_TURN_MS = 25_000;
+/** A save on the user's permission can still be on its way this long after it. */
+const SAVE_MAY_RUN_MS = 30_000;
 
 /** The words that fit into one message, cut after a whole word. */
 function withinLimit(text: string): string {
@@ -85,7 +88,7 @@ interface Turn {
   from: number;
   /** What the agent had said by the first final words. */
   agent: AgentSpeech | undefined;
-  /** Whether the agent was told to wait for it. */
+  /** Whether it holds words that stop the agent, or a save on an earlier permission. */
   holdsAgent: boolean;
   /** The text of its recording up to this moment. */
   draft: { at: number; text: Promise<string | undefined> | undefined } | undefined;
@@ -133,6 +136,8 @@ export class VoiceInput {
   /** In the order they were said: a quick "yes" does not overtake the correction before it. */
   private outgoing: Utterance[] = [];
   private waiting: ReturnType<typeof setInterval> | undefined;
+  /** When the server last got words that permit a save. */
+  private permittedAt = -Infinity;
 
   constructor(deps: VoiceInputDeps) {
     this.deps = deps;
@@ -228,6 +233,30 @@ export class VoiceInput {
     this.dropInterim();
     if (this.turn !== undefined) {
       this.sendTurn(this.turn);
+    }
+  }
+
+  /** A typed line. What was said before it goes first. */
+  sendTyped(text: string): void {
+    this.sendNow();
+    this.deps.transcript.add("user", text);
+    this.sendText(text);
+  }
+
+  private sendText(text: string): void {
+    if (permits(text)) {
+      this.permittedAt = performance.now();
+    }
+    this.deps.send({ type: "user_text", text });
+  }
+
+  /**
+   * Words are being said or written down that can take back an earlier "yes": the save on it must
+   * not overtake them. Without such a "yes" the agent goes on, since the words can still turn out to be its own.
+   */
+  private holdSave(): void {
+    if (performance.now() - this.permittedAt < SAVE_MAY_RUN_MS) {
+      this.deps.send({ type: "interrupt", spoken: "", approximate: false });
     }
   }
 
@@ -362,6 +391,7 @@ export class VoiceInput {
 
   /** Sends what is ready, up to the first utterance that still waits for its text. */
   private sendReady(): void {
+    const { permittedAt } = this;
     while (this.outgoing[0]?.words !== undefined) {
       const { line, words } = this.outgoing[0];
       this.outgoing.shift();
@@ -372,8 +402,11 @@ export class VoiceInput {
         // The line shows what the agent receives, and that something is missing.
         line.setText(sent === words ? words : `${sent}…`);
         line.setPending(false);
-        this.deps.send({ type: "user_text", text: sent });
+        this.sendText(sent);
       }
+    }
+    if (this.permittedAt !== permittedAt && (this.outgoing.length > 0 || this.turn?.holdsAgent)) {
+      this.holdSave();
     }
     this.reportWaiting();
   }
@@ -445,6 +478,7 @@ export class VoiceInput {
   reset(): void {
     this.dropAll();
     this.utteranceEnd = 0;
+    this.permittedAt = -Infinity;
     this.heardSince = undefined;
     this.ended = [];
     this.shownAfter = false;
@@ -459,14 +493,11 @@ export class VoiceInput {
     return speaking;
   }
 
-  /**
-   * The words reach the agent only when the user is done: until then it does nothing more. A save
-   * on an earlier "yes" must not overtake the correction after it.
-   */
+  /** Tells the agent once for each turn that the user has begun to say something. */
   private holdAgent(turn: Turn): void {
     if (!turn.holdsAgent) {
       turn.holdsAgent = true;
-      this.deps.send({ type: "interrupt", spoken: "", approximate: false });
+      this.holdSave();
     }
   }
 

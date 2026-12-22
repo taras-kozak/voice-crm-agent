@@ -358,6 +358,25 @@ describe("when one result holds the agent's voice and the user's", () => {
     expect(userWords(echo, speaking(sentence))).toBe("");
   });
 
+  it.each([
+    ["Okay, Testenko it is. What is the email?", "okay chistenko it is what is the email"],
+    ["No account matches Acme, so I left it empty.", "no a count matches Acme so I left it empty"],
+  ])("drops the echo of %j though the word after its first is misheard", (sentence, echo) => {
+    expect(userWords(echo, speaking(sentence))).toBe("");
+    expect(interruptsAgent(echo.split(" ").slice(0, 2).join(" "), speaking(sentence))).toBe(false);
+  });
+
+  it("takes an answer word in the middle of a sentence for the agent's by the word before", () => {
+    expect(isEcho("there is no", speaking("There is no phone number."))).toBe(true);
+  });
+
+  it("leaves an answer whole that shares only its first words with the question", () => {
+    const question = "Should I open the existing one or create a new one?";
+    const answer = "should I open the second one please";
+
+    expect(userWords(answer, ended(question, 300))).toBe(answer);
+  });
+
   it("still leaves the 'okay' after a question heard as the agent said it", () => {
     expect(userWords("shall I create this contact okay", ended(SAVE_QUESTION, 300))).toBe("okay");
   });
@@ -400,6 +419,15 @@ describe("when the first words of a result arrive while the agent speaks", () =>
     expect(interruptsAgent(words, agent)).toBe(true);
   });
 
+  it("stops the save for a 'no' though an earlier sentence began with the word", () => {
+    const saving: AgentSpeech = {
+      speaking: "I'm saving the contact now.",
+      ended: [{ text: "No problem.", agoMs: 4000 }],
+    };
+
+    expect(interruptsAgent("no", saving)).toBe(true);
+  });
+
   it("stops the save for a 'stop' though an earlier sentence held the word", () => {
     const saving: AgentSpeech = {
       speaking: "I'm saving the contact now.",
@@ -440,8 +468,19 @@ describe("when the text comes from a recording", () => {
   it.each([
     ["don't save it", "Save it."],
     ["no shall I create this contact okay", "Shall I create this contact? Okay."],
-  ])("keeps the browser's %j when the recording lost the refusal", (heard, recorded) => {
-    expect(userWordsRecorded(recorded, heard, ended(SAVE_QUESTION, 300))).toBe(heard);
+    ["hold on save it", "Save it."],
+    ["change the email save it", "Save it."],
+  ])(
+    "keeps the browser's %j when the recording lost what stood before the permission",
+    (heard, recorded) => {
+      expect(userWordsRecorded(recorded, heard, ended(SAVE_QUESTION, 300))).toBe(heard);
+    },
+  );
+
+  it("takes the recording's permission when the browser misheard a word of it", () => {
+    const agent = ended(SAVE_QUESTION, 300);
+
+    expect(userWordsRecorded("Yes, save it.", "yes safe it", agent)).toBe("Yes, save it.");
   });
 
   it("cuts nothing for a sentence that ended before the recording", () => {

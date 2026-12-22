@@ -13,11 +13,14 @@ const DONE_MS = 2000;
 let sent: ClientMessage[];
 let lines: { text: string; removed: boolean }[];
 let voice: VoiceInput;
+/** The recordings asked for: from when, and what answers them. None are made while undefined. */
+let recordings: { from: number; answer: (text: string) => void }[] | undefined;
 
 beforeEach(() => {
   vi.useFakeTimers();
   sent = [];
   lines = [];
+  recordings = undefined;
   const transcript = {
     add: (_kind: string, text: string) => {
       const line = { text, removed: false };
@@ -39,7 +42,12 @@ beforeEach(() => {
     transcript,
     listening: () => true,
     interrupt: () => undefined,
-    recordedText: () => undefined,
+    recordedText: (from) =>
+      recordings === undefined
+        ? undefined
+        : new Promise((resolve) => {
+            recordings?.push({ from, answer: resolve });
+          }),
     lastSound: () => undefined,
     send: (message) => {
       sent.push(message);
@@ -94,6 +102,78 @@ describe("Given the recognizer ends its results long after the words were heard"
     voice.final("shall I create this contact", heardAt);
 
     expect(userTexts()).toEqual([]);
+  });
+});
+
+/** The words the server got, and "stop" for each time the agent was told to wait. */
+function wordsAndStops(): string[] {
+  return sent.flatMap((message) => {
+    if (message.type === "user_text") {
+      return [message.text];
+    }
+    return message.type === "interrupt" ? ["stop"] : [];
+  });
+}
+
+/** The user says it and is done. */
+function userSays(text: string): void {
+  voice.final(text, performance.now());
+  vi.advanceTimersByTime(DONE_MS);
+}
+
+describe("Given what the user says is written down from a recording", () => {
+  beforeEach(() => {
+    recordings = [];
+  });
+
+  it("stops the agent again when a permission arrives and its correction still waits", async () => {
+    userSays("yes save it");
+    userSays("no wait the last name is wrong");
+    expect(wordsAndStops()).toEqual([]);
+
+    recordings?.[0]?.answer("Yes, save it.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(wordsAndStops()).toEqual(["Yes, save it.", "stop"]);
+  });
+
+  it("stops the agent for a correction after a typed permission", () => {
+    voice.sendTyped("Yes, save it.");
+
+    userSays("no wait the last name is wrong");
+
+    expect(wordsAndStops()).toEqual(["Yes, save it.", "stop"]);
+  });
+
+  it("lets the agent go on when there is no permission to take back", () => {
+    voice.sendTyped("Create a contact for Anna Testenko");
+
+    userSays("her email is anna@example.com");
+
+    expect(wordsAndStops()).toEqual(["Create a contact for Anna Testenko"]);
+  });
+
+  it("sends what still waits before a typed line, and not once more after it", async () => {
+    userSays("yes save it");
+
+    voice.sendTyped("No, do not save it");
+    recordings?.[0]?.answer("Yes, save it.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(wordsAndStops()).toEqual(["yes save it", "No, do not save it"]);
+  });
+
+  it("records from before the first word, also right after a short answer", () => {
+    vi.advanceTimersByTime(5000);
+    voice.final("okay", performance.now());
+    vi.advanceTimersByTime(300);
+    const heardAt = performance.now();
+
+    voice.interim("don't", heardAt);
+    voice.final("don't save it", heardAt);
+    vi.advanceTimersByTime(DONE_MS);
+
+    expect(heardAt - (recordings?.[0]?.from ?? heardAt)).toBeGreaterThan(1000);
   });
 });
 

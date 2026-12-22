@@ -669,6 +669,7 @@ describe("Given a local server without an access code", () => {
         title: "interruptions",
         message: { type: "interrupt", spoken: "I will", approximate: false },
       },
+      { title: "requests for a text", message: { type: "transcribe", id: "u1" } },
     ])("then $title keep the call open until the user goes silent", async ({ message }) => {
       const { connect, agents } = await given({ config: { idleMs: 400 } });
       const page = await connect();
