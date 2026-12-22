@@ -124,7 +124,7 @@ The server SHALL accept an optional Claude API key in `start_call` and SHALL use
 
 ### Requirement: Limits on sessions and cost
 
-The server SHALL cap concurrent calls, end a call after an idle period and after a maximum duration, cap the number of agent turns per call, and stop starting agent turns on the server's credential once the day's token budget is spent. When a limit ends a call, the agent SHALL say so and say whether the contact was saved.
+The server SHALL cap concurrent calls, end a call after an idle period and after a maximum duration, cap the number of agent turns per call, and stop starting agent turns on the server's credential once the day's token budget is spent. When a limit ends a call, the agent SHALL say so and say whether the contact was saved, was not saved, or may be saved because EspoCRM did not confirm it. When a call ends for any reason after Save was clicked, the server SHALL let that save finish, up to the action timeout, before it closes the browser, and SHALL log its outcome.
 
 #### Scenario: Capacity reached
 
@@ -140,6 +140,11 @@ The server SHALL cap concurrent calls, end a call after an idle period and after
 
 - **WHEN** the call reaches its turn cap while the create form is filled and not saved
 - **THEN** the agent says the call is ending and that the contact was not saved, and the session is closed
+
+#### Scenario: Disconnect after the Save click
+
+- **WHEN** the page disconnects after Save was clicked and before the stored record was read back
+- **THEN** the server closes the browser only after the save reported its outcome or the action timeout passed, and the log holds that outcome without the contact's details
 
 #### Scenario: Day's budget spent
 

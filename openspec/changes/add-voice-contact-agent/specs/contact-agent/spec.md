@@ -49,7 +49,7 @@ The agent MUST parse each tool input with its schema before the tool runs. An in
 
 ### Requirement: Read-back comes from the form
 
-The agent SHALL have a `read_back` tool that reads the current form through the driver and sends for speech a sentence the server builds from those values, so the user hears what the form holds and not what the model remembers. The server SHALL follow it with a sentence of its own that asks "Shall I save it?". The session SHALL record the read-back as heard only when the page reports both sentences as spoken to their end.
+The agent SHALL have a `read_back` tool that reads the current form through the driver and sends for speech a sentence the server builds from those values, so the user hears what the form holds and not what the model remembers. The server SHALL follow it with a sentence of its own that asks "Shall I create this contact?", which holds no word that counts as a confirmation. The session SHALL record the read-back as heard only when the page reports both sentences as spoken to their end, and SHALL record with it the revision the form had when the driver read it.
 
 #### Scenario: Read-back after a correction
 
@@ -65,12 +65,13 @@ The agent SHALL have a `read_back` tool that reads the current form through the 
 
 The `save_contact` tool SHALL require a `user_confirmation` field quoting the user's own words. The agent SHALL run the save only when all of these hold; otherwise the tool SHALL return an error that names the failed condition and tells the model to read the details back and ask:
 
-1. A read-back was spoken to its end after the last change to the form.
+1. A read-back was spoken to its end, and the form's revision recorded with it is still the current one: no change was made to the form since the driver read it for that read-back.
 2. The quote appears (ignoring case and punctuation) in a user message received after that read-back ended.
 3. That message is the latest user message.
 4. That message holds no word of refusal or delay: "no", "not", "don't", "do not", "wait", "stop", "hold", "cancel", "change", "myself".
-5. That message, without case and punctuation, is made only of these words and phrases, with at least one of them, plus the optional "please" and "thanks", and it holds no question mark anywhere: "yes", "yeah", "yep", "sure", "okay", "ok", "correct", "right", "that's right", "looks good", "go ahead", "confirm", "save", "save it", "save the contact".
+5. That message, without case and punctuation, is made only of these words and phrases, with at least one of them, plus the optional "please", "thanks", "create it" and "create the contact", and it holds no question mark anywhere: "yes", "yeah", "yep", "sure", "okay", "ok", "correct", "right", "that's right", "looks good", "go ahead", "confirm", "save", "save it", "save the contact".
 6. That message holds a request to save ("save", "save it", "save the contact"), or the agent sent no sentence for speech between the read-back, which ends with the save question, and that message.
+7. None of the confirmation words in that message is in the last sentence the agent sent for speech before it.
 
 #### Scenario: Confirmed
 
@@ -79,13 +80,28 @@ The `save_contact` tool SHALL require a `user_confirmation` field quoting the us
 
 #### Scenario: Bare yes to the save question
 
-- **WHEN** the read-back and its "Shall I save it?" were heard to their end, the agent said nothing after them, the user then said "Yes", and the model calls `save_contact` with `user_confirmation: "Yes"`
+- **WHEN** the read-back and its "Shall I create this contact?" were heard to their end, the agent said nothing after them, the user then said "Yes", and the model calls `save_contact` with `user_confirmation: "Yes"`
 - **THEN** the driver saves the contact
 
 #### Scenario: Bare yes to another question
 
 - **WHEN** the read-back was heard to its end, the agent then asked "Should I add a phone number?", the user said "Yes", and the model calls `save_contact` with `user_confirmation: "Yes"`
 - **THEN** the save does not run, and the `tool_result` says the message does not answer the save question
+
+#### Scenario: Part of the save question comes back as an echo
+
+- **WHEN** the read-back and its "Shall I create this contact?" were heard to their end, the page then sends `user_text` "create this contact", and the model calls `save_contact` with that quote
+- **THEN** the save does not run, and the `tool_result` says the message is not a confirmation
+
+#### Scenario: The agent's own words come back as a confirmation
+
+- **WHEN** the read-back was heard to its end, the agent then said "Say save it when you are ready", the page sends `user_text` "save it", and the model calls `save_contact` with `user_confirmation: "save it"`
+- **THEN** the save does not run, and the `tool_result` says the message repeats the agent's own words and needs a new read-back
+
+#### Scenario: Form changed while it is read back
+
+- **WHEN** the form changes after the driver read it for a read-back, that read-back is then heard to its end, the user says "Yes, save it", and the model calls `save_contact` with that quote
+- **THEN** the save does not run, and the `tool_result` says the form changed and needs a new read-back
 
 #### Scenario: Confirmation older than a correction
 

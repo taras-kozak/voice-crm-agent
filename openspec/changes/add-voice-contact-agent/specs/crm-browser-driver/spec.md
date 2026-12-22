@@ -73,7 +73,7 @@ The driver SHALL link an account only by choosing an existing account from the E
 
 ### Requirement: Save and verify
 
-The driver SHALL save only through the form's Save button. It SHALL read the form just before the click, move the cursor to the button, check the abort signal once more, and only then click. After the click it SHALL wait for either the record view or an error shown by EspoCRM, SHALL read the stored record back through EspoCRM's REST API in the same browser session before reporting success, and SHALL compare each stored value with the value the form held.
+The driver SHALL save only through the form's Save button. It SHALL read the form just before the click, move the cursor to the button, check the abort signal once more, and only then click. After the click it SHALL wait for either the record view or an error shown by EspoCRM, SHALL read the stored record back through EspoCRM's REST API in the same browser session before reporting success, and SHALL compare each stored value with the value the form held. When the click was made but the stored record could not be read back, the result SHALL be `unknown`, never a success or a plain failure.
 
 #### Scenario: Saved
 
@@ -89,6 +89,11 @@ The driver SHALL save only through the form's Save button. It SHALL read the for
 
 - **WHEN** the abort signal fires while the cursor moves to the Save button
 - **THEN** Save is not clicked, and the result says the contact was not saved
+
+#### Scenario: Save not confirmed
+
+- **WHEN** Save was clicked, and neither the record view nor an error appears in time, or the read of the stored record fails
+- **THEN** the result is `unknown`: it says the contact may be stored and carries the record id when the browser showed one
 
 #### Scenario: Validation error
 
@@ -129,9 +134,19 @@ The driver SHALL show a cursor overlay inside the page that moves to each elemen
 
 ### Requirement: Live check leaves the demo clean
 
-The live check SHALL create its contact under a name that is unique to the run, and SHALL delete that contact through EspoCRM's REST API after verifying it, unless it is asked to keep the record.
+The live check SHALL create its contact under a name that is unique to the run, and SHALL delete every contact under that name through EspoCRM's REST API at the end of the run, whether the run passed or failed, unless it is asked to keep the record. When the cleanup fails, the check SHALL fail and name what is left, or the name to search for.
 
 #### Scenario: Three runs in a row
 
 - **WHEN** `pnpm check:live` runs three times in a row
 - **THEN** no run meets the duplicate dialog, and no contact of the three stays in the demo
+
+#### Scenario: Verification fails after the save
+
+- **WHEN** the contact is stored and the check then fails before verifying it
+- **THEN** the cleanup finds the contact by the run's name and deletes it, and the check still reports its first failure
+
+#### Scenario: Delete fails
+
+- **WHEN** EspoCRM refuses to delete the run's contact
+- **THEN** the check fails and prints the address of the record that is left
