@@ -1,6 +1,7 @@
 // Decides whether a recognition result is the agent's own voice coming back through the
 // microphone. Browser speech recognition has no echo cancellation, so on speakers the
 // recognizer hears the agent too.
+import { permits } from "../server/agent/save-gate.ts";
 
 /** "Mostly": at least this share of the words. */
 const MOSTLY = 0.7;
@@ -25,6 +26,9 @@ const ANSWER_WORDS = new Set([
   "don't",
   "stop",
   "wait",
+  "cancel",
+  "actually",
+  "wrong",
 ]);
 
 /** The recognizer writes the agent's "I am" as "I'm", and the other way round. */
@@ -41,12 +45,17 @@ const SHORT_FORMS = new Map([
   ["we're", ["we", "are"]],
 ]);
 
+/** A piece of a phone number, as the recognizer writes it. */
+const IS_NUMBER = /^[+(]?\d[\d()-]*$/;
+
 /** The agent's words at the start of a result are cut off it from this many on. */
 const ECHO_START_WORDS = 3;
 /** The recognizer can miss or invent this many words before the echo it hears. */
 const MISHEARD_AT_START = 1;
 /** Fewer words than this beside the agent's own can be its voice, misheard. */
 const USER_WORDS = 2;
+/** The voice can get this many words further than the part of a cut-off sentence reported. */
+const UNREPORTED_WORDS = 2;
 
 interface EndedSentence {
   /** The sentence, or its spoken part if it was cut off. */
@@ -76,8 +85,12 @@ function wordsOf(text: string): string[] {
     .flatMap((word) => SHORT_FORMS.get(word) ?? [word]);
 }
 
+/** The sentence as far as the voice can have got with it. */
 function wholeWordsOf(sentence: EndedSentence): string[] {
-  return wordsOf(sentence.whole ?? sentence.text);
+  const spoken = wordsOf(sentence.text);
+  return sentence.whole === undefined
+    ? spoken
+    : wordsOf(sentence.whole).slice(0, spoken.length + UNREPORTED_WORDS);
 }
 
 /** Whether most of these words are among the others. */
@@ -112,7 +125,8 @@ function hasOwnAnswer(words: string[], said: ReadonlySet<string>): boolean {
 /**
  * How many of the first words repeat what the agent said, from the start of a sentence on. Each
  * word that agrees counts for the echo and each that does not counts against it, so a misheard
- * word in the middle does not end the echo when the agent's words go on after it.
+ * word in the middle does not end the echo when the agent's words go on after it. An answer the
+ * agent did not say does end it: "no, shall I create this contact" begins with the user's "no".
  */
 function echoStart(words: string[], said: string[]): number {
   const start = (skipped: number) => (skipped > MISHEARD_AT_START ? -Infinity : -skipped);
@@ -120,7 +134,11 @@ function echoStart(words: string[], said: string[]): number {
   let row = [0, ...said].map((_, skipped) => start(skipped));
   let best = ECHO_START_WORDS - 1;
   let length = 0;
+  const saidWords = new Set(said);
   for (const [index, word] of words.entries()) {
+    if (ANSWER_WORDS.has(word) && !saidWords.has(word)) {
+      break;
+    }
     const next = [start(index + 1)];
     for (const [position, other] of said.entries()) {
       const agrees = word === other;
@@ -145,7 +163,9 @@ function echoStart(words: string[], said: string[]): number {
  * often holds the end of the agent's sentence and the user's answer to it: the agent's words are
  * cut off its start. Only words from the start of a sentence on are cut: "first name Anna, last
  * name Shevchenko" corrects a read-back and stays whole. After a sentence has ended, its echo is
- * cut only when it holds most of the sentence, as a late echo does.
+ * cut only when it holds most of the sentence, as a late echo does. Nothing is cut when that would
+ * leave only permission to save and the part before it holds a word the agent did not say: it can
+ * be the user's "never mind", and the Save check has to see it.
  */
 export function userWords(result: string, agent: AgentSpeech): string {
   const whole = isEcho(result, agent) ? "" : result;
@@ -176,10 +196,25 @@ export function userWords(result: string, agent: AgentSpeech): string {
   // The rest can be made of the agent's words too ("create a contact" after "I can create a
   // contact for you"). It is the user's when the sentence was heard to its last word before it.
   const heardToTheEnd = agent.speaking === undefined && lastCut.word === sentences.at(-1)?.at(-1);
-  if (whole === "" && !(heardToTheEnd && words.length - cut >= USER_WORDS)) {
+  if (whole === "" && !heardToTheEnd) {
     return "";
   }
-  return tokens.slice(lastCut.index + 1).join(" ");
+  const rest = tokens.slice(restStart(tokens, lastCut.index, heard[cut]?.index)).join(" ");
+  const said = saidBy(agent);
+  return permits(rest) && echo.some((word) => !said.has(word)) ? result : rest;
+}
+
+/** Where the user's words begin: a number the cut would split belongs to them as a whole. */
+function restStart(tokens: string[], lastCut: number, next: number | undefined): number {
+  let start = next === lastCut ? lastCut : lastCut + 1;
+  while (
+    start > 0 &&
+    IS_NUMBER.test(tokens[start] ?? "") &&
+    IS_NUMBER.test(tokens[start - 1] ?? "")
+  ) {
+    start -= 1;
+  }
+  return start;
 }
 
 /**

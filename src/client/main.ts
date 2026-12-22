@@ -184,7 +184,7 @@ function toggleMicrophone(): void {
   }
   if (listener.on) {
     listener.stop();
-    voice.dropPending();
+    voice.runEnded();
     showMicrophone("off");
   } else {
     startListening();
@@ -298,7 +298,7 @@ function onServerMessage(message: ServerMessage): void {
       speaker.cancel();
       // The server takes no more words, so no more audio goes to the recognition service.
       listener?.stop();
-      voice.dropPending();
+      voice.runEnded();
       showMicrophone("idle");
       setControls("ending");
       setStatus("Ending the call…");

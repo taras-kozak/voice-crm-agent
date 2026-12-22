@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { checkSave } from "../server/agent/save-gate.ts";
 import { readBackSentence, SAVE_QUESTION } from "../server/agent/read-back.ts";
 import {
   ECHO_SPAN_MS,
@@ -266,6 +267,60 @@ describe("when one result holds the agent's voice and the user's", () => {
     expect(userWords(result, agent)).toBe(words);
   });
 
+  // Sentences of the agent, not of a real call.
+  it.each([
+    ["shall I create this contact no", "no", SAVE_QUESTION],
+    ["what is the last name Kovalenko", "Kovalenko", "What is the last name?"],
+  ])("keeps a one-word answer after the whole question in %j", (result, answer, question) => {
+    expect(userWords(result, ended(question, 300))).toBe(answer);
+  });
+
+  it.each([
+    ["the phone is 1-555-0199 please change it", "1-555-0199 please change it"],
+    ["the phone is +1 555 0199 please change it", "+1 555 0199 please change it"],
+  ])("does not split the number in %j", (result, words) => {
+    expect(userWords(result, speaking("The phone is +1 555 0100, right?"))).toBe(words);
+  });
+
+  it("lets a correction pass that goes on where an early interruption cut the agent off", () => {
+    const correction = "first name Hanna last name Testenko";
+    const agent = cutOff("First name", "First name: Anna. Last name: Testenko.");
+
+    expect(userWords(correction, agent)).toBe(correction);
+  });
+
+  it.each([
+    "no shall I create this contact okay",
+    "don't shall I create this contact yes",
+    "cancel shall I create this contact okay",
+    "never shall I create this contact yes save it",
+    "shall I please not create this contact okay",
+  ])("never leaves permission to save of %j", (result) => {
+    const sent = userWords(result, ended(SAVE_QUESTION, 300));
+    const decision = checkSave(
+      {
+        formVersion: 1,
+        readBack: { formVersion: 1, userMessagesBefore: 0, agentSentencesBefore: 0 },
+        userMessages: [sent],
+        answersSaveQuestion: true,
+        agentSentences: [READ_BACK, SAVE_QUESTION],
+      },
+      sent,
+    );
+
+    expect(decision.allowed).toBe(false);
+  });
+
+  it("keeps a 'no' said before the question together with what follows it", () => {
+    const result = "no shall I create this contact the email is wrong";
+
+    expect(userWords(result, ended(SAVE_QUESTION, 300))).toBe(result);
+  });
+
+  it("still leaves the 'okay' after a question heard as the agent said it", () => {
+    expect(userWords("shall I create this contact okay", ended(SAVE_QUESTION, 300))).toBe("okay");
+  });
+
   it.each([
     ["I am opening the contact", "I am opening the", "I am opening the Contacts list."],
     ["I am updating the last", "I am updating the", "I am updating the last name."],
@@ -300,7 +355,7 @@ describe("when the first words of a result arrive while the agent speaks", () =>
     expect(interruptsAgent(words, agent)).toBe(false);
   });
 
-  it.each(["no", "stop", "wait", "add a phone"])("stops the agent for %j", (words) => {
+  it.each(["no", "stop", "wait", "cancel", "add a phone"])("stops the agent for %j", (words) => {
     expect(interruptsAgent(words, agent)).toBe(true);
   });
 });

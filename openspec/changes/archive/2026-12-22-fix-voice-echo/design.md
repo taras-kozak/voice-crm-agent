@@ -18,5 +18,7 @@ It made 35 successful requests in one call on a free key, where `gemini-3.8-flas
 
 ## Risks
 
-- [A user who repeats the agent's sentence and changes its last word, right after it ended, has the repeated part cut off] → the changed word still reaches the agent.
+- [A user who repeats the agent's sentence word for word and changes one inside it can lose the changed word: "first name Hanna last name Testenko with an H" over "First name: Anna. Last name: Testenko."] → a misheard echo looks the same. The read-back starts with "Here is what the form holds", so a correction of it is not cut, and the next read-back shows the old value.
+- [One misheard word after a question's echo is sent as an answer] → losing a one-word answer is worse.
+- [A long call can use a large part of the daily token budget: every request counts its whole context] → the budget still stops new requests.
 - [The guard was tested against phrases from one call, not on loudspeakers again] → a call on loudspeakers before the merge.

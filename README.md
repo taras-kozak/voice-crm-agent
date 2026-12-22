@@ -120,7 +120,9 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
 - **The agent's own voice is not the user.** Browser speech recognition has no echo cancellation.
   A result made mostly of the words the agent is speaking is dropped, and for one second after a
   sentence a result counts as an echo if it repeats most of that sentence, or a longer piece of
-  the ones before it. A result with an answer the agent did not say, such as "yes" or "no", is
+  the ones before it. When a result goes on after the agent's words, only the rest is taken as the
+  user's. The first interim words stop the agent only if two of them are new, or one is an answer
+  such as "no" or "stop". A result with an answer the agent did not say, such as "yes" or "no", is
   always the user's. A short echo can still pass, so the Save check does not rely on this: words of
   consent that the agent said itself since the read-back began do not count, and the save question
   holds none.
@@ -134,7 +136,7 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
 - **Local by default, and still guarded.** The server listens on `127.0.0.1`. Opening it to the
   network requires an access code. Either way it checks the `Origin` of every WebSocket, limits
   message sizes, starts a browser only on `start_call`, and caps calls: 2 at once, 2 minutes idle,
-  10 minutes and 40 model requests per call, 2 million tokens a day on the server's credential.
+  10 minutes and 150 model requests per call, 2 million tokens a day on the server's credential.
 - **The sandbox stays on.** Chromium runs as an unprivileged user with its sandbox, in the
   container too, with Playwright's seccomp profile instead of `--no-sandbox`.
 
@@ -146,12 +148,10 @@ The reasoning behind each, with the alternatives that were rejected, is in
 - **Voice is meant for Chrome or Edge.** A browser without speech recognition falls back to
   typing, and one without speech synthesis shows the agent's sentences without speaking them.
   Safari has a recognition of its own, which was not tried.
-- **Headphones.** On speakers the echo guard does the work, with numbers that are defaults, not
-  measurements: nobody has yet run a call by ear, with a microphone.
-- **No run with the real model yet.** So far a scripted model has driven the agent, through the
-  real server and the real CRM. What the agent says in its own words is what its instructions ask
-  for, not something that was observed. `pnpm check:agent` is the check for that, on Claude
-  only. Gemini has met neither the real API nor that check.
+- **Headphones.** On speakers the echo guard does the work, tuned on the phrases of one call.
+- **Few runs with a real model.** One person has talked to the agent on a Gemini key. On Claude only
+  a scripted model has driven it so far. `pnpm check:agent` checks the agent's own words, on Claude
+  only, and has not been run.
 - **A shared public demo.** It can reset its data, change its pages or be down. Invented details
   only. `pnpm check:live` tells in under a minute whether the driver still fits the demo.
 - **One workflow.** The agent creates a contact. It cannot edit one after Save: it says what was
