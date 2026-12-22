@@ -20,6 +20,9 @@ export function isContactField(name: string): name is ContactField {
   return (CONTACT_FIELDS as readonly string[]).includes(name);
 }
 
+/** An EspoCRM record id: letters and digits only. */
+export const RECORD_ID = /^[A-Za-z0-9]{1,24}$/;
+
 export const HIGHLIGHT_TARGETS = [
   ...CONTACT_FIELDS,
   "account",

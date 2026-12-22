@@ -15,6 +15,7 @@ import {
 import {
   CONTACT_FIELDS,
   isContactField,
+  RECORD_ID,
   type AccountOutcome,
   type ActionFailure,
   type ActionResult,
@@ -33,8 +34,6 @@ import {
 
 const LIST_HASH = "#Contact";
 const CREATE_HASH = "#Contact/create";
-/** An EspoCRM record id: letters and digits only. */
-export const RECORD_ID = /^[A-Za-z0-9]{1,24}$/;
 
 // Pacing only: how long the cursor takes to arrive, and how long a field may take to type.
 const CURSOR_TRAVEL_MS = 350;

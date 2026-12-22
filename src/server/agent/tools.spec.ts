@@ -134,6 +134,13 @@ describe("TOOL_DEFINITIONS", () => {
     }
   });
 
+  it("tells the model that fill_form needs at least one field, as the check does", () => {
+    const properties = TOOL_DEFINITIONS.find((tool) => tool.name === "fill_form")?.input_schema
+      .properties as { fields: { minProperties?: number } } | undefined;
+
+    expect(properties?.fields.minProperties).toBe(1);
+  });
+
   it("offers no tool that deletes or edits a saved record", () => {
     const names = TOOL_DEFINITIONS.map((tool) => tool.name).join(" ");
 

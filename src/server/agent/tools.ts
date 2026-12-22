@@ -4,8 +4,7 @@
 import type { Anthropic } from "@anthropic-ai/sdk";
 import { z } from "zod";
 
-import { RECORD_ID } from "../crm/driver.ts";
-import { HIGHLIGHT_TARGETS } from "../crm/types.ts";
+import { HIGHLIGHT_TARGETS, RECORD_ID } from "../crm/types.ts";
 
 const say = z
   .string()
