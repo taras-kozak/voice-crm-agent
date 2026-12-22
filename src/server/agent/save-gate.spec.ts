@@ -92,6 +92,9 @@ describe("checkSave", () => {
     "Save it later",
     "ok let me check",
     "Okay, hang on a second",
+    "That's all right, thanks",
+    "That's fine, thanks",
+    "All good, thanks",
   ])("refuses %j, which refuses or puts off the save", (said) => {
     expect(reasonFor(afterReadBack(said), said)).toBe("not_a_confirmation");
   });
@@ -119,16 +122,26 @@ describe("checkSave", () => {
     "Is it all good",
     "Do you confirm",
     "sure?",
+    "Looks good？",
+    "So is it all correct",
+    "Sure, is that right",
+    "So do I save it",
   ])("refuses %j, which is a question", (said) => {
     expect(reasonFor(afterReadBack(said), said)).toBe("not_a_confirmation");
   });
 
-  it.each(["That is Anna", "Mm", "It looks fine to me", "Thanks", "Так, зберігай"])(
-    "refuses %j, which holds no word of consent the check knows",
-    (said) => {
-      expect(reasonFor(afterReadBack(said), said)).toBe("not_a_confirmation");
-    },
-  );
+  it.each([
+    "That is Anna",
+    "Mm",
+    "It looks fine to me",
+    "Thanks",
+    "Create it",
+    "Right, so",
+    "Right, the contact",
+    "Так, зберігай",
+  ])("refuses %j, which is not a whole consent the check knows", (said) => {
+    expect(reasonFor(afterReadBack(said), said)).toBe("not_a_confirmation");
+  });
 
   it.each([
     "Yes",
@@ -145,9 +158,11 @@ describe("checkSave", () => {
     "Absolutely",
     "Confirmed",
     "Sounds good",
-    "All good, thanks",
+    "Looks good, thank you",
     "Save it",
     "Go ahead",
+    "Go ahead and save it",
+    "Yes, create it",
     "I confirm",
     "Do it",
     "Please do",
@@ -177,6 +192,32 @@ describe("checkSave", () => {
     );
   });
 
+  // The model can quote only the part that sounds like consent.
+  it.each([
+    ["Don't save it yet", "save it"],
+    ["Is the email correct", "correct"],
+    ["Save it later", "Save it"],
+    ["Yes, but the phone is wrong", "Yes"],
+  ])("refuses %j when the model quotes only %j", (said, quote) => {
+    expect(reasonFor(afterReadBack(said), quote)).toBe("not_a_confirmation");
+  });
+
+  it.each([
+    ["No", "Okay"],
+    ["Don't save it yet", "Okay, thanks"],
+    ["Yes, but the phone is wrong", "Sure"],
+  ])("refuses a short answer when the user said %j and then %j", (first, then) => {
+    expect(reasonFor(afterReadBack(first, then), then)).toBe("mixed_answers");
+  });
+
+  it("allows two permissions in a row", () => {
+    expect(reasonFor(afterReadBack("Yes", "Yeah, go ahead"), "Yeah, go ahead")).toBe("allowed");
+  });
+
+  it("allows a request to save after an earlier refusal", () => {
+    expect(reasonFor(afterReadBack("No", "Okay, save it"), "Okay, save it")).toBe("allowed");
+  });
+
   it("refuses a quote that is not itself the permission", () => {
     const state = afterReadBack("Save it");
 
@@ -191,6 +232,7 @@ describe("checkSave", () => {
     ["the answer was unclear", afterReadBack("Hmm, maybe"), "Hmm, maybe", false],
     ["the quote was never said", afterReadBack("Hmm"), "Yes", false],
     ["the quote is not the latest message", afterReadBack("Yes", "Hmm"), "Yes", false],
+    ["the user said no before the yes", afterReadBack("No", "Yes"), "Yes", false],
     [
       "the yes may answer another question",
       { ...afterReadBack("Yes"), answersSaveQuestion: false },

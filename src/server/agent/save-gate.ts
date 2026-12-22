@@ -11,7 +11,7 @@ export interface SaveGateState {
   userMessages: string[];
   /**
    * True when the agent said nothing between the save question that ends the heard read-back
-   * and the latest user message, so that message can only be the answer to it.
+   * and the latest user message. The user may still have answered it in an earlier message.
    */
   answersSaveQuestion: boolean;
 }
@@ -29,14 +29,15 @@ type RefusalReason =
   | "quote_not_found"
   | "not_latest"
   | "not_a_confirmation"
-  | "other_question";
+  | "other_question"
+  | "mixed_answers";
 
 export type SaveDecision =
   | { allowed: true }
   | { allowed: false; reason: RefusalReason; message: string };
 
-/** Words that give permission to save. */
-const CONSENT_WORDS = new Set([
+/** Whole phrases that give permission to save, without punctuation and apostrophes. */
+const CONSENT_PHRASES = [
   "yes",
   "yeah",
   "yep",
@@ -49,70 +50,47 @@ const CONSENT_WORDS = new Set([
   "right",
   "perfect",
   "absolutely",
-  "fine",
-  "good",
-  "save",
+  "thats correct",
+  "thats right",
+  "that is correct",
+  "that is right",
+  "all correct",
+  "everything is correct",
+  "looks good",
+  "sounds good",
   "confirm",
   "confirmed",
-  "ahead",
-]);
-/** Words that may sit around a consent word without changing what it means. */
-const FILLER_WORDS = new Set([
+  "i confirm",
+  "do it",
+  "please do",
+  "go for it",
+  "go ahead",
+  "save",
+  "save it",
+  "save the contact",
+  "go ahead and save it",
+  "go ahead and save the contact",
+];
+/** Phrases that may stand beside a consent phrase but give no permission alone. */
+const COURTESY_PHRASES = [
   "please",
-  "it",
-  "now",
-  "go",
-  "on",
-  "do",
-  "that",
-  "that's",
-  "thats",
-  "this",
-  "is",
-  "it's",
-  "its",
-  "all",
-  "looks",
-  "sounds",
-  "great",
-  "the",
-  "contact",
   "thanks",
-  "thank",
-  "you",
-  "i",
-  "so",
-  "just",
-  "everything",
-  "thing",
-]);
+  "thank you",
+  "now",
+  "go on",
+  "create it",
+  "create the contact",
+];
 /** The word that asks for the save itself, whatever the agent said last. */
 const SAVE_WORD = "save";
-/** Whole messages that give permission without a consent word. */
-const CONSENT_PHRASES = [
-  ["do", "it"],
-  ["please", "do"],
-  ["go", "for", "it"],
-];
-/** A message that opens with one of these asks something ("Is the email correct?"). */
-const QUESTION_OPENERS = new Set([
-  "is",
-  "are",
-  "am",
-  "can",
-  "could",
-  "should",
-  "would",
-  "will",
-  "do",
-  "does",
-  "did",
-  "shall",
-  "may",
-  "must",
-  "have",
-  "has",
-]);
+
+/** Matches words joined by single spaces that are these phrases and nothing else. */
+function onlyPhrases(phrases: string[]): RegExp {
+  return new RegExp(`^(?:(?:${phrases.join("|")})(?: |$))+$`);
+}
+
+const CONSENT_OR_COURTESY = onlyPhrases([...CONSENT_PHRASES, ...COURTESY_PHRASES]);
+const COURTESY_ONLY = onlyPhrases(COURTESY_PHRASES);
 
 const READ_BACK_FIRST =
   "Call read_back: it also asks the user whether to save. Then wait for their answer.";
@@ -127,6 +105,7 @@ const MESSAGES: Record<RefusalReason, string> = {
   not_latest: `Not saved: that quote is not from the user's latest message after the read-back. ${ASK_PLAINLY}`,
   not_a_confirmation: `Not saved: the user's latest message is not a plain permission to save. ${ASK_PLAINLY}`,
   other_question: `Not saved: you spoke after the read-back's question, so the user's short answer may be meant for what you said. ${ASK_PLAINLY}`,
+  mixed_answers: `Not saved: since the read-back the user also said something that is not permission to save, so the short answer after it is not clear. Deal with what they said first. If the form stays as it is: ${ASK_PLAINLY}`,
 };
 
 /** Lower-case words, with punctuation dropped and apostrophes inside a word kept. */
@@ -143,26 +122,17 @@ function containsSequence(words: string[], sequence: string[]): boolean {
 }
 
 /**
- * Plain permission to save: consent words or a consent phrase, with nothing beside them but
- * filler. Anything else (a refusal, a delay, a correction, a question, a language the lists do
- * not know) is not permission. The lists err towards refusing.
+ * Plain permission to save: whole consent phrases, with nothing beside them but courtesy.
+ * Phrases and not single words, because allowed words can add up to something else: "That's
+ * all right, thanks" declines, and "So is it correct" asks. Anything the lists do not know is
+ * not permission.
  */
 function permits(text: string): boolean {
   if (/[?\uFF1F]/u.test(text)) {
     return false;
   }
-  const words = wordsOf(text);
-  const phrases = CONSENT_PHRASES.filter((phrase) => containsSequence(words, phrase));
-  const opensWithPhrase = phrases.some((phrase) => phrase.every((word, at) => words[at] === word));
-  if (QUESTION_OPENERS.has(words[0] ?? "") && !opensWithPhrase) {
-    return false;
-  }
-  const allowed = (word: string) =>
-    CONSENT_WORDS.has(word) ||
-    FILLER_WORDS.has(word) ||
-    phrases.some((phrase) => phrase.includes(word));
-  const consents = phrases.length > 0 || words.some((word) => CONSENT_WORDS.has(word));
-  return consents && words.every(allowed);
+  const words = wordsOf(text).join(" ").replaceAll("'", "");
+  return CONSENT_OR_COURTESY.test(words) && !COURTESY_ONLY.test(words);
 }
 
 function refuse(reason: RefusalReason): SaveDecision {
@@ -174,12 +144,12 @@ function refuse(reason: RefusalReason): SaveDecision {
  * 1. a read-back was heard to its end after the last change to the form;
  * 2. the quote appears in a user message received after that read-back ended;
  * 3. that message is the latest user message;
- * 4. it is not a question: no question mark, and it does not open with a word such as "is"
- *    or "can";
- * 5. it is plain permission: a consent word or phrase, with nothing beside it but filler;
- *    the quote is one too;
- * 6. it asks for the save itself ("save"), or it answers the read-back's save question: a bare
- *    "yes" to anything else the agent asked is not permission to save.
+ * 4. it holds no question mark;
+ * 5. it is plain permission: consent phrases, with nothing beside them but courtesy; the
+ *    quote is too;
+ * 6. it asks for the save itself ("save"), or it answers the read-back's save question: the
+ *    agent said nothing after that question, and every user message since is plain permission.
+ *    A bare "yes" to another question, or an "okay" after a "no", is not permission to save.
  */
 export function checkSave(state: SaveGateState, quote: string): SaveDecision {
   const { readBack, userMessages } = state;
@@ -195,14 +165,21 @@ export function checkSave(state: SaveGateState, quote: string): SaveDecision {
     return refuse("quote_not_found");
   }
   const latest = userMessages.length - 1;
+  const latestMessage = userMessages[latest] ?? "";
   if (holders[latest] !== true || latest < readBack.userMessagesBefore) {
     return refuse("not_latest");
   }
-  if (!permits(userMessages[latest] ?? "") || !permits(quote)) {
+  if (!permits(latestMessage) || !permits(quote)) {
     return refuse("not_a_confirmation");
   }
-  if (!state.answersSaveQuestion && !wordsOf(userMessages[latest] ?? "").includes(SAVE_WORD)) {
+  if (wordsOf(latestMessage).includes(SAVE_WORD)) {
+    return { allowed: true };
+  }
+  if (!state.answersSaveQuestion) {
     return refuse("other_question");
+  }
+  if (!userMessages.slice(readBack.userMessagesBefore).every(permits)) {
+    return refuse("mixed_answers");
   }
   return { allowed: true };
 }
