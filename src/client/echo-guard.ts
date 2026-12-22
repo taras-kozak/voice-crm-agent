@@ -67,7 +67,7 @@ const SHORT_FORMS = new Map([
 ]);
 
 /** A piece of a phone number, as the recognizer writes it; the last one can end a phrase. */
-const IS_NUMBER = /^[+(]?\d[\d()-]*[.,;:!?]*$/;
+const IS_NUMBER = /^(?:[+(]?\d[\d()./-]*[.,;:!?]*|-)$/;
 
 /** The agent's words at the start of a result are cut off it from this many on. */
 const ECHO_START_WORDS = 3;
@@ -148,8 +148,9 @@ function sentencesOf(agent: AgentSpeech): string[][] {
 /**
  * Where the first answer of the user's own stands in a result, or -1. That the agent said the same
  * word is not enough to make it an echo: a read-back can hold "no" or "stop" too. The agent's
- * comes back beside a word the agent said beside it. The first word of a sentence is the agent's
- * whatever follows it while its echo can still arrive: the name after "Okay," is often misheard.
+ * comes back beside a word the agent said beside it, or as a sentence of that one word. The first
+ * word of a sentence can be the agent's with another word after it: the name after "Okay," is
+ * often misheard.
  */
 function ownAnswerAt(words: string[], agent: AgentSpeech): number {
   const sentences = sentencesOf(agent);
@@ -157,13 +158,16 @@ function ownAnswerAt(words: string[], agent: AgentSpeech): number {
     ...agent,
     ended: agent.ended.filter((sentence) => sentence.agoMs <= ECHO_TAIL_MS),
   });
+  const older = sentences.length - audible.length;
   return words.findIndex((word, index) => {
     if (!ANSWER_WORDS.has(word)) {
       return false;
     }
     const pairs = [words.slice(Math.max(0, index - 1), index + 1), words.slice(index, index + 2)];
     const echoed =
-      audible.some((sentence) => sentence[0] === word) ||
+      audible.some((sentence, at) =>
+        opensSentence(words, index, sentence, sentences[older + at - 1]?.at(-1)),
+      ) ||
       sentences.some(
         (sentence) =>
           (words.length > 1 && sentence.length === 1 && sentence[0] === word) ||
@@ -171,6 +175,25 @@ function ownAnswerAt(words: string[], agent: AgentSpeech): number {
       );
     return !echoed;
   });
+}
+
+/**
+ * Whether this word of a result can be the start of the agent's sentence: it opens the result or
+ * follows the end of the sentence before, and what comes next is misheard or stands near the
+ * start. "No, the contact" over "No problem, I'm saving the contact" is the user's.
+ */
+function opensSentence(
+  words: string[],
+  index: number,
+  sentence: string[],
+  endBefore: string | undefined,
+): boolean {
+  const next = words[index + 1];
+  return (
+    sentence[0] === words[index] &&
+    (index === 0 || words[index - 1] === endBefore) &&
+    (next === undefined || !sentence.includes(next) || sentence.slice(1, 3).includes(next))
+  );
 }
 
 /**

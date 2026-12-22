@@ -4,7 +4,7 @@ The first full call on a real Gemini key, made on loudspeakers, went badly. Abou
 
 ## What Changes
 
-- One or two unclear words no longer stop the agent; "no", "stop", "wait" and other answers still do at once.
+- One unclear word no longer stops the agent; "no", "stop", "wait" and other answers still do at once.
 - When one recognition result holds the agent's sentence and the user's answer, only the answer is sent.
 - An echo is recognized by when its words were first heard, not by when they became final.
 - `GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`, and `CALL_MAX_TURNS` to 150.
