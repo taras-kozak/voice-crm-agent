@@ -67,7 +67,7 @@ async function main(): Promise<number> {
       claude,
       openCrm: crm.open,
       inspected: login.call.driver,
-      modelFor: (visitorKey) => claudeModel(claudeClient(visitorKey), config),
+      modelFor: (visitorKey) => claudeModel(claudeClient(visitorKey?.key), config),
       keep: process.argv.includes("--keep"),
       signal,
       print: (line) => {

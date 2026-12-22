@@ -1,5 +1,6 @@
 // What the page tells the user about the server's answers, in plain words.
 import type { EndReason, ServerMessage } from "../server/protocol.ts";
+import type { ModelProvider } from "../server/start-call-limits.ts";
 
 type Refusal = Extract<
   ServerMessage["type"],
@@ -11,15 +12,16 @@ export const REFUSALS: Record<Refusal, string> = {
     "This link is incomplete, so the call cannot start. The full link, with its access code, is in the application.",
   busy: "Every place for a call is taken right now. If you just ended a call, try again in a few seconds; otherwise in a few minutes.",
   key_required:
-    "This demo has no Claude credit of its own right now. To talk to the agent, enter your own Claude API key below.",
-  key_rejected: "The Claude API did not accept this key. Check it and try again.",
+    "This demo has no model credit of its own right now. To talk to the agent, choose Claude or Gemini below and enter your own API key.",
+  key_rejected:
+    "This key was not accepted. Check the key and the model chosen above it, and try again.",
   budget_spent:
-    "Today's demo budget is used up. You can talk to the agent on your own Claude API key.",
+    "Today's demo budget is used up. You can talk to the agent on your own Claude or Gemini API key.",
 };
 
 /** Instead of `REFUSALS.budget_spent` when the page shows the link to the video. */
 export const BUDGET_SPENT_WITH_VIDEO =
-  "Today's demo budget is used up. You can watch the recorded demo, or talk to the agent on your own Claude API key.";
+  "Today's demo budget is used up. You can watch the recorded demo, or talk to the agent on your own Claude or Gemini API key.";
 
 export const ENDINGS: Record<EndReason, string> = {
   user: "Call ended.",
@@ -40,7 +42,13 @@ export const NOT_SECURE =
   "This page was opened without HTTPS, so it does not send the access code or a key. Open the https:// link instead.";
 
 export const KEY_MALFORMED =
-  "This does not look like a Claude API key. Check that the whole key is pasted and try again.";
+  "This does not look like an API key. Check that the whole key is pasted and try again.";
+
+/** By the provider the key looks like. */
+export const KEY_OF_OTHER_PROVIDER: Record<ModelProvider, string> = {
+  claude: "This is a Claude key, but Gemini is chosen. Choose Claude, or enter a Gemini key.",
+  gemini: "This is a Gemini key, but Claude is chosen. Choose Gemini, or enter a Claude key.",
+};
 
 /** What the line next to the microphone says in each state where it is not simply on. */
 export const MICROPHONE = {

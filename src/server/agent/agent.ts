@@ -4,11 +4,11 @@
 // The history only grows. A reply the user did not hear to its end is never added to it; a
 // note in the next user message says what they heard instead.
 import type { AgentContext, CallAgent, CreateAgent } from "../call-agent.ts";
-import { describeApiError } from "../claude.ts";
 import type { Config } from "../config.ts";
 import type { SaveOutcome } from "../crm/types.ts";
 import type { DailyBudget } from "../limits.ts";
 import type { Logger } from "../log.ts";
+import { describeApiError } from "../model-api.ts";
 import type { EndReason } from "../protocol.ts";
 import { crmDataBlock } from "./crm-text.ts";
 import {
@@ -79,6 +79,9 @@ export interface AgentDeps {
 const GREETING =
   "Hi! I can create a contact in the CRM for you while you watch. Who is the contact?";
 const CANNOT_ANSWER = "Sorry, I can't answer right now. Please try again in a moment.";
+/** The visitor's key ran out of requests or tokens, which can last until the next day. */
+const QUOTA_SPENT =
+  "Sorry, I can't answer: this API key has reached its usage limit. Please try again later, or call with another key.";
 const COULD_NOT_FINISH = "Sorry, I could not finish that step. Could you say that again?";
 /** For a reply without text: the actions before it may all have worked. */
 const WHAT_NEXT = "What would you like to do next?";
@@ -576,9 +579,11 @@ class ContactAgent implements CallAgent {
 
   /** The API failed. The user hears a short sentence; the details stay in the log. */
   private failTurn(error: unknown): void {
-    this.deps.log("model_error", { session: this.context.sessionId, ...describeApiError(error) });
+    const described = describeApiError(error);
+    this.deps.log("model_error", { session: this.context.sessionId, ...described });
     this.phase = "idle";
-    this.say(CANNOT_ANSWER);
+    const keySpent = described.status === 429 && this.context.visitorKey !== undefined;
+    this.say(keySpent ? QUOTA_SPENT : CANNOT_ANSWER);
     this.logTurn();
   }
 

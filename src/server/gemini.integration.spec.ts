@@ -1,0 +1,499 @@
+import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { text } from "node:stream/consumers";
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { geminiModel } from "./agent/gemini-model.ts";
+import { modelForCall } from "./agent/model-for.ts";
+import type { HistoryMessage } from "./agent/model.ts";
+import { SYSTEM_PROMPT } from "./agent/prompt.ts";
+import { TOOL_NAMES } from "./agent/tools.ts";
+import { loadConfig } from "./config.ts";
+import { CONTACT_FIELDS, HIGHLIGHT_TARGETS } from "./crm/types.ts";
+import { geminiKeyCheck } from "./gemini.ts";
+import { describeApiError } from "./model-api.ts";
+import { startTestServer, until, type TestServer } from "./testing/harness.ts";
+
+const KEY = "AIza-visitor-key-for-this-test-only";
+/** The text of every error the fake API answers with. */
+const API_ERROR_TEXT = "api-error-text-for-this-test-only";
+const QUESTION: HistoryMessage = {
+  role: "user",
+  content: [{ type: "text", text: "Create a contact" }],
+};
+
+interface ApiRequest {
+  method: string | undefined;
+  url: string;
+  headers: IncomingHttpHeaders;
+  body: Record<string, unknown>;
+  /** True once the connection closed, whichever side closed it. */
+  closed: boolean;
+}
+
+/** One answer: an error with its status and reason, or the pieces of a streamed reply. */
+type Answer =
+  | { status: number; type: string; reason?: string }
+  /** `tail` is sent as it is, after the pieces. */
+  | { chunks: object[]; staysOpen?: boolean; tail?: string }
+  | { drops: true };
+
+let api: Server | undefined;
+let server: TestServer | undefined;
+
+/** The Gemini API, as far as the server uses it. It gives the answers in order, the last one on. */
+async function givenApi(...answers: Answer[]): Promise<{ url: string; requests: ApiRequest[] }> {
+  const requests: ApiRequest[] = [];
+  api = createServer((request, response) => {
+    void text(request).then((body) => {
+      const answer = answers[Math.min(requests.length, answers.length - 1)];
+      const seen: ApiRequest = {
+        method: request.method,
+        url: request.url ?? "",
+        headers: request.headers,
+        body: body === "" ? {} : (JSON.parse(body) as Record<string, unknown>),
+        closed: false,
+      };
+      requests.push(seen);
+      response.on("close", () => {
+        seen.closed = true;
+      });
+      if (answer === undefined) {
+        return;
+      }
+      if ("drops" in answer) {
+        response.destroy();
+        return;
+      }
+      if ("status" in answer) {
+        const { status, type, reason } = answer;
+        response.writeHead(status, { "Content-Type": "application/json" });
+        const details = reason === undefined ? [] : [{ reason }];
+        const error = { code: status, message: API_ERROR_TEXT, status: type, details };
+        response.end(JSON.stringify(status === 200 ? { models: [] } : { error }));
+        return;
+      }
+      response.writeHead(200, { "Content-Type": "text/event-stream" });
+      // Cut in the middle of events and characters, as a network may.
+      const bytes = Buffer.from(
+        answer.chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\r\n\r\n`).join("") +
+          (answer.tail ?? ""),
+      );
+      for (let start = 0; start < bytes.length; start += 7) {
+        response.write(bytes.subarray(start, start + 7));
+      }
+      if (answer.staysOpen !== true) {
+        response.end();
+      }
+    });
+  });
+  await new Promise<void>((resolve) => {
+    api?.listen(0, "127.0.0.1", resolve);
+  });
+  return { url: `http://127.0.0.1:${(api.address() as AddressInfo).port}`, requests };
+}
+
+function piece(parts: object[], finishReason?: string, totalTokenCount = 10): object {
+  return {
+    candidates: [{ content: { role: "model", parts }, finishReason }],
+    usageMetadata: { totalTokenCount },
+  };
+}
+
+function modelAt(url: string, environment: Record<string, string> = {}) {
+  return geminiModel(KEY, loadConfig(environment), url);
+}
+
+/** The turns of the nth request (from 1). */
+function turns(requests: ApiRequest[], number: number) {
+  return requests[number - 1]?.body["contents"];
+}
+
+function outcomeOf(reply: Promise<unknown>): Promise<unknown> {
+  return reply.then(
+    () => "replied",
+    (error: unknown) => describeApiError(error),
+  );
+}
+
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await server?.close();
+  server = undefined;
+  await new Promise((resolve) => {
+    api?.close(resolve);
+    api?.closeAllConnections();
+  });
+  api = undefined;
+});
+
+describe("Given a server set up with a Gemini model", () => {
+  describe("when the agent requests a reply", () => {
+    it("then the API gets the instructions, the user's words and every tool, with the key in a header only", async () => {
+      const { url, requests } = await givenApi({ chunks: [piece([{ text: "Hi" }], "STOP")] });
+
+      await modelAt(url, { GEMINI_MODEL: "another-model" }).request([QUESTION]).reply;
+
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.url).toBe("/models/another-model:streamGenerateContent?alt=sse");
+      expect(requests[0]?.headers["x-goog-api-key"]).toBe(KEY);
+      expect(requests[0]?.body).toMatchObject({
+        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        contents: [{ role: "user", parts: [{ text: "Create a contact" }] }],
+        generationConfig: { maxOutputTokens: 16_000, thinkingConfig: { thinkingLevel: "LOW" } },
+      });
+      const tools = requests[0]?.body["tools"] as
+        | { functionDeclarations: { name: string }[] }[]
+        | undefined;
+      expect(tools?.[0]?.functionDeclarations.map((tool) => tool.name)).toEqual(TOOL_NAMES);
+    });
+  });
+});
+
+describe("Given the tools as Gemini gets them", () => {
+  describe("when the agent requests a reply", () => {
+    it("then each keeps its fields, what is required and what may be chosen, in keywords the API documents", async () => {
+      const { url, requests } = await givenApi({ chunks: [piece([{ text: "Hi" }], "STOP")] });
+
+      await modelAt(url).request([QUESTION]).reply;
+
+      const sent = requests[0]?.body["tools"] as
+        | { functionDeclarations: { name: string; parametersJsonSchema: object }[] }[]
+        | undefined;
+      const tools = sent?.[0]?.functionDeclarations ?? [];
+      const schemaOf = (name: string) =>
+        tools.find((tool) => tool.name === name)?.parametersJsonSchema;
+      expect(schemaOf("fill_form")).toMatchObject({
+        type: "object",
+        required: ["say", "fields"],
+        properties: {
+          fields: {
+            type: "object",
+            properties: Object.fromEntries(
+              CONTACT_FIELDS.map((field) => [field, { type: "string" }]),
+            ),
+          },
+        },
+      });
+      expect(schemaOf("highlight")).toMatchObject({
+        properties: { target: { type: "string", enum: [...HIGHLIGHT_TARGETS] } },
+      });
+      expect(JSON.stringify(tools)).not.toMatch(/"(pattern|format|const|minLength|maxLength)":/);
+    });
+  });
+});
+
+describe("Given one API address for each provider", () => {
+  describe.each([
+    { provider: "gemini", path: "/gemini/models/gemini-3.8-flash:streamGenerateContent?alt=sse" },
+    { provider: "claude", path: "/claude/v1/messages" },
+  ] as const)("when a call runs on a visitor's key for $provider", ({ provider, path }) => {
+    it("then its request goes there and nowhere else", async () => {
+      const { url, requests } = await givenApi({ status: 400, type: "INVALID_ARGUMENT" });
+      vi.stubEnv("ANTHROPIC_BASE_URL", `${url}/claude`);
+      const model = modelForCall(loadConfig({}), `${url}/gemini`)({ provider, key: KEY });
+
+      await outcomeOf(model.request([QUESTION]).reply);
+
+      expect(requests.map((request) => request.url)).toEqual([path]);
+    });
+  });
+});
+
+describe("Given a call whose agent runs on Gemini", () => {
+  describe("when the user speaks after a tool ran, and again after a request failed", () => {
+    it("then the CRM moved, the user heard the reply, and every request keeps the turns in order", async () => {
+      const call = {
+        functionCall: { id: "call-1", name: "open_contacts", args: { say: "Opening." } },
+        thoughtSignature: "signature-1",
+      };
+      const { url, requests } = await givenApi(
+        { chunks: [piece([call], "STOP")] },
+        { chunks: [piece([{ text: "Who is the contact?" }], "STOP")] },
+        { status: 429, type: "RESOURCE_EXHAUSTED" },
+        { chunks: [piece([{ text: "Hello again." }], "STOP")] },
+      );
+      server = await startTestServer({ model: modelAt(url) });
+      const page = await server.connect();
+      page.autoSpeak = true;
+      page.send({ type: "start_call", key: KEY, provider: "gemini" });
+      await page.sentence(1);
+
+      page.send({ type: "user_text", text: "Create a contact" });
+      expect((await page.sentence(2)).text).toBe("Opening.");
+      expect((await page.sentence(3)).text).toBe("Who is the contact?");
+      page.send({ type: "user_text", text: "Anna" });
+      await page.sentence(4);
+      page.send({ type: "user_text", text: "Are you there?" });
+      expect((await page.sentence(5)).text).toBe("Hello again.");
+
+      expect(server.crmCalls[0]?.driver.page).toBe("list");
+      const last = turns(requests, 4) as { role: string; parts: Record<string, unknown>[] }[];
+      expect(last.map((turn) => turn.role)).toEqual(["user", "model", "user", "model", "user"]);
+      expect(last[1]?.parts).toEqual([call]);
+      expect(last[2]?.parts[0]).toMatchObject({
+        functionResponse: { id: "call-1", name: "open_contacts" },
+      });
+      expect(last[4]?.parts).toEqual(
+        expect.arrayContaining([{ text: "Anna" }, { text: "Are you there?" }]),
+      );
+    });
+  });
+});
+
+describe("Given a reply that arrives in pieces", () => {
+  describe("when it holds only words", () => {
+    it("then the pieces join as they were, without the model's thoughts, and the last count of tokens holds", async () => {
+      const { url } = await givenApi({
+        chunks: [
+          piece([{ text: "A plan", thought: true }], undefined, 10),
+          piece([{ text: "Who is Zoë" }], undefined, 20),
+          piece([{ text: " Kovač?" }], "STOP", 30),
+        ],
+      });
+
+      const reply = await modelAt(url).request([QUESTION]).reply;
+
+      expect(reply.stopReason).toBe("end_turn");
+      expect(reply.content.filter((block) => block.type === "text")).toEqual([
+        { type: "text", text: "Who is Zoë Kovač?" },
+      ]);
+      expect(reply.tokens).toBe(30);
+    });
+  });
+});
+
+describe("Given a reply that calls two tools", () => {
+  const signed = {
+    functionCall: { id: "call-1", name: "open_contacts", args: { say: "Opening." } },
+    thoughtSignature: "signature-1",
+  };
+  // The API may leave the id out.
+  const second = { functionCall: { name: "list_accounts" } };
+
+  describe("when the agent sends the results back", () => {
+    it("then the reply returns unchanged, signature included, and each result names its tool", async () => {
+      const { url, requests } = await givenApi({
+        chunks: [piece([signed]), piece([second]), piece([{ text: "" }], "STOP")],
+      });
+      const model = modelAt(url);
+
+      const reply = await model.request([QUESTION]).reply;
+      const uses = reply.content.filter((block) => block.type === "tool_use");
+      await model.request([
+        QUESTION,
+        { role: "assistant", content: reply.content },
+        {
+          role: "user",
+          content: [
+            { type: "tool_result", tool_use_id: uses[0]?.["id"], content: "Opened." },
+            { type: "tool_result", tool_use_id: uses[1]?.["id"], content: "Lost.", is_error: true },
+          ],
+        },
+        // The user spoke before the agent replied: two user messages in a row.
+        { role: "user", content: [{ type: "text", text: "Go on" }] },
+      ]).reply;
+
+      expect(reply.stopReason).toBe("tool_use");
+      expect(uses.map((use) => [use["name"], use["input"]])).toEqual([
+        ["open_contacts", { say: "Opening." }],
+        ["list_accounts", {}],
+      ]);
+      expect(turns(requests, 2)).toEqual([
+        { role: "user", parts: [{ text: "Create a contact" }] },
+        { role: "model", parts: [signed, second] },
+        {
+          role: "user",
+          parts: [
+            {
+              functionResponse: {
+                id: "call-1",
+                name: "open_contacts",
+                response: { output: "Opened." },
+              },
+            },
+            { functionResponse: { name: "list_accounts", response: { error: "Lost." } } },
+            { text: "Go on" },
+          ],
+        },
+      ]);
+    });
+  });
+
+  describe("when the reply was cut at the token limit", () => {
+    it("then it does not count as a call of a tool", async () => {
+      const { url } = await givenApi({ chunks: [piece([signed], "MAX_TOKENS")] });
+
+      const reply = await modelAt(url).request([QUESTION]).reply;
+
+      expect(reply.stopReason).toBe("max_tokens");
+    });
+  });
+});
+
+describe("Given an API that blocks the conversation", () => {
+  describe("when the agent requests a reply", () => {
+    it("then the reply ends with that reason and holds no words", async () => {
+      const { url } = await givenApi({ chunks: [{ promptFeedback: { blockReason: "SAFETY" } }] });
+
+      const reply = await modelAt(url).request([QUESTION]).reply;
+
+      expect(reply.stopReason).toBe("safety");
+      expect(reply.content.some((block) => block.type === "text")).toBe(false);
+    });
+  });
+});
+
+describe("Given a reply that does not end", () => {
+  const started = piece([{ text: "Who" }], undefined, 12);
+
+  describe("when the agent stops it", () => {
+    it("then it fails, the connection closes, and the tokens used so far are known", async () => {
+      const { url, requests } = await givenApi({ chunks: [started], staysOpen: true });
+      const open = modelAt(url).request([QUESTION]);
+      const outcome = outcomeOf(open.reply);
+      await until(() => open.tokensSoFar() > 0);
+
+      open.abort();
+
+      expect(await outcome).not.toBe("replied");
+      await until(() => requests[0]?.closed === true);
+      expect(open.tokensSoFar()).toBe(12);
+    });
+  });
+
+  describe("when the API closes the stream early", () => {
+    it("then the reply fails", async () => {
+      const { url } = await givenApi({ chunks: [started] });
+
+      await expect(modelAt(url).request([QUESTION]).reply).rejects.toThrow();
+    });
+  });
+
+  describe("when its last event lacks the blank line after it", () => {
+    it("then the reply is whole all the same", async () => {
+      const tail = `data: ${JSON.stringify(piece([{ text: " is it?" }], "STOP"))}`;
+      const { url } = await givenApi({ chunks: [started], tail });
+
+      const reply = await modelAt(url).request([QUESTION]).reply;
+
+      expect(reply.content).toContainEqual({ type: "text", text: "Who is it?" });
+    });
+  });
+
+  describe("when the API ends it with an error outside an event", () => {
+    it("then the reply fails with that error's kind", async () => {
+      const tail = JSON.stringify({ error: { code: 503, status: "UNAVAILABLE" } });
+      const { url } = await givenApi({ chunks: [started], tail });
+
+      const outcome = await outcomeOf(modelAt(url).request([QUESTION]).reply);
+
+      expect(outcome).toEqual({ errorType: "UNAVAILABLE", status: 503 });
+    });
+  });
+
+  describe("when the API reports an error in the stream", () => {
+    it("then the reply fails with that error's kind", async () => {
+      const error = { code: 503, status: "UNAVAILABLE", message: API_ERROR_TEXT };
+      const { url } = await givenApi({ chunks: [started, { error }] });
+
+      const outcome = await outcomeOf(modelAt(url).request([QUESTION]).reply);
+
+      expect(outcome).toEqual({ errorType: "UNAVAILABLE", status: 503 });
+    });
+  });
+});
+
+describe("Given an API that refuses a request", () => {
+  describe("when it is overloaded for a moment", () => {
+    it("then the second try gets the reply", async () => {
+      const { url, requests } = await givenApi(
+        { status: 503, type: "UNAVAILABLE" },
+        { chunks: [piece([{ text: "Hi" }], "STOP")] },
+      );
+
+      const reply = await modelAt(url).request([QUESTION]).reply;
+
+      expect(reply.stopReason).toBe("end_turn");
+      expect(requests).toHaveLength(2);
+    });
+  });
+
+  describe("when the connection drops before an answer", () => {
+    it("then the second try gets the reply", async () => {
+      const { url, requests } = await givenApi(
+        { drops: true },
+        { chunks: [piece([{ text: "Hi" }], "STOP")] },
+      );
+
+      const reply = await modelAt(url).request([QUESTION]).reply;
+
+      expect(reply.stopReason).toBe("end_turn");
+      expect(requests).toHaveLength(2);
+    });
+  });
+
+  describe("when the key's quota is spent", () => {
+    it("then it is not asked again, and the error holds none of the API's text", async () => {
+      const { url, requests } = await givenApi({ status: 429, type: "RESOURCE_EXHAUSTED" });
+      const { reply } = modelAt(url).request([QUESTION]);
+
+      expect(await outcomeOf(reply)).toEqual({ errorType: "RESOURCE_EXHAUSTED", status: 429 });
+      expect(await reply.catch(String)).not.toContain(API_ERROR_TEXT);
+      expect(requests).toHaveLength(1);
+    });
+  });
+});
+
+describe("Given a visitor's Gemini key", () => {
+  describe.each<{ title: string; answer: Answer; result: string; logged: number }>([
+    {
+      title: "the API accepts it",
+      answer: { status: 200, type: "OK" },
+      result: "ok",
+      logged: 0,
+    },
+    {
+      title: "the API does not know it",
+      answer: { status: 400, type: "INVALID_ARGUMENT", reason: "API_KEY_INVALID" },
+      result: "rejected",
+      logged: 0,
+    },
+    {
+      title: "the API does not let it in",
+      answer: { status: 403, type: "PERMISSION_DENIED" },
+      result: "rejected",
+      logged: 0,
+    },
+    {
+      title: "the API refuses the request for another reason",
+      answer: { status: 400, type: "FAILED_PRECONDITION" },
+      result: "unreachable",
+      logged: 1,
+    },
+    {
+      title: "the API fails",
+      answer: { status: 500, type: "INTERNAL" },
+      result: "unreachable",
+      logged: 1,
+    },
+  ])("when it is checked and $title", ({ answer, result, logged }) => {
+    it(`then the answer is "${result}", after one free request, and no log holds the key`, async () => {
+      const { url, requests } = await givenApi(answer);
+      const logs: object[] = [];
+      const check = geminiKeyCheck((event, fields) => {
+        logs.push({ event, fields });
+      }, url);
+
+      expect(await check(KEY, AbortSignal.any([]))).toBe(result);
+
+      expect(requests.map(({ method, url: path }) => `${method} ${path}`)).toEqual([
+        "GET /models?pageSize=1",
+      ]);
+      expect(logs).toHaveLength(logged);
+      expect(JSON.stringify(logs)).not.toContain(KEY);
+      expect(JSON.stringify(logs)).not.toContain(API_ERROR_TEXT);
+    });
+  });
+});

@@ -2,6 +2,13 @@
 // page's messages in; the agent answers through the port.
 import type { CrmDriver } from "./crm/types.ts";
 import type { EndReason } from "./protocol.ts";
+import type { ModelProvider } from "./start-call-limits.ts";
+
+/** A key the visitor brought for one call, and the API it is for. */
+export interface VisitorKey {
+  readonly provider: ModelProvider;
+  readonly key: string;
+}
 
 /** What the agent may send to the page. */
 interface AgentPort {
@@ -15,8 +22,8 @@ export interface AgentContext {
   sessionId: string;
   driver: CrmDriver;
   port: AgentPort;
-  /** The visitor's own Claude key for this call, when they brought one. */
-  visitorKey: string | undefined;
+  /** The visitor's own key for this call, when they brought one. */
+  visitorKey: VisitorKey | undefined;
   /** Asks the session to end the call, for a limit the agent watches (turns, budget). */
   requestEnd(reason: EndReason): void;
 }

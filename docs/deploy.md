@@ -87,7 +87,7 @@ gh variable set DAILY_TOKEN_BUDGET --env demo --body 2000000
 ```
 
 Without `ANTHROPIC_API_KEY` the server starts with no credential of its own, and every call
-needs the visitor's own Claude key, entered on the page. With it, make the key for this demo
+needs the visitor's own key, for Claude or Gemini, entered on the page. With it, make the key for this demo
 alone and give it a spending limit at the provider.
 
 Because the environment accepts deploys from `main` only, a workflow on another branch cannot

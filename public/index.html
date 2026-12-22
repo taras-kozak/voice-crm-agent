@@ -52,14 +52,47 @@
               aria-controls="key-panel"
               aria-expanded="false"
             >
-              Use my own Claude key
+              Use my own API key
             </button>
           </div>
 
           <div id="key-panel" class="key" hidden>
-            <label for="claude-key">Your Claude API key</label>
+            <fieldset class="providers">
+              <legend>Model the agent runs on</legend>
+              <label
+                ><input
+                  id="provider-claude"
+                  type="radio"
+                  name="provider"
+                  autocomplete="off"
+                  checked
+                />
+                Claude</label
+              >
+              <label
+                ><input id="provider-gemini" type="radio" name="provider" autocomplete="off" />
+                Gemini</label
+              >
+            </fieldset>
+            <p id="claude-notice" class="hint">
+              Needs an account with API credit.
+              <a
+                href="https://platform.claude.com/settings/keys"
+                rel="noopener noreferrer"
+                target="_blank"
+                >Get a Claude key</a
+              >
+            </p>
+            <p id="gemini-notice" class="hint" hidden>
+              Google has a free tier. On it, Google may read what is sent and use it to improve its
+              products, and its terms ask for a paid key in the EEA, Switzerland and the UK.
+              <a href="https://aistudio.google.com/apikey" rel="noopener noreferrer" target="_blank"
+                >Get a Gemini key</a
+              >
+            </p>
+            <label for="model-key">Your API key</label>
             <input
-              id="claude-key"
+              id="model-key"
               type="password"
               autocomplete="off"
               autocapitalize="off"

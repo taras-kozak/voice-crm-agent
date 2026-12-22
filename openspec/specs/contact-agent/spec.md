@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The agent of a call: the loop that sends the conversation to Claude and runs the tools a reply asks for while a sentence is spoken, the tools and what a call to one may contain, when a save may run, what happens when the user interrupts, and how text from the CRM reaches the model.
+The agent of a call: the loop that sends the conversation to the model and runs the tools a reply asks for while a sentence is spoken, the tools and what a call to one may contain, when a save may run, what happens when the user interrupts, and how text from the CRM reaches the model.
 
 ## Requirements
 
@@ -221,7 +221,7 @@ Text read from the CRM (account names, duplicate entries, search results, stored
 
 ### Requirement: Streaming tool loop
 
-The agent SHALL call the Claude API with streaming, a tool definition for each driver action, adaptive thinking, the configured effort and a `max_tokens` limit, and SHALL run the tools a response requests, in order, before the next request. No tool SHALL start before its response has ended with `stop_reason: "tool_use"`. When the server-side fallback handed a response to another model partway through, the thinking and `tool_use` blocks before the last `fallback` block SHALL be left out: those tools do not run and the blocks are not sent back.
+Unless the call runs on a Gemini key, the agent SHALL call the Claude API with streaming, a tool definition for each driver action, adaptive thinking, the configured effort and a `max_tokens` limit, and SHALL run the tools a response requests, in order, before the next request. No tool SHALL start before its response has ended with `stop_reason: "tool_use"`. When the server-side fallback handed a response to another model partway through, the thinking and `tool_use` blocks before the last `fallback` block SHALL be left out: those tools do not run and the blocks are not sent back.
 
 #### Scenario: Tool turn
 
@@ -374,3 +374,22 @@ The agent SHALL log, for every turn that is not cut off by an interruption, the 
 
 - **WHEN** `pnpm check:agent` finishes
 - **THEN** it prints the three timings for each turn and their medians, and says whether the 2-second target was met
+
+### Requirement: The same loop on Gemini
+
+On a visitor's Gemini key the agent SHALL run the same loop, instructions, tools and Save check on the Gemini API with streaming, the model from `GEMINI_MODEL`, a low thinking level and a limit on output tokens. A reply SHALL go back in the next request with its parts unchanged, thought signatures included, and every tool result SHALL name the tool it answers. A reply that ended for any reason but `STOP`, or a conversation the API blocked, SHALL be discarded like a truncated one, and a stream that closed before a reason to finish arrived SHALL count as a failed request. A request the API could not take (408 or 5xx, or no connection) SHALL be tried once more; one refused for a spent quota SHALL NOT.
+
+#### Scenario: Tool turn on Gemini
+
+- **WHEN** a Gemini reply calls two tools, one of them with a thought signature
+- **THEN** both tools run in order, and the next request holds that reply unchanged and then one user turn with two function responses in the same order
+
+#### Scenario: Truncated reply on Gemini
+
+- **WHEN** a Gemini reply holds a function call and ends with `MAX_TOKENS`
+- **THEN** the tool does not run, and the agent tells the user it could not finish that step
+
+#### Scenario: Spent quota
+
+- **WHEN** the Gemini API answers 429
+- **THEN** the agent says that the key has reached its usage limit, the request is not repeated, and the log holds the error's type and status only

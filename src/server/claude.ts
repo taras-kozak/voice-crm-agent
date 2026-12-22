@@ -4,8 +4,7 @@
 import { Anthropic, APIError, CredentialsError, type ClientOptions } from "@anthropic-ai/sdk";
 
 import type { Logger } from "./log.ts";
-
-export type KeyCheck = "ok" | "rejected" | "unreachable";
+import { CHECK_TIMEOUT_MS, describeApiError, type CheckKey, type KeyCheck } from "./model-api.ts";
 
 export interface ClaudeAccess {
   /**
@@ -13,22 +12,7 @@ export interface ClaudeAccess {
    * not be reached, every call that needs it asks again.
    */
   hasServerCredential(): Promise<boolean>;
-  /**
-   * Asks the API whether it accepts a visitor's key, with a request that costs nothing. An
-   * aborted check answers `unreachable`.
-   */
-  checkKey(key: string, signal: AbortSignal): Promise<KeyCheck>;
-}
-
-/** A check holds a place under the cap while it runs: it gets one try, this long. */
-const CHECK_TIMEOUT_MS = 10_000;
-
-/** What may be logged about an API error: its kind and status, never its text or headers. */
-export function describeApiError(error: unknown): { errorType: string; status: number } {
-  if (error instanceof APIError) {
-    return { errorType: error.type ?? error.name, status: error.status ?? 0 };
-  }
-  return { errorType: error instanceof Error ? error.name : "unknown", status: 0 };
+  checkKey: CheckKey;
 }
 
 /**

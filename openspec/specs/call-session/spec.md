@@ -33,7 +33,7 @@ The server SHALL start a new browser context and driver for a WebSocket connecti
 #### Scenario: Page closed mid-call
 
 - **WHEN** the WebSocket closes while the call is open and an action is running
-- **THEN** the running action is aborted, no request to the Claude API stays open, the call's agent is closed, the screen stream is stopped, the browser context is closed and the call's place is free for another call, which the server log records with the session id
+- **THEN** the running action is aborted, no request to a model API stays open, the call's agent is closed, the screen stream is stopped, the browser context is closed and the call's place is free for another call, which the server log records with the session id
 
 #### Scenario: Page leaves while the browser starts
 
@@ -138,7 +138,7 @@ The server MUST accept a WebSocket upgrade only when its `Origin` header is in t
 
 ### Requirement: Configuration from the environment
 
-The server SHALL read the Claude credentials, model, effort, EspoCRM URL, host, port, allowed origins, access code, video address and limits from environment variables, with the defaults documented in `.env.example`. When no Claude credential is available it SHALL still start, SHALL say so in its log, and SHALL require a visitor's key for every call. When the Claude API cannot be reached to check the server's credential, the server SHALL check it again on the next call that carries no key. It SHALL refuse to start with an access code shorter than 20 or longer than 200 characters, the most a `start_call` may carry.
+The server SHALL read the Claude credentials, model and effort, the Gemini model, the EspoCRM URL, host, port, allowed origins, access code, video address and limits from environment variables, with the defaults documented in `.env.example`. When no Claude credential is available it SHALL still start, SHALL say so in its log, and SHALL require a visitor's key for every call. When the Claude API cannot be reached to check the server's credential, the server SHALL check it again on the next call that carries no key. It SHALL refuse to start with an access code shorter than 20 or longer than 200 characters, the most a `start_call` may carry.
 
 #### Scenario: Missing credential
 
@@ -176,41 +176,12 @@ When an access code is configured, the server MUST start a call only for a `star
 #### Scenario: No code or a wrong one
 
 - **WHEN** a page sends `start_call` without a code, or with another value
-- **THEN** the page receives `denied`, no browser is started, no request reaches the Claude API, and the log records the refusal without the value
+- **THEN** the page receives `denied`, no browser is started, no request reaches a model API, and the log records the refusal without the value
 
 #### Scenario: Local run without a code
 
 - **WHEN** no access code is configured and the server listens on `127.0.0.1`
 - **THEN** `start_call` opens a call without a code
-
-### Requirement: A visitor may bring their own Claude key
-
-The server SHALL accept an optional Claude API key in `start_call` and SHALL use it, and no other credential, for that call's requests. It MUST keep the key in memory for that call only, MUST NOT write it to a log, a file or the transcript, MUST NOT send it back to the page, and SHALL check it with a request that costs nothing before it starts the browser. Usage on a visitor's key SHALL NOT count against the daily token budget. The access code, when configured, is required for such a call too.
-
-#### Scenario: Call on the visitor's key
-
-- **WHEN** `start_call` carries a valid key and the right access code
-- **THEN** the call opens, every Claude request of that call is made with that key, and the daily budget's count does not change
-
-#### Scenario: Key the API refuses
-
-- **WHEN** `start_call` carries a key that the check request refuses
-- **THEN** the page receives `key_rejected`, no browser is started, and the key is in no log line
-
-#### Scenario: Key after the call
-
-- **WHEN** a call on a visitor's key ends
-- **THEN** the server holds no copy of the key, and the next call from the same page needs it again
-
-#### Scenario: API error that quotes the request
-
-- **WHEN** the Claude API answers a request made with a visitor's key with an error
-- **THEN** the page receives the short message that the agent cannot answer right now, and the server log holds the error's type and status without the request's headers
-
-#### Scenario: Page leaves during the check
-
-- **WHEN** the connection closes while the key is being checked
-- **THEN** the check request is cancelled, and no browser is started for it
 
 ### Requirement: Limits on sessions and cost
 
@@ -301,7 +272,7 @@ The server MUST NOT send the Claude credential, a visitor's key, raw API errors 
 
 #### Scenario: API error
 
-- **WHEN** the Claude API returns an error
+- **WHEN** the model API returns an error
 - **THEN** the page receives a short message that the agent cannot answer right now, and the details are only in the server log
 
 ### Requirement: The browser sandbox stays on
@@ -312,3 +283,37 @@ The server MUST launch Chromium with its sandbox enabled, in the container as we
 
 - **WHEN** the server runs in the Docker image as the non-root user
 - **THEN** Chromium starts with the sandbox, and the live check passes inside the container
+
+### Requirement: A visitor may bring their own key for Claude or Gemini
+
+The server SHALL accept in `start_call` an optional API key and the provider it is for, `claude` or `gemini` (Claude when none is named), and SHALL use that key, and no other credential, for that call's requests. It MUST keep the key in memory for that call only, MUST NOT write it to a log, a file or the transcript, MUST NOT send it back to the page or to the other provider (a key that shows by its first characters that it is the other provider's is answered `key_rejected` without a check), and SHALL check it at its own provider with a request that costs nothing before it starts the browser. Usage on a visitor's key SHALL NOT count against the daily token budget. The access code, when configured, is required for such a call too.
+
+#### Scenario: Call on the visitor's key
+
+- **WHEN** `start_call` carries a valid key and the right access code
+- **THEN** the call opens, every model request of that call goes to the key's provider with that key, and the daily budget's count does not change
+
+#### Scenario: Key for Gemini
+
+- **WHEN** `start_call` carries a key with the provider `gemini`
+- **THEN** only the Gemini API is asked about the key, and the call's agent runs on the Gemini model
+
+#### Scenario: Key the API refuses
+
+- **WHEN** `start_call` carries a key that the check request refuses
+- **THEN** the page receives `key_rejected`, no browser is started, and the key is in no log line
+
+#### Scenario: Key after the call
+
+- **WHEN** a call on a visitor's key ends
+- **THEN** the server holds no copy of the key, and the next call from the same page needs it again
+
+#### Scenario: API error that quotes the request
+
+- **WHEN** the model API answers a request made with a visitor's key with an error
+- **THEN** the page receives the short message that the agent cannot answer right now, and the server log holds the error's type and status without the request's headers
+
+#### Scenario: Page leaves during the check
+
+- **WHEN** the connection closes while the key is being checked
+- **THEN** the check request is cancelled, and no browser is started for it

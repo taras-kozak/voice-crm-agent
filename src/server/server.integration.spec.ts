@@ -21,6 +21,7 @@ import {
 
 const ACCESS_CODE = "c0de-for-the-reviewers-2026";
 const VISITOR_KEY = "sk-ant-visitor-key-for-this-test-only";
+const GEMINI_KEY = "AIza-visitor-key-for-this-test-only";
 /** Not a key the schema lets through: it has a space inside. */
 const MALFORMED_KEY = VISITOR_KEY.replace("-key-", " key-");
 const VIDEO_URL = "https://video.example.org/demo";
@@ -918,7 +919,7 @@ describe("Given a local server without an access code", () => {
   });
 });
 
-describe("Given a server without a Claude credential of its own", () => {
+describe("Given a server without a credential of its own", () => {
   describe("when a page starts a call without a key", () => {
     it("then it is asked for the visitor's key and no browser is started", async () => {
       const { connect, crmCalls } = await given({ hasServerCredential: false });
@@ -941,9 +942,40 @@ describe("Given a server without a Claude credential of its own", () => {
 
       await page.next("call_started");
       await until(() => agents[0]?.started === true);
-      expect(agents[0]?.context.visitorKey).toBe(VISITOR_KEY);
+      expect(agents[0]?.context.visitorKey).toEqual({ provider: "claude", key: VISITOR_KEY });
       expect(logText()).not.toContain(VISITOR_KEY);
       expect(JSON.stringify(page.messages)).not.toContain(VISITOR_KEY);
+    });
+  });
+
+  describe("when a page starts a call with a key for Gemini", () => {
+    it("then only Gemini is asked about the key, and the call runs on it there", async () => {
+      const { connect, agents, keysChecked, logText } = await given({ hasServerCredential: false });
+      const page = await connect();
+
+      page.send({ type: "start_call", key: GEMINI_KEY, provider: "gemini" });
+
+      await page.next("call_open");
+      const key = { provider: "gemini", key: GEMINI_KEY };
+      expect(keysChecked).toEqual([key]);
+      expect(agents[0]?.context.visitorKey).toEqual(key);
+      expect(logText()).not.toContain(GEMINI_KEY);
+    });
+  });
+
+  describe.each([
+    { title: "a Claude key for Gemini", key: VISITOR_KEY, provider: "gemini" },
+    { title: "a Gemini key and no provider", key: GEMINI_KEY, provider: undefined },
+  ] as const)("when a page starts a call with $title", ({ key, provider }) => {
+    it("then the key is refused without being sent to the other provider", async () => {
+      const { connect, crmCalls, keysChecked } = await given({ hasServerCredential: false });
+      const page = await connect();
+
+      page.send({ type: "start_call", key, provider });
+
+      await page.next("key_rejected");
+      expect(keysChecked).toEqual([]);
+      expect(crmCalls).toHaveLength(0);
     });
   });
 
@@ -1051,7 +1083,7 @@ describe("Given a server whose daily budget is spent", () => {
 
       await page.next("call_started");
       await until(() => agents[0]?.started === true);
-      expect(agents[0]?.context.visitorKey).toBe(VISITOR_KEY);
+      expect(agents[0]?.context.visitorKey).toEqual({ provider: "claude", key: VISITOR_KEY });
     });
   });
 });

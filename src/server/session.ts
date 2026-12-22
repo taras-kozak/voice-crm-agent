@@ -5,13 +5,14 @@ import { randomUUID } from "node:crypto";
 
 import type { RawData, WebSocket } from "ws";
 
-import type { CallAgent, CreateAgent } from "./call-agent.ts";
+import type { CallAgent, CreateAgent, VisitorKey } from "./call-agent.ts";
 import type { ClaudeAccess } from "./claude.ts";
 import type { Config } from "./config.ts";
 import type { CrmCall, OpenCrm } from "./crm/call.ts";
 import { codeMatches, type CallSlots, type DailyBudget } from "./limits.ts";
 import type { Logger } from "./log.ts";
 import { messageText } from "./message-text.ts";
+import type { CheckKey } from "./model-api.ts";
 import {
   parseClientMessage,
   type ClientMessage,
@@ -19,6 +20,7 @@ import {
   type ServerMessage,
 } from "./protocol.ts";
 import type { ScreenStream } from "./screencast.ts";
+import { providerOfKey } from "./start-call-limits.ts";
 
 /** A connection that has not started a call after this long is closed. */
 const START_CALL_TIMEOUT_MS = 10_000;
@@ -49,6 +51,7 @@ export interface SessionDeps {
   slots: CallSlots;
   budget: DailyBudget;
   claude: ClaudeAccess;
+  checkGeminiKey: CheckKey;
   openCrm: OpenCrm;
   createAgent: CreateAgent;
   startCallTimeoutMs?: number;
@@ -255,7 +258,11 @@ export class CallSession {
       this.refuse("busy");
       return;
     }
-    const refusal = await this.credentialRefusal(message.key);
+    const visitorKey: VisitorKey | undefined =
+      message.key === undefined
+        ? undefined
+        : { provider: message.provider ?? "claude", key: message.key };
+    const refusal = await this.credentialRefusal(visitorKey);
     if (this.stopped()) {
       // The page left while its key was being checked: start no browser for it.
       return;
@@ -267,16 +274,17 @@ export class CallSession {
     this.send({ type: "call_started" });
     log("call_started", {
       session: this.id,
-      credential: message.key === undefined ? "server" : "visitor",
+      credential: visitorKey === undefined ? "server" : "visitor",
+      provider: visitorKey?.provider ?? "claude",
     });
-    await this.openCall(message.key);
+    await this.openCall(visitorKey);
   }
 
   /**
    * Opens the browser, the screen and the agent. Whatever is opened is kept on the session
    * before the next step, so a page that leaves in between gets it closed by `onClose`.
    */
-  private async openCall(visitorKey: string | undefined): Promise<void> {
+  private async openCall(visitorKey: VisitorKey | undefined): Promise<void> {
     const opened = await this.deps.openCrm();
     if (!opened.ok) {
       this.deps.log("crm_unreachable", { session: this.id, error: opened.error });
@@ -341,10 +349,18 @@ export class CallSession {
    * Which credential pays, or why the call cannot start. A visitor's key is checked with a
    * free request before the browser starts, so a mistyped key fails in a second.
    */
-  private async credentialRefusal(key: string | undefined): Promise<Refusal | undefined> {
-    const { claude, budget } = this.deps;
-    if (key !== undefined) {
-      const check = await claude.checkKey(key, this.closing.signal);
+  private async credentialRefusal(
+    visitorKey: VisitorKey | undefined,
+  ): Promise<Refusal | undefined> {
+    const { claude, checkGeminiKey, budget } = this.deps;
+    if (visitorKey !== undefined) {
+      const { provider, key } = visitorKey;
+      if ((providerOfKey(key) ?? provider) !== provider) {
+        // The other provider's key: it is not sent to this one, not even to be refused.
+        return "key_rejected";
+      }
+      const checkKey = provider === "gemini" ? checkGeminiKey : claude.checkKey;
+      const check = await checkKey(key, this.closing.signal);
       return check === "ok" ? undefined : check === "rejected" ? "key_rejected" : "error";
     }
     if (!(await claude.hasServerCredential())) {

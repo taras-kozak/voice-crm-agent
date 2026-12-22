@@ -319,6 +319,25 @@ describe("Given a call that has just opened", () => {
     });
   });
 
+  describe("when the API refuses a request because a limit is reached", () => {
+    /** What the user hears after an error with this status. */
+    async function heardAfter(status: number, key?: string): Promise<string | undefined> {
+      const error = new APIError(status, undefined, "refused", new Headers());
+      const { page, say } = await openCall(new ScriptedModel(error), { key });
+      say("Create a contact");
+      const { text } = await page.sentence(2);
+      await server?.close();
+      return text;
+    }
+
+    it("then the user hears of the limit when the key is theirs, and otherwise what any error says", async () => {
+      const anyError = await heardAfter(400, VISITOR_KEY);
+
+      expect(await heardAfter(429, VISITOR_KEY)).not.toBe(anyError);
+      expect(await heardAfter(429)).toBe(anyError);
+    });
+  });
+
   describe("when another model took over partway through a reply that asks for tools", () => {
     it("then only the tools after the switch run, and the reply is sent back without the first model's thinking and tool calls", async () => {
       const declined = toolUse("open_contacts", { say: SAY });
@@ -2366,7 +2385,7 @@ describe("Given a call near its limits", () => {
       await page.sentence(4);
 
       expect(started.budget.spent()).toBe(false);
-      expect(started.modelKeys).toEqual([VISITOR_KEY]);
+      expect(started.modelKeys).toEqual([{ provider: "claude", key: VISITOR_KEY }]);
       expect(page.messages.some((message) => message.type === "call_ended")).toBe(false);
     });
   });
@@ -2411,7 +2430,7 @@ describe("Given a call on a visitor's key", () => {
       second.send({ type: "start_call" });
 
       await second.next("key_required");
-      expect(started.modelKeys).toEqual([VISITOR_KEY]);
+      expect(started.modelKeys).toEqual([{ provider: "claude", key: VISITOR_KEY }]);
     });
   });
 });
