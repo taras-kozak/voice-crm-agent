@@ -370,10 +370,9 @@ describe("Given a call in progress", () => {
       await pageUntil(page, `window.objectUrls.revoked.includes(${JSON.stringify(first)})`);
       await $(page, ids.endCall).click();
 
-      const urls = (await page.evaluate("window.objectUrls")) as {
-        created: string[];
-        revoked: string[];
-      };
+      const urls = await page.evaluate<{ created: string[]; revoked: string[] }>(
+        "window.objectUrls",
+      );
       expect(urls.created).toHaveLength(2);
       expect([...urls.revoked].sort()).toEqual([...urls.created].sort());
     });
