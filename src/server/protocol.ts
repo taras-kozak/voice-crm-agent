@@ -1,0 +1,89 @@
+// Every message that crosses the call's WebSocket, in both directions. Messages from the page
+// are parsed with these schemas before anything else looks at them; screen frames travel the
+// other way as binary messages and are not listed here.
+import { z } from "zod";
+
+/** A WebSocket frame from the page may not be larger than this many bytes. */
+export const MAX_FRAME_BYTES = 16 * 1024;
+export const MAX_USER_TEXT = 1000;
+/** The access code's length: the configuration refuses a longer one, the page cannot send it. */
+export const MAX_ACCESS_CODE_LENGTH = 200;
+
+const spokenText = z.string().max(4000);
+
+const clientMessageSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("start_call"),
+    /** The access code from the link's fragment. */
+    code: z.string().max(MAX_ACCESS_CODE_LENGTH).optional(),
+    /** The visitor's own Claude API key: printable characters only, no spaces. */
+    key: z
+      .string()
+      .min(20)
+      .max(300)
+      .regex(/^[\u0021-\u007e]+$/)
+      .optional(),
+  }),
+  z.object({ type: z.literal("user_text"), text: z.string().trim().min(1).max(MAX_USER_TEXT) }),
+  /** The user started talking over the agent; `spoken` is the part of the sentence they heard. */
+  z.object({ type: z.literal("interrupt"), spoken: spokenText, approximate: z.boolean() }),
+  /** Speech recognition is hearing something: words are on their way. */
+  z.object({ type: z.literal("activity") }),
+  z.object({
+    type: z.literal("speech_done"),
+    id: z.string().min(1).max(40),
+    complete: z.boolean(),
+    spoken: spokenText,
+    approximate: z.boolean(),
+  }),
+  z.object({ type: z.literal("frame_ack") }),
+  z.object({ type: z.literal("end_call") }),
+]);
+
+export type ClientMessage = z.infer<typeof clientMessageSchema>;
+
+export type EndReason =
+  | "user"
+  | "idle"
+  | "duration"
+  | "turns"
+  | "budget"
+  | "crm_unreachable"
+  | "error";
+
+export type ServerMessage =
+  | { type: "call_started" }
+  /** The link carries no access code, or a wrong one. */
+  | { type: "denied" }
+  | { type: "busy" }
+  /** The server has no Claude credential of its own: the visitor's key is needed. */
+  | { type: "key_required" }
+  | { type: "key_rejected" }
+  | { type: "budget_spent"; videoUrl?: string }
+  /** A sentence to speak. The page answers with `speech_done` for the same id. */
+  | { type: "say"; id: string; text: string }
+  /** A short line for the transcript about what the agent did on screen. */
+  | { type: "action"; text: string }
+  | { type: "call_ended"; reason: EndReason }
+  | { type: "error"; message: string };
+
+/** The parsed message, or the reason it is ignored. Never throws. */
+export function parseClientMessage(
+  raw: string,
+): { ok: true; message: ClientMessage } | { ok: false; type: string } {
+  let json: unknown;
+  try {
+    json = JSON.parse(raw);
+  } catch {
+    return { ok: false, type: "not JSON" };
+  }
+  const parsed = clientMessageSchema.safeParse(json);
+  if (parsed.success) {
+    return { ok: true, message: parsed.data };
+  }
+  const type =
+    typeof json === "object" && json !== null && "type" in json && typeof json.type === "string"
+      ? json.type.slice(0, 40)
+      : "unknown";
+  return { ok: false, type };
+}

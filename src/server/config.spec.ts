@@ -26,7 +26,11 @@ describe("loadConfig", () => {
     expect(config.model).toBe("claude-opus-5-5");
     expect(config.effort).toBe("low");
     expect(config.espoUrl).toBe("https://demo.us.espocrm.com/");
-    expect(config.allowedOrigins).toEqual(["http://127.0.0.1:3000", "http://localhost:3000"]);
+    expect(config.allowedOrigins).toEqual([
+      "http://127.0.0.1:3000",
+      "http://localhost:3000",
+      "http://[::1]:3000",
+    ]);
     expect(config.accessCode).toBeUndefined();
     expect(config.maxConcurrentCalls).toBe(2);
     expect(config.idleMs).toBe(120_000);
@@ -67,6 +71,11 @@ describe("loadConfig", () => {
       expect(refused({ ACCESS_CODE: code })).toEqual(["ACCESS_CODE"]);
     },
   );
+
+  it("refuses an access code longer than the 200 characters a page may send", () => {
+    expect(loadConfig({ ACCESS_CODE: "x".repeat(200) }).accessCode).toHaveLength(200);
+    expect(refused({ ACCESS_CODE: "x".repeat(201) })).toEqual(["ACCESS_CODE"]);
+  });
 
   it("accepts a network host with a long code and the public origin", () => {
     const config = loadConfig({

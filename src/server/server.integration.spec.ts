@@ -1,0 +1,1104 @@
+import { request } from "node:http";
+import { connect as connectTcp, type Socket } from "node:net";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { MAX_FRAME_BYTES, MAX_USER_TEXT, type ClientMessage } from "./protocol.ts";
+import { createPlaceholderAgent } from "./placeholder-agent.ts";
+import {
+  GOODBYE_ID,
+  LINK_TO_OUTSIDE,
+  OUTSIDE_SCRIPT,
+  PAGE_HTML,
+  PAGE_ORIGIN,
+  UNUSED_TYPE_FILE,
+  hold,
+  startTestServer,
+  until,
+  type TestServer,
+  type TestServerOptions,
+} from "./testing/harness.ts";
+
+const ACCESS_CODE = "c0de-for-the-reviewers-2026";
+const VISITOR_KEY = "sk-ant-visitor-key-for-this-test-only";
+/** Not a key the schema lets through: it has a space inside. */
+const MALFORMED_KEY = VISITOR_KEY.replace("-key-", " key-");
+const VIDEO_URL = "https://video.example.org/demo";
+
+let server: TestServer | undefined;
+
+async function given(options: TestServerOptions = {}): Promise<TestServer> {
+  server = await startTestServer(options);
+  return server;
+}
+
+/** A plain GET that sends the path exactly as written, dots included. */
+function get(
+  address: string,
+  path: string,
+): Promise<{ status: number; headers: Record<string, unknown>; body: string }> {
+  return new Promise((resolve, reject) => {
+    const outgoing = request(`${address}`, { path }, (response) => {
+      let body = "";
+      response.on("data", (chunk: Buffer) => {
+        body += chunk.toString();
+      });
+      response.on("end", () => {
+        resolve({ status: response.statusCode ?? 0, headers: response.headers, body });
+      });
+    });
+    outgoing.on("error", reject);
+    outgoing.end();
+  });
+}
+
+function upgradeRequest(path: string, origin: string | undefined): string {
+  return (
+    `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\n` +
+    "Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+    `Sec-WebSocket-Version: 13\r\n${origin === undefined ? "" : `Origin: ${origin}\r\n`}\r\n`
+  );
+}
+
+/**
+ * Sends a WebSocket upgrade over plain TCP and resets the connection at once, before the
+ * server's answer is written: what a scanner or a dropped network does.
+ */
+function upgradeAndReset(address: string, path: string, origin: string): Promise<void> {
+  const { hostname, port } = new URL(address);
+  return new Promise((resolve) => {
+    const socket = connectTcp(Number(port), hostname, () => {
+      socket.write(upgradeRequest(path, origin));
+      socket.resetAndDestroy();
+      setTimeout(resolve, 5);
+    });
+    socket.on("error", () => {
+      resolve();
+    });
+  });
+}
+
+/**
+ * Sends a WebSocket upgrade over plain TCP, as a client that is not a browser can, and never
+ * closes its own side of the connection. Resolves with the status once the answer has arrived.
+ */
+function upgradeAndStay(
+  address: string,
+  path: string,
+  origin?: string,
+): Promise<{ status: number; socket: Socket }> {
+  const { hostname, port } = new URL(address);
+  return new Promise((resolve, reject) => {
+    const socket = connectTcp({ port: Number(port), host: hostname, allowHalfOpen: true }, () => {
+      socket.write(upgradeRequest(path, origin));
+    });
+    socket.once("data", (answer) => {
+      resolve({ status: Number(answer.toString().split(" ")[1]), socket });
+    });
+    socket.once("error", reject);
+  });
+}
+
+function sleep(ms: number): Promise<"still open"> {
+  return new Promise((resolve) => {
+    setTimeout(() => {
+      resolve("still open");
+    }, ms);
+  });
+}
+
+afterEach(async () => {
+  await server?.close();
+  server = undefined;
+});
+
+describe("Given a server that needs an access code", () => {
+  describe("when a page starts a call with the code", () => {
+    it("then the call opens and a browser is started for it", async () => {
+      const { connect, crmCalls, agents } = await given({ environment: { ACCESS_CODE } });
+      const page = await connect();
+
+      page.send({ type: "start_call", code: ACCESS_CODE });
+
+      await page.next("call_started");
+      await until(() => agents[0]?.started === true);
+      expect(crmCalls).toHaveLength(1);
+    });
+  });
+
+  describe.each([
+    { title: "without a code", code: undefined },
+    { title: "with another value", code: "not-the-code-at-all-0000000" },
+  ])("when a page starts a call $title", ({ code }) => {
+    it("then it is denied, nothing is started, and the value is not logged", async () => {
+      const { connect, crmCalls, keysChecked, agents, logs, logText } = await given({
+        environment: { ACCESS_CODE },
+      });
+      const page = await connect();
+
+      page.send({ type: "start_call", code, key: VISITOR_KEY });
+
+      await page.next("denied");
+      await page.closed;
+      expect(crmCalls).toHaveLength(0);
+      expect(keysChecked).toHaveLength(0);
+      expect(agents).toHaveLength(0);
+      expect(logs.some((line) => line.event === "call_refused")).toBe(true);
+      expect(logText()).not.toContain(ACCESS_CODE);
+      if (code !== undefined) {
+        expect(logText()).not.toContain(code);
+      }
+    });
+  });
+});
+
+describe("Given a local server without an access code", () => {
+  describe("when a page starts a call without a code", () => {
+    it("then the call opens", async () => {
+      const { connect } = await given();
+      const page = await connect();
+
+      page.send({ type: "start_call" });
+
+      expect(await page.next("call_started")).toBeDefined();
+    });
+  });
+
+  describe("when a page on another origin opens the socket", () => {
+    it("then the upgrade is refused with 403 and no session exists", async () => {
+      const { connect, crmCalls, logs } = await given();
+
+      await expect(connect("https://elsewhere.example")).rejects.toThrow("403");
+
+      expect(crmCalls).toHaveLength(0);
+      expect(logs.some((line) => line.event === "upgrade_refused")).toBe(true);
+    });
+  });
+
+  describe.each([
+    { title: "without an Origin header", path: "/ws", origin: undefined, refusal: 403 },
+    { title: "on another path", path: "/elsewhere", origin: PAGE_ORIGIN, refusal: 404 },
+  ])("when a client opens a socket $title", ({ path, origin, refusal }) => {
+    it(`then the upgrade is refused with ${refusal}`, async () => {
+      const { address } = await given();
+
+      const { status, socket } = await upgradeAndStay(address, path, origin);
+
+      socket.destroy();
+      expect(status).toBe(refusal);
+    });
+  });
+
+  describe("when a page opens the socket and never starts a call", () => {
+    it("then no browser is started and the connection is closed", async () => {
+      const { connect, crmCalls } = await given({ startCallTimeoutMs: 40 });
+      const page = await connect();
+
+      await page.closed;
+
+      expect(crmCalls).toHaveLength(0);
+    });
+  });
+
+  describe("when the CRM login outlasts the time a page has to start its call", () => {
+    it("then the connection stays open and the agent starts after the login", async () => {
+      const login = hold();
+      const { connect, agents } = await given({ startCallTimeoutMs: 200, crmLogin: login.wait });
+      const page = await connect();
+
+      page.send({ type: "start_call" });
+      await page.next("call_started");
+
+      expect(await Promise.race([page.closed, sleep(300)])).toBe("still open");
+      login.release();
+      await until(() => agents[0]?.started === true);
+    });
+  });
+
+  describe("when the agent speaks and acts, and the page reports what was heard", () => {
+    it("then each side gets everything the other sent", async () => {
+      const sentence = { id: "sentence-1", text: "I will add Zoë Müller to the contacts." };
+      const action = "Typed the name Zoë Müller";
+      const interrupt = { spoken: "I will add Zoë", approximate: false };
+      const speechDone = {
+        id: sentence.id,
+        complete: false,
+        spoken: "I will add Zoë Mül",
+        approximate: true,
+      };
+      const { connect, agents } = await given();
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => agents[0]?.started === true);
+
+      agents[0]?.context.port.say(sentence.id, sentence.text);
+      agents[0]?.context.port.action(action);
+      expect(await page.next("say")).toEqual({ type: "say", ...sentence });
+      expect(await page.next("action")).toEqual({ type: "action", text: action });
+      page.send({ type: "interrupt", ...interrupt });
+      page.send({ type: "speech_done", ...speechDone });
+
+      await until(() => agents[0]?.received.length === 2);
+      expect(agents[0]?.interrupts).toEqual([interrupt]);
+      expect(agents[0]?.speechReports).toEqual([speechDone]);
+    });
+  });
+
+  describe("when the page sends a message that does not match the schema", () => {
+    it.each([
+      { title: "a user_text without text", raw: JSON.stringify({ type: "user_text" }) },
+      {
+        title: "a user_text of spaces only",
+        raw: JSON.stringify({ type: "user_text", text: "   " }),
+      },
+      {
+        title: "a user_text longer than the limit",
+        raw: JSON.stringify({ type: "user_text", text: "a".repeat(MAX_USER_TEXT + 1) }),
+      },
+      { title: "something that is not JSON", raw: "{nope" },
+    ])("then $title is ignored and the call stays open", async ({ raw }) => {
+      const { connect, agents } = await given();
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await page.next("call_started");
+      await until(() => agents[0]?.started === true);
+
+      page.sendRaw(raw);
+      page.send({ type: "user_text", text: "Create a contact" });
+
+      await until(() => agents[0]?.received.length === 1);
+      expect(agents[0]?.received).toEqual(["user_text:Create a contact"]);
+    });
+  });
+
+  describe("when the page sends a frame larger than the limit", () => {
+    it("then the connection is closed and nothing reaches the agent", async () => {
+      const { connect, agents } = await given();
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await page.next("call_started");
+      await until(() => agents[0]?.started === true);
+
+      page.sendRaw(JSON.stringify({ type: "user_text", text: "a".repeat(MAX_FRAME_BYTES) }));
+
+      await page.closed;
+      await until(() => agents[0]?.closed === true);
+      expect(agents[0]?.received).toEqual([]);
+    });
+  });
+
+  // Only that each call opens its own: that two of them share nothing is tested in real
+  // Chromium, in `crm/browser.integration.spec.ts`.
+  describe("when two pages start a call at the same time", () => {
+    it("then each gets a browser of its own", async () => {
+      const { connect, crmCalls, agents } = await given();
+      const [first, second] = await Promise.all([connect(), connect()]);
+
+      first.send({ type: "start_call" });
+      second.send({ type: "start_call" });
+
+      await Promise.all([first.next("call_started"), second.next("call_started")]);
+      await until(() => agents.length === 2 && agents.every((agent) => agent.started));
+      expect(crmCalls).toHaveLength(2);
+      expect(agents[0]?.context.driver).not.toBe(agents[1]?.context.driver);
+    });
+  });
+
+  describe("when a page sends start_call twice", () => {
+    it("then one call opens, with one browser and one agent", async () => {
+      const { connect, crmCalls, agents, logs } = await given();
+      const page = await connect();
+
+      page.send({ type: "start_call" });
+      page.send({ type: "start_call" });
+      await until(() => agents[0]?.started === true);
+      page.send({ type: "end_call" });
+
+      await page.closed;
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(page.messages.filter((message) => message.type === "call_started")).toHaveLength(1);
+      expect(crmCalls).toHaveLength(1);
+      expect(agents).toHaveLength(1);
+    });
+  });
+
+  describe("when a page sends something other than start_call first", () => {
+    it("then the connection is closed and nothing is started", async () => {
+      const { connect, crmCalls, keysChecked } = await given();
+      const page = await connect();
+
+      page.send({ type: "user_text", text: "Create a contact" });
+
+      expect(await page.closed).toBe(1008);
+      expect(crmCalls).toHaveLength(0);
+      expect(keysChecked).toHaveLength(0);
+    });
+  });
+
+  describe("when start_call arrives after the server began closing the connection", () => {
+    it("then no call is started for it", async () => {
+      const { connect, crmCalls, logs } = await given();
+      const page = await connect();
+
+      page.send({ type: "user_text", text: "Create a contact" });
+      page.send({ type: "start_call" });
+
+      expect(await page.closed).toBe(1008);
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(crmCalls).toHaveLength(0);
+      expect(logs.some((line) => line.event === "call_started")).toBe(false);
+    });
+  });
+
+  describe("when a page starts a call while the maximum number of calls is open", () => {
+    it("then it is told the demo is busy and no browser is started", async () => {
+      const { connect, crmCalls } = await given({ environment: { MAX_CONCURRENT_CALLS: "1" } });
+      const first = await connect();
+      first.send({ type: "start_call" });
+      await first.next("call_started");
+      const second = await connect();
+
+      second.send({ type: "start_call" });
+
+      await second.next("busy");
+      await second.closed;
+      expect(crmCalls).toHaveLength(1);
+    });
+  });
+
+  describe("when the page closes while the call is open", () => {
+    it("then the agent is stopped, the browser is closed, and the place is free again", async () => {
+      const { connect, crmCalls, agents, logs } = await given({
+        environment: { MAX_CONCURRENT_CALLS: "1" },
+      });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await page.next("call_started");
+      await until(() => agents[0]?.started === true);
+
+      page.close();
+
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(agents[0]?.closed).toBe(true);
+      expect(crmCalls[0]?.screenStopped).toBe(true);
+      expect(crmCalls[0]?.closed).toBe(true);
+      expect(logs.find((line) => line.event === "call_closed")?.fields["session"]).toBe(
+        agents[0]?.context.sessionId,
+      );
+      const next = await connect();
+      next.send({ type: "start_call" });
+      expect(await next.next("call_started")).toBeDefined();
+    });
+  });
+
+  describe("when the page leaves and the agent throws while it is closed", () => {
+    it("then the browser is still closed and the place is free again", async () => {
+      const { connect, crmCalls } = await given({
+        environment: { MAX_CONCURRENT_CALLS: "1" },
+        createAgent: (context) => ({
+          ...createPlaceholderAgent(context),
+          close: () => {
+            throw new Error("agent bug");
+          },
+        }),
+      });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await page.next("say");
+
+      page.close();
+
+      await until(() => crmCalls[0]?.closed === true);
+      const next = await connect();
+      next.send({ type: "start_call" });
+      expect(await next.next("call_started")).toBeDefined();
+    });
+  });
+
+  describe("when the page closes while the CRM login is still running", () => {
+    it("then the place stays taken until that browser is closed", async () => {
+      const login = hold();
+      const { connect, crmCalls, logs } = await given({
+        environment: { MAX_CONCURRENT_CALLS: "1" },
+        crmLogin: login.wait,
+      });
+      const leaving = await connect();
+      leaving.send({ type: "start_call" });
+      await leaving.next("call_started");
+
+      leaving.close();
+      await until(() => logs.some((line) => line.event === "connection_closed"));
+      const meanwhile = await connect();
+      meanwhile.send({ type: "start_call" });
+
+      await meanwhile.next("busy");
+      login.release();
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(crmCalls[0]?.closed).toBe(true);
+      const next = await connect();
+      next.send({ type: "start_call" });
+      expect(await next.next("call_started")).toBeDefined();
+    });
+  });
+
+  describe("when the page closes while the screen stream is starting", () => {
+    it("then no agent is created, and the stream and the browser are closed", async () => {
+      const screen = hold();
+      const { connect, crmCalls, agents, logs } = await given({ screenStart: screen.wait });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => crmCalls.length === 1);
+
+      page.close();
+      await until(() => logs.some((line) => line.event === "connection_closed"));
+      screen.release();
+
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(agents).toHaveLength(0);
+      expect(crmCalls[0]?.screenStopped).toBe(true);
+      expect(crmCalls[0]?.closed).toBe(true);
+    });
+  });
+
+  describe("when the user ends the call while the browser is starting", () => {
+    it("then the call ends at once, nothing more is started, and the browser is closed", async () => {
+      const login = hold();
+      const { connect, crmCalls, agents, logs } = await given({ crmLogin: login.wait });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await page.next("call_started");
+
+      page.send({ type: "end_call" });
+
+      expect((await page.next("call_ended")).reason).toBe("user");
+      login.release();
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(agents).toHaveLength(0);
+      expect(crmCalls[0]?.screenStarted).toBe(false);
+      expect(crmCalls[0]?.closed).toBe(true);
+    });
+  });
+
+  describe("when the page stops answering pings", () => {
+    it("then its call is closed, while a page that answers keeps its call", async () => {
+      const { connect, crmCalls, agents } = await given({ heartbeatMs: 100 });
+      const silent = await connect(undefined, { autoPong: false });
+      silent.send({ type: "start_call" });
+      await until(() => agents[0]?.started === true);
+      const answering = await connect();
+      answering.send({ type: "start_call" });
+      await answering.next("call_started");
+
+      await silent.closed;
+
+      await until(() => crmCalls[0]?.closed === true);
+      expect(await Promise.race([answering.closed, sleep(350)])).toBe("still open");
+    });
+  });
+
+  describe("when the CRM page crashes during the call", () => {
+    it("then the page is told the CRM is unreachable and the browser is closed", async () => {
+      const { connect, crmCalls, agents, logs } = await given({
+        environment: { MAX_CONCURRENT_CALLS: "1" },
+      });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => agents[0]?.started === true);
+
+      crmCalls[0]?.crash();
+
+      expect((await page.next("call_ended")).reason).toBe("crm_unreachable");
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(crmCalls[0]?.closed).toBe(true);
+      const next = await connect();
+      next.send({ type: "start_call" });
+      expect(await next.next("call_started")).toBeDefined();
+    });
+  });
+
+  describe("when the agent cannot be created", () => {
+    it("then the page gets an error, the browser is closed, and the next call opens", async () => {
+      let broken = true;
+      const { connect, crmCalls, logs } = await given({
+        environment: { MAX_CONCURRENT_CALLS: "1" },
+        createAgent: (context) => {
+          if (broken) {
+            throw new Error("agent bug");
+          }
+          return createPlaceholderAgent(context);
+        },
+      });
+      const page = await connect();
+
+      page.send({ type: "start_call" });
+
+      await page.next("error");
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(crmCalls[0]?.closed).toBe(true);
+      broken = false;
+      const next = await connect();
+      next.send({ type: "start_call" });
+      expect(await next.next("say")).toBeDefined();
+    });
+  });
+
+  describe("when the agent asks for the end while it is being created", () => {
+    it("then the call ends and the agent never starts", async () => {
+      const { connect, logs } = await given({
+        createAgent: (context) => {
+          context.requestEnd("budget");
+          return createPlaceholderAgent(context);
+        },
+      });
+      const page = await connect();
+
+      page.send({ type: "start_call" });
+
+      expect((await page.next("call_ended")).reason).toBe("budget");
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(page.messages.some((message) => message.type === "say")).toBe(false);
+    });
+  });
+
+  describe.each([
+    { title: "never finishes", end: () => new Promise<void>(() => undefined) },
+    {
+      title: "fails",
+      end: async () => {
+        throw new Error("agent bug");
+      },
+    },
+    {
+      title: "throws",
+      end: () => {
+        throw new Error("agent bug");
+      },
+    },
+  ])("when the agent's goodbye $title", ({ end }) => {
+    it("then the call still ends and its browser is closed", async () => {
+      const { connect, crmCalls } = await given({
+        goodbyeTimeoutMs: 40,
+        createAgent: (context) => ({ ...createPlaceholderAgent(context), end }),
+      });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await page.next("say");
+
+      page.send({ type: "end_call" });
+
+      expect((await page.next("call_ended")).reason).toBe("user");
+      await until(() => crmCalls[0]?.closed === true);
+    });
+  });
+
+  describe("when the page never answers the close", () => {
+    it("then it is cut off and its browser is closed", async () => {
+      const { connect, crmCalls, agents } = await given({ closeTimeoutMs: 40 });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => agents[0]?.started === true);
+
+      page.pause();
+      page.send({ type: "end_call" });
+
+      await until(() => crmCalls[0]?.closed === true);
+      expect(agents[0]?.closed).toBe(true);
+    });
+  });
+
+  describe.each<{ title: string; broken: "start" | "userText" }>([
+    { title: "as it starts", broken: "start" },
+    { title: "while handling a message", broken: "userText" },
+  ])("when the agent throws $title", ({ broken }) => {
+    it("then that call ends with an error and the server takes the next call", async () => {
+      const { connect } = await given({
+        createAgent: (context) => ({
+          ...createPlaceholderAgent(context),
+          [broken]: () => {
+            throw new Error("agent bug");
+          },
+        }),
+      });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await page.next("call_started");
+
+      page.send({ type: "user_text", text: "Create a contact" });
+
+      expect((await page.next("call_ended")).reason).toBe("error");
+      const next = await connect();
+      next.send({ type: "start_call" });
+      expect(await next.next("call_started")).toBeDefined();
+    });
+  });
+
+  describe("when no user message arrives for the idle period", () => {
+    it("then the agent is asked to say so and the call ends", async () => {
+      const { connect, agents } = await given({ config: { idleMs: 40 } });
+      const page = await connect();
+      page.send({ type: "start_call" });
+
+      const ended = await page.next("call_ended");
+
+      expect(ended.reason).toBe("idle");
+      expect(agents[0]?.endedFor).toBe("idle");
+      await page.closed;
+    });
+  });
+
+  describe("when the user stays active past the idle period", () => {
+    it.each<{ title: string; message: ClientMessage }>([
+      { title: "speech being recognised", message: { type: "activity" } },
+      { title: "words", message: { type: "user_text", text: "Create a contact" } },
+      {
+        title: "interruptions",
+        message: { type: "interrupt", spoken: "I will", approximate: false },
+      },
+    ])("then $title keep the call open until the user goes silent", async ({ message }) => {
+      const { connect, agents } = await given({ config: { idleMs: 400 } });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => agents[0]?.started === true);
+
+      for (let heard = 0; heard < 12; heard += 1) {
+        page.send(message);
+        await sleep(50);
+      }
+
+      expect(agents[0]?.endedFor).toBeUndefined();
+      expect((await page.next("call_ended")).reason).toBe("idle");
+    });
+  });
+
+  describe("when the call reaches its maximum duration", () => {
+    it("then the call ends even though the user keeps talking", async () => {
+      const { connect, agents } = await given({ config: { maxCallMs: 200, idleMs: 10_000 } });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => agents[0]?.started === true);
+
+      for (let said = 0; said < 8; said += 1) {
+        page.send({ type: "user_text", text: "Still here" });
+        await sleep(50);
+      }
+
+      const ended = await page.next("call_ended");
+
+      expect(ended.reason).toBe("duration");
+      expect(agents[0]?.endedFor).toBe("duration");
+    });
+  });
+
+  describe("when the user ends the call", () => {
+    it("then the call ends and the browser is closed", async () => {
+      const { connect, crmCalls, agents } = await given();
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await page.next("call_started");
+      await until(() => agents[0]?.started === true);
+
+      page.send({ type: "end_call" });
+
+      expect((await page.next("call_ended")).reason).toBe("user");
+      await page.closed;
+      await until(() => crmCalls[0]?.closed === true);
+    });
+  });
+
+  describe("when the user presses End call twice", () => {
+    it("then the call ends once", async () => {
+      const { connect, agents } = await given();
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => agents[0]?.started === true);
+
+      page.send({ type: "end_call" });
+      page.send({ type: "end_call" });
+
+      await page.closed;
+      expect(page.messages.filter((message) => message.type === "call_ended")).toHaveLength(1);
+      expect(agents[0]?.endCount).toBe(1);
+    });
+  });
+
+  describe("when the agent says goodbye as the call ends", () => {
+    it("then the screen keeps updating, and the call ends once the goodbye was spoken", async () => {
+      const { connect, crmCalls, agents } = await given({ agentSaysGoodbye: true });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => agents[0]?.started === true);
+      page.send({ type: "end_call" });
+      await page.next("say");
+
+      page.send({ type: "user_text", text: "One more thing" });
+      crmCalls[0]?.repaint("frame-1");
+      crmCalls[0]?.repaint("frame-2");
+      await page.frameCount(1);
+      page.send({ type: "frame_ack" });
+      await page.frameCount(2);
+      const spoken = "Goodbye.";
+      page.send({
+        type: "speech_done",
+        id: GOODBYE_ID,
+        complete: true,
+        spoken,
+        approximate: false,
+      });
+
+      expect((await page.next("call_ended")).reason).toBe("user");
+      expect(page.frames).toEqual(["frame-1", "frame-2"]);
+      expect(agents[0]?.speechReports).toEqual([
+        { id: GOODBYE_ID, complete: true, spoken, approximate: false },
+      ]);
+    });
+  });
+
+  describe("when the CRM demo cannot be reached", () => {
+    it("then the page is told so and the call ends", async () => {
+      const { connect, agents } = await given({ crmUnreachable: true });
+      const page = await connect();
+
+      page.send({ type: "start_call" });
+
+      expect((await page.next("call_ended")).reason).toBe("crm_unreachable");
+      expect(agents).toHaveLength(0);
+    });
+  });
+
+  describe("when the browser repaints faster than the page confirms frames", () => {
+    it("then frames in between are dropped and the newest one follows the confirmation", async () => {
+      const { connect, crmCalls, agents } = await given();
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await page.next("call_started");
+      await until(() => agents[0]?.started === true);
+      const crm = crmCalls[0];
+
+      crm?.repaint("frame-1");
+      crm?.repaint("frame-2");
+      crm?.repaint("frame-3");
+      await page.frameCount(1);
+      page.send({ type: "frame_ack" });
+      await page.frameCount(2);
+
+      expect(page.frames).toEqual(["frame-1", "frame-3"]);
+    });
+  });
+
+  describe("when the page confirms frames that a stalled connection has not delivered", () => {
+    it("then frames are dropped, a sentence still arrives, and so does the last frame", async () => {
+      const { connect, crmCalls, agents } = await given();
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => agents[0]?.started === true);
+      const crm = crmCalls[0];
+      const repaints = 40;
+      const padding = ".".repeat(1024 * 1024);
+
+      page.pause();
+      for (let count = 1; count <= repaints; count += 1) {
+        crm?.repaint(`frame-${count}${padding}`);
+        page.send({ type: "frame_ack" });
+        await until(() => crm?.acks === count);
+      }
+      agents[0]?.context.port.say("sentence-1", "I will add the contact.");
+      page.resume();
+
+      expect(await page.next("say")).toBeDefined();
+      await until(() => page.frames.some((frame) => frame.startsWith(`frame-${repaints}.`)));
+      expect(page.frames.length).toBeLessThan(repaints);
+      expect(page.frames.at(-1)?.startsWith(`frame-${repaints}.`)).toBe(true);
+    });
+  });
+
+  describe("when the page confirms the first frame while the call is still starting", () => {
+    it("then the confirmation counts and the next frame follows once the call is open", async () => {
+      const screen = hold();
+      const { connect, crmCalls, agents, logs } = await given({ screenStart: screen.wait });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => crmCalls[0]?.screenRequested === true);
+      const crm = crmCalls[0];
+      crm?.repaint("frame-1");
+      await page.frameCount(1);
+
+      page.send({ type: "frame_ack" });
+      // Messages are handled in order: once this one is logged, the ack was handled too.
+      page.sendRaw("not JSON");
+      await until(() => logs.some((line) => line.event === "message_ignored"));
+      screen.release();
+      await until(() => agents[0]?.started === true);
+      crm?.repaint("frame-2");
+
+      await page.frameCount(2);
+      expect(page.frames).toEqual(["frame-1", "frame-2"]);
+    });
+  });
+
+  describe("when the page leaves too much text unread", () => {
+    it("then it is cut off and its browser is closed", async () => {
+      const { connect, crmCalls, agents, logs } = await given();
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => agents[0]?.started === true);
+
+      page.pause();
+      const text = ".".repeat(1024 * 1024);
+      for (let count = 1; count <= 40; count += 1) {
+        agents[0]?.context.port.say(`sentence-${count}`, text);
+      }
+
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(logs.some((line) => line.event === "page_too_slow")).toBe(true);
+      expect(crmCalls[0]?.closed).toBe(true);
+    });
+  });
+
+  describe("when the server holds as many connections as it may", () => {
+    it("then a new one is dropped and those open stay", async () => {
+      const { connect } = await given({ maxConnections: 1 });
+      const page = await connect();
+
+      await expect(connect()).rejects.toThrow();
+
+      page.send({ type: "start_call" });
+      expect(await page.next("call_started")).toBeDefined();
+    });
+  });
+
+  describe("when the server stops while a call is still opening its browser", () => {
+    it("then it waits until that browser is closed", async () => {
+      const login = hold();
+      const running = await given({ crmLogin: login.wait });
+      const page = await running.connect();
+      page.send({ type: "start_call" });
+      await page.next("call_started");
+      server = undefined;
+
+      const stopped = running.close();
+      expect(await Promise.race([stopped, sleep(50)])).toBe("still open");
+      login.release();
+      await stopped;
+
+      expect(running.crmCalls[0]?.closed).toBe(true);
+    });
+  });
+});
+
+describe("Given a server without a Claude credential of its own", () => {
+  describe("when a page starts a call without a key", () => {
+    it("then it is asked for the visitor's key and no browser is started", async () => {
+      const { connect, crmCalls } = await given({ hasServerCredential: false });
+      const page = await connect();
+
+      page.send({ type: "start_call" });
+
+      await page.next("key_required");
+      await page.closed;
+      expect(crmCalls).toHaveLength(0);
+    });
+  });
+
+  describe("when a page starts a call with a key the Claude API accepts", () => {
+    it("then the call runs on that key, which appears in no log line and no message", async () => {
+      const { connect, agents, logText } = await given({ hasServerCredential: false });
+      const page = await connect();
+
+      page.send({ type: "start_call", key: VISITOR_KEY });
+
+      await page.next("call_started");
+      await until(() => agents[0]?.started === true);
+      expect(agents[0]?.context.visitorKey).toBe(VISITOR_KEY);
+      expect(logText()).not.toContain(VISITOR_KEY);
+      expect(JSON.stringify(page.messages)).not.toContain(VISITOR_KEY);
+    });
+  });
+
+  describe.each([
+    { title: "the Claude API refuses", check: "rejected", answer: "key_rejected" },
+    { title: "the Claude API cannot be asked about", check: "unreachable", answer: "error" },
+  ] as const)("when a page starts a call with a key $title", ({ check, answer }) => {
+    it(`then the page gets only "${answer}", no browser starts, and the key is not logged`, async () => {
+      const { connect, crmCalls, logText } = await given({
+        hasServerCredential: false,
+        keyCheck: () => check,
+      });
+      const page = await connect();
+
+      page.send({ type: "start_call", key: VISITOR_KEY });
+
+      await page.closed;
+      expect(page.messages.map((message) => message.type)).toEqual([answer]);
+      expect(crmCalls).toHaveLength(0);
+      expect(logText()).not.toContain(VISITOR_KEY);
+    });
+  });
+
+  describe("when a page starts a call with a malformed key", () => {
+    it("then the key is not checked, no browser starts, and the key is not logged", async () => {
+      const { connect, crmCalls, keysChecked, logText } = await given({
+        hasServerCredential: false,
+        keyCheck: () => "rejected",
+      });
+      const page = await connect();
+
+      page.send({ type: "start_call", key: MALFORMED_KEY });
+
+      await page.closed;
+      expect(keysChecked).toHaveLength(0);
+      expect(crmCalls).toHaveLength(0);
+      expect(logText()).not.toContain(MALFORMED_KEY);
+    });
+  });
+
+  describe("when the page leaves while its key is still being checked", () => {
+    it("then the check is cancelled and no browser is started for it", async () => {
+      // An API that answers only when the request is cancelled.
+      const { connect, crmCalls, keysChecked, logs } = await given({
+        hasServerCredential: false,
+        keyCheck: (_key, signal) =>
+          new Promise<"unreachable">((resolve) => {
+            signal.addEventListener("abort", () => {
+              resolve("unreachable");
+            });
+          }),
+      });
+      const page = await connect();
+      page.send({ type: "start_call", key: VISITOR_KEY });
+      await until(() => keysChecked.length === 1);
+
+      page.close();
+
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(crmCalls).toHaveLength(0);
+    });
+
+    it("then no browser is started even when the key turns out to be good", async () => {
+      const answer = hold();
+      const { connect, crmCalls, keysChecked, logs } = await given({
+        hasServerCredential: false,
+        keyCheck: async () => {
+          await answer.wait;
+          return "ok" as const;
+        },
+      });
+      const page = await connect();
+      page.send({ type: "start_call", key: VISITOR_KEY });
+      await until(() => keysChecked.length === 1);
+
+      page.close();
+      await until(() => logs.some((line) => line.event === "connection_closed"));
+      answer.release();
+
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(crmCalls).toHaveLength(0);
+    });
+  });
+});
+
+describe("Given a server whose daily budget is spent", () => {
+  describe("when a page starts a call without a key", () => {
+    it("then it gets the video address and no browser is started", async () => {
+      const { connect, crmCalls } = await given({ budgetSpent: true, environment: { VIDEO_URL } });
+      const page = await connect();
+
+      page.send({ type: "start_call" });
+
+      expect((await page.next("budget_spent")).videoUrl).toBe(VIDEO_URL);
+      expect(crmCalls).toHaveLength(0);
+    });
+  });
+
+  describe("when a page starts a call with its own key", () => {
+    it("then the call opens on that key", async () => {
+      const { connect, agents } = await given({ budgetSpent: true });
+      const page = await connect();
+
+      page.send({ type: "start_call", key: VISITOR_KEY });
+
+      await page.next("call_started");
+      await until(() => agents[0]?.started === true);
+      expect(agents[0]?.context.visitorKey).toBe(VISITOR_KEY);
+    });
+  });
+});
+
+describe("Given the page's files", () => {
+  describe("when a browser asks for the page", () => {
+    it("then it gets the page, limited to its own scripts and styles, able to show frames, and closed to framing", async () => {
+      const { address } = await given();
+
+      const response = await get(address, "/");
+
+      expect(response.status).toBe(200);
+      expect(response.body).toBe(PAGE_HTML);
+      expect(response.headers["x-content-type-options"]).toBe("nosniff");
+      const policy = response.headers["content-security-policy"];
+      expect(policy).toContain("script-src 'self'");
+      expect(policy).toContain("style-src 'self'");
+      expect(policy).toContain("img-src 'self' blob:");
+      expect(policy).toContain("frame-ancestors 'none'");
+    });
+  });
+
+  describe("when a browser asks for a script in the page's folder", () => {
+    it("then it gets it, as a script", async () => {
+      const { address } = await given();
+
+      const response = await get(address, "/app.js");
+
+      expect(response.status).toBe(200);
+      expect(response.headers["content-type"]).toContain("text/javascript");
+    });
+  });
+
+  describe.each([
+    `/../${OUTSIDE_SCRIPT}`,
+    `/%2e%2e/${OUTSIDE_SCRIPT}`,
+    `/..%2f${OUTSIDE_SCRIPT}`,
+    `/${LINK_TO_OUTSIDE}`,
+    `/${UNUSED_TYPE_FILE}`,
+    "/missing.js",
+    "/%00",
+  ])("when a client asks for %s", (path) => {
+    it("then the answer is 404", async () => {
+      const { address } = await given();
+
+      expect((await get(address, path)).status).toBe(404);
+    });
+  });
+
+  describe("when clients reset refused upgrades before the answer is written", () => {
+    it("then the server keeps running", async () => {
+      const { address } = await given();
+
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        await upgradeAndReset(address, "/ws", "https://elsewhere.example");
+        await upgradeAndReset(address, "/elsewhere", "https://elsewhere.example");
+      }
+
+      expect((await get(address, "/healthz")).status).toBe(200);
+    });
+  });
+
+  describe("when a client keeps a refused connection open", () => {
+    it("then the server can still shut down", async () => {
+      const running = await given();
+      const { socket } = await upgradeAndStay(running.address, "/elsewhere");
+      server = undefined;
+
+      const outcome = await Promise.race([running.close().then(() => "closed"), sleep(1000)]);
+
+      socket.destroy();
+      expect(outcome).toBe("closed");
+    });
+  });
+
+  describe("when a monitor asks whether the server is up", () => {
+    it("then the health address answers", async () => {
+      const { address } = await given();
+
+      expect((await get(address, "/healthz")).status).toBe(200);
+    });
+  });
+});

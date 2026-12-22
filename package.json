@@ -12,7 +12,9 @@
     "deps:check": "node scripts/check-dependency-specifiers.ts; specifiers=$?; knip --treat-config-hints-as-errors && exit $specifiers",
     "test": "vitest run --passWithNoTests",
     "spike:voice": "node scripts/voice-spike/serve.ts",
-    "check:live": "node --env-file-if-exists=.env scripts/check-live.ts"
+    "check:live": "node --env-file-if-exists=.env scripts/check-live.ts",
+    "dev": "node --env-file-if-exists=.env --watch src/server/main.ts",
+    "start": "node --env-file-if-exists=.env src/server/main.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.23.0",

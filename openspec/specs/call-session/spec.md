@@ -1,0 +1,232 @@
+# call-session Specification
+
+## Purpose
+
+The server a call runs on: who may open a call and what they may send, one isolated CRM browser per call with its live screen stream, whose Claude credential the call uses, and the limits on calls and cost.
+
+## Requirements
+
+### Requirement: One isolated browser per call
+
+The server SHALL start a new browser context and driver for a WebSocket connection when that connection sends `start_call`, not when it opens, and SHALL close the context when the connection closes, when the call ends, or when the session fails. A connection that sends no `start_call` within 10 seconds, or sends another message first, SHALL be closed. A call's place under the cap SHALL be freed only once its browser context is closed, also when the page leaves while the browser is still starting. The server SHALL ping the page and close a connection that misses a pong, and SHALL cut off a page that does not answer the server's close within 5 seconds. A failure of the call's agent or of its CRM page SHALL end that call and no other.
+
+#### Scenario: Two calls at once
+
+- **WHEN** two pages start a call at the same time
+- **THEN** each gets its own browser context, and a form filled in one does not appear in the other's screen stream
+
+#### Scenario: Connection that never starts a call
+
+- **WHEN** a client opens the WebSocket and sends nothing
+- **THEN** no browser is started, and the connection is closed after 10 seconds
+
+#### Scenario: Another message before `start_call`
+
+- **WHEN** a client's first message is not `start_call`
+- **THEN** the connection is closed with code 1008, and nothing is started, also when a `start_call` arrives before the close completes
+
+#### Scenario: Second `start_call`
+
+- **WHEN** a page sends `start_call` again on the same connection
+- **THEN** the second one is ignored: the call keeps one browser and one agent
+
+#### Scenario: Page closed mid-call
+
+- **WHEN** the WebSocket closes while the call is open
+- **THEN** the call's agent is closed, the screen stream is stopped, the browser context is closed and the call's place is free for another call, which the server log records with the session id
+
+#### Scenario: Page leaves while the browser starts
+
+- **WHEN** the WebSocket closes during the CRM login or while the screen stream starts
+- **THEN** no agent is created, the browser context is closed once that step is over, and only then is the call's place free for another call
+
+#### Scenario: End call while the browser starts
+
+- **WHEN** the page sends `end_call` before the call is open
+- **THEN** the page receives `call_ended` with the reason `user` at once, nothing more is started, and the browser context is closed
+
+#### Scenario: Page that stops answering
+
+- **WHEN** the page stops answering the server's pings while the TCP connection stays half open
+- **THEN** the connection is closed after a missed pong, and the call is cleaned up as if the page had closed it
+
+#### Scenario: CRM page lost
+
+- **WHEN** the CRM page crashes or the browser under it exits during a call
+- **THEN** the page receives `call_ended` with the reason `crm_unreachable`, the browser context is closed, and the call's place is free for another call
+
+#### Scenario: Server stops during a call
+
+- **WHEN** the server stops while a call is open or its browser is still starting
+- **THEN** it waits until that call's browser context is closed
+
+#### Scenario: Page that never answers the close
+
+- **WHEN** the server closes a call's connection and the page does not answer within 5 seconds
+- **THEN** the connection is cut off, and the browser context is closed
+
+#### Scenario: Agent failure
+
+- **WHEN** the call's agent throws while it handles a message
+- **THEN** that call ends with the reason `error`, and the server keeps taking calls
+
+### Requirement: Live screen stream
+
+The server SHALL stream the browser viewport to the page as JPEG frames over the call's WebSocket while the call is open and while the agent says goodbye, and SHALL stop the stream when the connection closes. It SHALL send no frame while more than 1 MB is still waiting in the connection, and SHALL send the newest one once the connection has drained, without waiting for another repaint. It MUST NOT send a frame older than one it already sent.
+
+#### Scenario: Frames follow actions
+
+- **WHEN** the driver opens the create form
+- **THEN** the page receives a frame showing the form within one second
+
+#### Scenario: Slow client
+
+- **WHEN** the client has not acknowledged the previous frame
+- **THEN** the server keeps only the newest frame, drops those in between, and sends the kept one once the client acknowledges
+
+#### Scenario: Confirmations ahead of delivery
+
+- **WHEN** the page confirms frames faster than the connection delivers them
+- **THEN** the server holds the newest frame while more than 1 MB waits in the connection, and memory does not grow with the frames
+
+#### Scenario: First frame confirmed while the call starts
+
+- **WHEN** the page acknowledges the first frame before the call is open
+- **THEN** the acknowledgement counts, and the next frame follows once the browser repaints
+
+#### Scenario: Last repaint during a slow spell
+
+- **WHEN** the CRM page stops repainting while more than 1 MB waits in the connection
+- **THEN** the page receives the last frame once the connection has drained, and no older frame after it
+
+### Requirement: Validated messages
+
+The server SHALL parse every message from the page with a schema and, once `start_call` was accepted, SHALL ignore a message that does not match, logging its type. A first message that does not match closes the connection, as any first message other than `start_call` does. It MUST refuse a WebSocket frame larger than 16 KB and a `user_text` longer than 1000 characters.
+
+#### Scenario: Malformed message
+
+- **WHEN** the page sends `{"type":"user_text"}` without text during a call
+- **THEN** the message is ignored, the call stays open, and nothing reaches the agent
+
+#### Scenario: Oversized message
+
+- **WHEN** a client sends a 1 MB frame
+- **THEN** the connection is closed, and nothing reaches the agent
+
+### Requirement: Connections come from the page
+
+The server MUST accept a WebSocket upgrade only when its `Origin` header is in the configured list of allowed origins, which defaults to the server's own origin on every loopback name (`127.0.0.1`, `localhost`, `[::1]`). It SHALL hold at most 500 connections at once and drop new ones past that. It SHALL cut off a page that leaves more than 4 MB unread when there is text to send.
+
+#### Scenario: Another site opens the socket
+
+- **WHEN** a page on another origin opens a WebSocket to the server
+- **THEN** the upgrade is refused with status 403, and no session is created
+
+### Requirement: Configuration from the environment
+
+The server SHALL read the Claude credentials, model, effort, EspoCRM URL, host, port, allowed origins, access code, video address and limits from environment variables, with the defaults documented in `.env.example`. When no Claude credential is available it SHALL still start, SHALL say so in its log, and SHALL require a visitor's key for every call. When the Claude API cannot be reached to check the server's credential, the server SHALL check it again on the next call that carries no key. It SHALL refuse to start with an access code shorter than 20 or longer than 200 characters, the most a `start_call` may carry.
+
+#### Scenario: Missing credential
+
+- **WHEN** the server starts without `ANTHROPIC_API_KEY` and without a stored `ant auth login` profile
+- **THEN** it starts, logs that every call needs a visitor's key and names both ways to provide a server credential, and answers `key_required` to a `start_call` that carries no key
+
+#### Scenario: Claude API unreachable at start
+
+- **WHEN** the server starts while the Claude API cannot be reached, and the API answers again later
+- **THEN** the next call without a key checks the server's credential again and opens on it
+
+### Requirement: Local by default
+
+The server SHALL listen on `127.0.0.1` unless the `HOST` variable names another address, so a plain local run is not reachable from the network. It MUST refuse to start on any other address when no access code of at least 20 characters is configured.
+
+#### Scenario: Default start
+
+- **WHEN** the server starts without `HOST`
+- **THEN** it answers on `http://127.0.0.1:<port>` and refuses connections to the machine's network address
+
+#### Scenario: Network address without a code
+
+- **WHEN** the server starts with `HOST=0.0.0.0` and no `ACCESS_CODE`
+- **THEN** it exits with a message that says a code is required to listen on the network
+
+### Requirement: Calls need the access code
+
+When an access code is configured, the server MUST start a call only for a `start_call` that carries that code, compared in constant time, and SHALL answer any other `start_call` with `denied` and close the connection. The code MUST NOT appear in the server log.
+
+#### Scenario: Link with the code
+
+- **WHEN** a page sends `start_call` with the configured code
+- **THEN** the browser starts and the call opens
+
+#### Scenario: No code or a wrong one
+
+- **WHEN** a page sends `start_call` without a code, or with another value
+- **THEN** the page receives `denied`, no browser is started, no request reaches the Claude API, and the log records the refusal without the value
+
+#### Scenario: Local run without a code
+
+- **WHEN** no access code is configured and the server listens on `127.0.0.1`
+- **THEN** `start_call` opens a call without a code
+
+### Requirement: A visitor may bring their own Claude key
+
+The server SHALL accept an optional Claude API key in `start_call`, SHALL check it with a request that costs nothing before it starts the browser, and SHALL hand it to that call's agent and to nothing else. It MUST keep the key in memory for that call only, MUST NOT write it to a log, a file or the transcript, and MUST NOT send it back to the page. The access code, when configured, is required for such a call too.
+
+#### Scenario: Call on the visitor's key
+
+- **WHEN** `start_call` carries a valid key and the right access code
+- **THEN** the call opens, the call's agent holds that key, and the key is in no log line and no message sent to the page
+
+#### Scenario: Key the API refuses
+
+- **WHEN** `start_call` carries a key that the check request refuses
+- **THEN** the page receives `key_rejected`, no browser is started, and the key is in no log line
+
+#### Scenario: Page leaves during the check
+
+- **WHEN** the connection closes while the key is being checked
+- **THEN** the check request is cancelled, and no browser is started for it
+
+### Requirement: Limits on sessions and cost
+
+The server SHALL cap concurrent calls, end a call after an idle period and after a maximum duration, and refuse a new call on its own credential once the day's token budget is spent. When a limit ends a call, the server SHALL ask the call's agent to say so before the session closes, SHALL keep passing the page's speech reports and frame confirmations while the goodbye is spoken, and SHALL close the session once the goodbye was spoken or after 12 seconds.
+
+#### Scenario: Capacity reached
+
+- **WHEN** a page starts a call while the maximum number of calls is open
+- **THEN** the page receives a `busy` message and no browser is started
+
+#### Scenario: Idle call
+
+- **WHEN** no user message arrives for the configured idle period
+- **THEN** the agent is asked to say the call is ending, the page receives `call_ended` with the reason, and the session is closed
+
+#### Scenario: Maximum duration
+
+- **WHEN** a call reaches its maximum duration while the user keeps talking
+- **THEN** the call ends the same way, with the duration as its reason
+
+#### Scenario: Goodbye spoken
+
+- **WHEN** the agent says a goodbye as the call ends, and the page reports it spoken
+- **THEN** the screen keeps updating until then, and the page receives `call_ended` right after the report
+
+#### Scenario: Day's budget spent before a call
+
+- **WHEN** the day's token budget is spent and a page starts a call without a visitor's key
+- **THEN** the page receives `budget_spent` with the configured video address and no browser is started, while a call that carries a visitor's key opens
+
+### Requirement: Static files stay inside the public folder
+
+The server MUST serve only files inside `public/`, MUST answer any path that resolves outside it with 404, a link inside the folder that points out of it included, and SHALL send `X-Content-Type-Options: nosniff` and a Content Security Policy that allows scripts and styles only from its own origin.
+
+#### Scenario: Path that climbs out
+
+- **WHEN** a client requests `/../.env` or `/%2e%2e/package.json`
+- **THEN** the answer is 404, and no file outside `public/` is read
+
+#### Scenario: Link that points out
+
+- **WHEN** a file in `public/` is a link to a file outside it
+- **THEN** a request for it is answered with 404

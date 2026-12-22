@@ -1,0 +1,55 @@
+// Starts the server: `pnpm dev` or `pnpm start`.
+import { fileURLToPath } from "node:url";
+
+import { connectClaude } from "./claude.ts";
+import { ConfigError, loadConfig } from "./config.ts";
+import { crmOpener } from "./crm/call.ts";
+import { CallSlots, DailyBudget } from "./limits.ts";
+import { consoleLogger } from "./log.ts";
+import { createPlaceholderAgent } from "./placeholder-agent.ts";
+import { createCallServer } from "./server.ts";
+
+async function main(): Promise<void> {
+  const config = loadConfig(process.env);
+  const log = consoleLogger();
+  const crm = crmOpener(config);
+  const server = createCallServer({
+    config,
+    log,
+    slots: new CallSlots(config.maxConcurrentCalls),
+    budget: new DailyBudget(config.dailyTokenBudget),
+    claude: await connectClaude(log),
+    openCrm: crm.open,
+    createAgent: createPlaceholderAgent,
+    publicDir: fileURLToPath(new URL("../../public/", import.meta.url)),
+  });
+
+  const stop = () => {
+    Promise.all([server.close(), crm.shutdown()])
+      .catch(() => undefined)
+      .finally(() => {
+        process.exit(0);
+      });
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+
+  // An IPv6 address goes into brackets, as the browser writes it.
+  const host = config.host.includes(":") ? `[${config.host}]` : config.host;
+  server.http.once("error", (error) => {
+    console.error(`Could not listen on ${host}:${config.port}: ${error.message}`);
+    process.exitCode = 1;
+  });
+  server.http.listen(config.port, config.host, () => {
+    log("listening", {
+      address: `http://${host}:${config.port}`,
+      allowedOrigins: config.allowedOrigins.join(", "),
+      accessCodeRequired: config.accessCode !== undefined,
+    });
+  });
+}
+
+main().catch((error: unknown) => {
+  console.error(error instanceof ConfigError ? error.message : error);
+  process.exitCode = 1;
+});

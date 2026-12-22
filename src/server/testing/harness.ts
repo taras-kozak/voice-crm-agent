@@ -1,0 +1,442 @@
+// Starts the real call server on a free port, with fakes at the edges only: the CRM browser,
+// the Claude API's credential check, and the agent's model. A test talks to it the way the
+// page does, through a real WebSocket.
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { WebSocket, type ClientOptions as SocketOptions } from "ws";
+
+import type { AgentContext, CallAgent, CreateAgent } from "../call-agent.ts";
+import type { KeyCheck } from "../claude.ts";
+import { loadConfig, type Config } from "../config.ts";
+import type { CrmCall } from "../crm/call.ts";
+import { CallSlots, DailyBudget } from "../limits.ts";
+import { messageText } from "../message-text.ts";
+import type { ClientMessage, EndReason, ServerMessage } from "../protocol.ts";
+import { FrameGate, type SendFrame } from "../screencast.ts";
+import { createCallServer } from "../server.ts";
+import { InMemoryCrm } from "./in-memory-crm.ts";
+
+/** The origin the test page claims; the server under test allows exactly this one. */
+export const PAGE_ORIGIN = "http://page.test";
+export const PAGE_HTML = "<!doctype html><title>test page</title>";
+const PAGE_SCRIPT = "export {};";
+/** A file next to the page's folder, which no request may reach. */
+export const OUTSIDE_SCRIPT = "outside.js";
+/** A link in the page's folder that points at the file outside it. */
+export const LINK_TO_OUTSIDE = "linked.js";
+/** A file in the page's folder of a type the page does not use. */
+export const UNUSED_TYPE_FILE = "notes.txt";
+
+/** Below Vitest's own limit of 5 s, so a wait that fails says what it waited for. */
+const WAIT_TIMEOUT_MS = 4000;
+
+interface LogLine {
+  event: string;
+  fields: Record<string, string | number | boolean>;
+}
+
+/** A step at the edge that waits until the test lets it go on. */
+export function hold(): { wait: Promise<void>; release: () => void } {
+  let release: () => void = () => undefined;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { wait, release };
+}
+
+/** One opened CRM: what the fake browser edge hands to a call. */
+class FakeCrmCall implements CrmCall {
+  readonly driver = new InMemoryCrm();
+  closed = false;
+  /** The session asked for the screen stream: frames can travel from now on. */
+  screenRequested = false;
+  screenStarted = false;
+  screenStopped = false;
+  private gate: FrameGate | undefined;
+  /** How many frames the page confirmed. */
+  acks = 0;
+  private lost: (() => void) | undefined;
+  private crashed = false;
+  private readonly contextClosed = hold();
+  private readonly screenStart: Promise<void> | undefined;
+
+  constructor(screenStart: Promise<void> | undefined) {
+    this.screenStart = screenStart;
+  }
+
+  async startScreen(send: SendFrame) {
+    // The real gate decides which frames travel; only the source of frames is fake. As with
+    // Chromium's screencast, frames can travel before the stream has finished starting.
+    const gate = new FrameGate(send);
+    this.gate = gate;
+    this.screenRequested = true;
+    await this.screenStart;
+    this.screenStarted = true;
+    return {
+      ack: () => {
+        this.acks += 1;
+        gate.ack();
+      },
+      stop: async () => {
+        gate.stop();
+        this.screenStopped = true;
+        // A crashed page answers no request; closing its context is what ends the wait.
+        if (this.crashed) {
+          await this.contextClosed.wait;
+        }
+      },
+    };
+  }
+
+  onLost(listener: () => void): void {
+    this.lost = listener;
+  }
+
+  /** The browser repainted: a new frame is ready. */
+  repaint(frame: string): void {
+    this.gate?.offer(Buffer.from(frame));
+  }
+
+  /** The CRM page crashed, or the browser under it died. */
+  crash(): void {
+    this.crashed = true;
+    this.lost?.();
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    this.contextClosed.release();
+  }
+}
+
+/** The id of the sentence a goodbye-saying agent speaks when the call ends. */
+export const GOODBYE_ID = "goodbye";
+
+interface SpeechReport {
+  id: string;
+  complete: boolean;
+  spoken: string;
+  approximate: boolean;
+}
+
+/** An agent that only records what the session passes to it. */
+class RecordingAgent implements CallAgent {
+  readonly context: AgentContext;
+  readonly received: string[] = [];
+  /** Every speech report and interrupt in full, for tests about the spoken part. */
+  readonly speechReports: SpeechReport[] = [];
+  readonly interrupts: Omit<SpeechReport, "id" | "complete">[] = [];
+  started = false;
+  closed = false;
+  endedFor: EndReason | undefined;
+  endCount = 0;
+  private readonly saysGoodbye: boolean;
+  private goodbyeSpoken: (() => void) | undefined;
+
+  constructor(context: AgentContext, saysGoodbye: boolean) {
+    this.context = context;
+    this.saysGoodbye = saysGoodbye;
+  }
+
+  start(): void {
+    this.started = true;
+  }
+
+  userText(text: string): void {
+    this.received.push(`user_text:${text}`);
+  }
+
+  interrupt(spoken: string, approximate: boolean): void {
+    this.received.push(`interrupt:${spoken}`);
+    this.interrupts.push({ spoken, approximate });
+  }
+
+  activity(): void {
+    this.received.push("activity");
+  }
+
+  speechDone(id: string, complete: boolean, spoken: string, approximate: boolean): void {
+    this.received.push(`speech_done:${id}:${String(complete)}`);
+    this.speechReports.push({ id, complete, spoken, approximate });
+    if (id === GOODBYE_ID) {
+      this.goodbyeSpoken?.();
+    }
+  }
+
+  /** Resolves at once, or, for an agent that says goodbye, once the page spoke it. */
+  async end(reason: EndReason): Promise<void> {
+    this.endedFor = reason;
+    this.endCount += 1;
+    if (!this.saysGoodbye) {
+      return;
+    }
+    const spoken = new Promise<void>((resolve) => {
+      this.goodbyeSpoken = resolve;
+    });
+    this.context.port.say(GOODBYE_ID, "Goodbye.");
+    await spoken;
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+}
+
+export interface TestServerOptions {
+  /** Environment for the real config reader, on top of a loopback default. */
+  environment?: Record<string, string>;
+  /** Changes to the parsed config that the environment cannot express (short timers). */
+  config?: Partial<Config>;
+  hasServerCredential?: boolean;
+  /** What the Claude API answers about a visitor's key. */
+  keyCheck?: (key: string, signal: AbortSignal) => KeyCheck | Promise<KeyCheck>;
+  crmUnreachable?: boolean;
+  /** The CRM login finishes only once this settles. */
+  crmLogin?: Promise<void>;
+  /** The screen stream starts only once this settles. */
+  screenStart?: Promise<void>;
+  budgetSpent?: boolean;
+  startCallTimeoutMs?: number;
+  heartbeatMs?: number;
+  goodbyeTimeoutMs?: number;
+  closeTimeoutMs?: number;
+  maxConnections?: number;
+  createAgent?: CreateAgent;
+  /** The default agent says a goodbye when the call ends and waits until it was spoken. */
+  agentSaysGoodbye?: boolean;
+}
+
+class TestPage {
+  readonly messages: ServerMessage[] = [];
+  readonly frames: string[] = [];
+  /** Resolves with the close code once the server or the test closed the socket. */
+  readonly closed: Promise<number>;
+  private readonly socket: WebSocket;
+  private readonly waiters = new Set<() => void>();
+
+  constructor(socket: WebSocket) {
+    this.socket = socket;
+    this.closed = new Promise((resolve) => {
+      socket.on("close", (code) => {
+        resolve(code);
+        this.wake();
+      });
+    });
+    socket.on("message", (data, isBinary) => {
+      if (isBinary) {
+        this.frames.push(messageText(data));
+      } else {
+        this.messages.push(JSON.parse(messageText(data)) as ServerMessage);
+      }
+      this.wake();
+    });
+    socket.on("error", () => undefined);
+  }
+
+  send(message: ClientMessage): void {
+    this.socket.send(JSON.stringify(message));
+  }
+
+  /** For messages the schema would refuse. */
+  sendRaw(data: string): void {
+    this.socket.send(data);
+  }
+
+  /** The first message of this type, already received or still to come. */
+  async next<T extends ServerMessage["type"]>(
+    type: T,
+  ): Promise<Extract<ServerMessage, { type: T }>> {
+    const deadline = Date.now() + WAIT_TIMEOUT_MS;
+    for (;;) {
+      const found = this.messages.find((message) => message.type === type);
+      if (found !== undefined) {
+        return found as Extract<ServerMessage, { type: T }>;
+      }
+      if (this.socket.readyState === WebSocket.CLOSED) {
+        throw new Error(`The socket closed before "${type}" arrived.`);
+      }
+      await this.change(`"${type}"`, deadline);
+    }
+  }
+
+  /** Waits until the page holds this many frames. */
+  async frameCount(count: number): Promise<void> {
+    const deadline = Date.now() + WAIT_TIMEOUT_MS;
+    while (this.frames.length < count) {
+      await this.change(`frame number ${count}`, deadline);
+    }
+  }
+
+  close(): void {
+    this.socket.close();
+  }
+
+  /** Stops reading, as a stalled network does: no frame arrives and no close is answered. */
+  pause(): void {
+    this.socket.pause();
+  }
+
+  resume(): void {
+    this.socket.resume();
+  }
+
+  /** Resolves on the next message, frame or close; rejects once the deadline has passed. */
+  private change(awaited: string, deadline: number): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const waiter = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        this.waiters.delete(waiter);
+        const types = this.messages.map((message) => message.type).join(", ");
+        reject(
+          new Error(
+            `Timed out waiting for ${awaited}. Received: [${types}], ${this.frames.length} frames.`,
+          ),
+        );
+      }, deadline - Date.now());
+      this.waiters.add(waiter);
+    });
+  }
+
+  private wake(): void {
+    for (const waiter of this.waiters) {
+      waiter();
+    }
+    this.waiters.clear();
+  }
+}
+
+export interface TestServer {
+  address: string;
+  config: Config;
+  budget: DailyBudget;
+  logs: LogLine[];
+  /** Every CRM the server opened, in order. */
+  crmCalls: FakeCrmCall[];
+  /** Every agent the server created, in order (with the default recording agent). */
+  agents: RecordingAgent[];
+  /** The keys the Claude API was asked about. */
+  keysChecked: string[];
+  /** Opens a WebSocket as the page would. Rejects with the HTTP status when refused. */
+  connect: (origin?: string, socketOptions?: SocketOptions) => Promise<TestPage>;
+  /** Everything the server logged, as one string, to search for values that must not be there. */
+  logText: () => string;
+  close: () => Promise<void>;
+}
+
+export async function startTestServer(options: TestServerOptions = {}): Promise<TestServer> {
+  // The page's folder, with a script and a text file in it, another script right outside it, and
+  // a link to that one.
+  const root = await mkdtemp(path.join(tmpdir(), "voice-crm-"));
+  const publicDir = path.join(root, "public");
+  await mkdir(publicDir);
+  await writeFile(path.join(publicDir, "index.html"), PAGE_HTML);
+  await writeFile(path.join(publicDir, "app.js"), PAGE_SCRIPT);
+  await writeFile(path.join(publicDir, UNUSED_TYPE_FILE), "notes");
+  await writeFile(path.join(root, OUTSIDE_SCRIPT), PAGE_SCRIPT);
+  await symlink(path.join(root, OUTSIDE_SCRIPT), path.join(publicDir, LINK_TO_OUTSIDE));
+  const config: Config = {
+    ...loadConfig({ ALLOWED_ORIGINS: PAGE_ORIGIN, ...options.environment }),
+    ...options.config,
+  };
+  const logs: LogLine[] = [];
+  const crmCalls: FakeCrmCall[] = [];
+  const agents: RecordingAgent[] = [];
+  const keysChecked: string[] = [];
+  const pages: TestPage[] = [];
+  const budget = new DailyBudget(config.dailyTokenBudget);
+  if (options.budgetSpent === true) {
+    budget.add(config.dailyTokenBudget);
+  }
+
+  const server = createCallServer({
+    config,
+    publicDir,
+    budget,
+    slots: new CallSlots(config.maxConcurrentCalls),
+    startCallTimeoutMs: options.startCallTimeoutMs,
+    heartbeatMs: options.heartbeatMs,
+    goodbyeTimeoutMs: options.goodbyeTimeoutMs,
+    closeTimeoutMs: options.closeTimeoutMs,
+    maxConnections: options.maxConnections,
+    log: (event, fields = {}) => {
+      logs.push({ event, fields });
+    },
+    claude: {
+      hasServerCredential: async () => options.hasServerCredential ?? true,
+      checkKey: async (key, signal) => {
+        keysChecked.push(key);
+        return options.keyCheck?.(key, signal) ?? "ok";
+      },
+    },
+    openCrm: async () => {
+      await options.crmLogin;
+      if (options.crmUnreachable === true) {
+        return { ok: false, error: "The CRM demo is unreachable." };
+      }
+      const call = new FakeCrmCall(options.screenStart);
+      crmCalls.push(call);
+      return { ok: true, call };
+    },
+    createAgent:
+      options.createAgent ??
+      ((context) => {
+        const agent = new RecordingAgent(context, options.agentSaysGoodbye === true);
+        agents.push(agent);
+        return agent;
+      }),
+  });
+  await new Promise<void>((resolve) => {
+    server.http.listen(0, "127.0.0.1", resolve);
+  });
+  const { port } = server.http.address() as AddressInfo;
+
+  return {
+    address: `http://127.0.0.1:${port}`,
+    config,
+    budget,
+    logs,
+    crmCalls,
+    agents,
+    keysChecked,
+    logText: () => JSON.stringify(logs),
+    connect: (origin = PAGE_ORIGIN, socketOptions = {}) =>
+      new Promise((resolve, reject) => {
+        const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { ...socketOptions, origin });
+        const page = new TestPage(socket);
+        socket.once("open", () => {
+          pages.push(page);
+          resolve(page);
+        });
+        socket.once("unexpected-response", (_request, response) => {
+          reject(new Error(String(response.statusCode)));
+        });
+        socket.once("error", reject);
+      }),
+    close: async () => {
+      for (const page of pages) {
+        page.close();
+      }
+      await server.close();
+      await rm(root, { recursive: true, force: true });
+    },
+  };
+}
+
+/** Resolves when the condition holds; the error of a wait that failed quotes the condition. */
+export async function until(condition: () => boolean): Promise<void> {
+  const deadline = Date.now() + WAIT_TIMEOUT_MS;
+  while (!condition()) {
+    if (Date.now() > deadline) {
+      throw new Error(`Timed out waiting until ${String(condition)}`);
+    }
+    await new Promise((resolve) => {
+      setTimeout(resolve, 2);
+    });
+  }
+}

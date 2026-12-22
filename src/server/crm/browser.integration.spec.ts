@@ -145,4 +145,27 @@ describe("Given a call's browser, whose CRM lives on one site, and another site"
       expect(crm.asked).not.toContain("/espo/loop/6");
     });
   });
+
+  describe("when a second call opens on the same CRM", () => {
+    it("then it shares no login and no stored data with the first", async () => {
+      const config = loadConfig({ ESPOCRM_URL: `${crm.origin}/espo/` });
+      if (browser === undefined) {
+        throw new Error("Chromium did not start");
+      }
+      const second = await openContext(browser, config);
+      try {
+        await Promise.all([tab, second.page].map((each) => each.goto(`${crm.origin}/espo/b`)));
+        await tab.evaluate(
+          `document.cookie = "login=first"; localStorage.setItem("draft", "first");`,
+        );
+
+        const seen = `[document.cookie, localStorage.getItem("draft")]`;
+
+        expect(await tab.evaluate(seen)).toEqual(["login=first", "first"]);
+        expect(await second.page.evaluate(seen)).toEqual(["", null]);
+      } finally {
+        await second.context.close();
+      }
+    });
+  });
 });
