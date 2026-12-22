@@ -57,6 +57,8 @@ export class InMemoryCrm implements CrmDriver {
   storeMs = 0;
   /** Lets a test make the save stall after the click, so that nothing confirms it. */
   storeFails = false;
+  /** Lets a test make the save throw after the click. */
+  storeThrows = false;
   /** Lets a test make the CRM store a value differently from the form, as EspoCRM may. */
   storeAs: (form: ContactSnapshot) => ContactSnapshot = copy;
 
@@ -157,6 +159,9 @@ export class InMemoryCrm implements CrmDriver {
     }
     // Clicked: from here on the save goes through, whatever the signal says.
     await sleep(this.storeMs);
+    if (this.storeThrows) {
+      throw new Error("The browser went away.");
+    }
     if (this.storeFails) {
       return { ok: false, reason: "unknown", error: "The save did not finish: timed out." };
     }

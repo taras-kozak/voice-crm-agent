@@ -243,13 +243,18 @@ The server SHALL cap concurrent calls, end a call after an idle period and after
 
 #### Scenario: Limit during a save
 
-- **WHEN** a limit ends the call after the agent clicked Save and before the CRM stored the record
+- **WHEN** a limit ends the call after the agent clicked Save and before the CRM stored the record, and the CRM confirms the save within the 5 seconds
 - **THEN** the closing sentence says the contact was saved
 
 #### Scenario: Save still running after the wait
 
 - **WHEN** a limit ends the call after the agent clicked Save, and the CRM has not answered 5 seconds later
 - **THEN** the closing sentence says the save could not be confirmed, not that the contact was not saved
+
+#### Scenario: New form after an unconfirmed save
+
+- **WHEN** the CRM did not confirm a save, the agent then filled a new form, and a limit ends the call
+- **THEN** the closing sentence says the contact on the form was not saved and that an earlier save could not be confirmed
 
 #### Scenario: Day's budget spent before a call
 
@@ -259,7 +264,7 @@ The server SHALL cap concurrent calls, end a call after an idle period and after
 #### Scenario: Day's budget spent during a call
 
 - **WHEN** the tokens used since midnight UTC reach the configured budget while calls are open
-- **THEN** open calls on the server's credential end with a spoken message, calls on a visitor's key go on, and no request is sent with the server's credential until the next day or until the server restarts, since the count is kept in memory
+- **THEN** each open call on the server's credential ends with a spoken message when it would send its next request, calls on a visitor's key go on, and no request is sent with the server's credential until the next day or until the server restarts, since the count is kept in memory
 
 #### Scenario: Interrupted request on the server's credential
 

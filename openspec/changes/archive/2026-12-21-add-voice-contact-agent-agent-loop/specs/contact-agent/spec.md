@@ -14,6 +14,11 @@ The agent SHALL call the Claude API with streaming, a tool definition for each d
 - **WHEN** a response ends with `stop_reason` `refusal` or `max_tokens`
 - **THEN** no tool from that response runs, none of its `say` sentences is spoken, and the agent tells the user it could not finish that step
 
+#### Scenario: Reply without text or tools
+
+- **WHEN** a response ends its turn with no text and no `tool_use` block
+- **THEN** the agent tells the user it could not finish that step, and the empty reply is not added to the history
+
 #### Scenario: Model switch partway through a response
 
 - **WHEN** the server-side fallback handed a response to another model partway through, and the response holds a `tool_use` block before its `fallback` block and another one after it
@@ -40,8 +45,8 @@ Every tool that changes the screen SHALL require a `say` field: one short senten
 
 #### Scenario: Long sentence not reported
 
-- **WHEN** the page never reports the end of a read-back of 150 characters
-- **THEN** the next action starts 12 seconds after the read-back was sent, not 6
+- **WHEN** the page never reports the end of the form's values, a sentence of 150 characters
+- **THEN** the save question follows 12 seconds after the values were sent, not 6
 
 ### Requirement: Append-only history
 
@@ -207,6 +212,7 @@ The server SHALL decide in code whether a save may run, from the form's changes,
 4. That message is not a question: it holds no question mark, and it does not open with a word that asks ("is", "are", "am", "can", "could", "should", "would", "will", "do", "does", "did", "shall", "may", "must", "have", "has") unless it opens with a consent phrase.
 5. That message, and the quote too, gives plain permission: it holds a word of consent ("yes", "yeah", "yep", "yup", "sure", "okay", "ok", "alright", "correct", "right", "perfect", "absolutely", "fine", "good", "save", "confirm", "confirmed", "go ahead") or a consent phrase ("do it", "please do", "go for it"), and every other word is a short filler word such as "please", "it", "that's", "all", "sounds", "thanks". A word of refusal, delay, correction or question ("no", "don't", "later", "wait", "but", "change", "what's") is neither, so a message that holds one is refused.
 6. That message holds the word "save", or it answers the save question the read-back ends with: the agent sent no sentence for speech between that question and the message. A bare "yes" to anything else the agent asked is not permission to save.
+7. No save was tried since that message, and no interruption without words came after it: one confirmation allows one try. Otherwise the model is told to ask the user again, without a second read-back.
 
 #### Scenario: Confirmed
 
@@ -237,6 +243,16 @@ The server SHALL decide in code whether a save may run, from the form's changes,
 
 - **WHEN** the model passes a quote that no user message contains
 - **THEN** the save does not run, and the `tool_result` says the quote was not found
+
+#### Scenario: Save stopped without words
+
+- **WHEN** the user said "Yes", then interrupted before the click without a word, and the model calls `save_contact` with the same quote again
+- **THEN** the save does not run, and the `tool_result` tells the model to ask the user again
+
+#### Scenario: Second try after an unconfirmed save
+
+- **WHEN** the CRM did not confirm a save, and the model calls `save_contact` again with the same quote
+- **THEN** Save is not clicked a second time
 
 #### Scenario: Refusal that contains the quote
 

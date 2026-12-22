@@ -6,6 +6,7 @@
 import type { AgentContext, CallAgent, CreateAgent } from "../call-agent.ts";
 import { describeApiError } from "../claude.ts";
 import type { Config } from "../config.ts";
+import type { SaveOutcome } from "../crm/types.ts";
 import type { DailyBudget } from "../limits.ts";
 import type { Logger } from "../log.ts";
 import type { EndReason } from "../protocol.ts";
@@ -83,6 +84,9 @@ const UNREPORTED =
   "The action did not report in time after the user interrupted, so its outcome is not known yet. Do not repeat it: a note in a later message gives its result once it arrives.";
 const STOPPED_PARTWAY =
   "The user interrupted while this action was running, and it failed, so it may have partly happened. Do not assume either way: read the form before relying on what it holds.";
+
+const NEEDS_NEW_YES =
+  'Not saved: the user has not agreed since they interrupted you or since the last try to save, and one "yes" allows one try. Ask them to say "save it" if they want the contact saved, and wait.';
 
 /** Actions that can change the form, so a read-back given before them no longer holds. */
 const FORM_ACTIONS: ReadonlySet<ToolCall["name"]> = new Set<ToolCall["name"]>([
@@ -212,6 +216,11 @@ class ContactAgent implements CallAgent {
     userMessages: [],
     answersSaveQuestion: false,
   };
+  /**
+   * True while the latest user message can still allow a save. It allows one try, and an
+   * interruption without words takes it back.
+   */
+  private consentStands = false;
   /** The form's values while they are read aloud. Cut off, they count as an interruption. */
   private reading: Sentence | undefined;
   private saveQuestion: SaveQuestion | undefined;
@@ -221,6 +230,8 @@ class ContactAgent implements CallAgent {
   private saving: Promise<unknown> | undefined;
   /** Save was clicked and nothing confirmed it: the contact may exist. */
   private saveUnconfirmed = false;
+  /** The same for a contact whose form was left for a new one since. */
+  private earlierUnconfirmed = false;
   /** Actions that did not report in time and may still drive the browser. */
   private stalledTools: Promise<void> | undefined;
   /** Results of those actions, for the next user message. */
@@ -249,6 +260,7 @@ class ContactAgent implements CallAgent {
       return;
     }
     this.gate.userMessages.push(text);
+    this.consentStands = true;
     this.gate.answersSaveQuestion =
       this.saveQuestion?.sentence.end?.complete === true &&
       this.speech.lastSaid === this.saveQuestion.sentence;
@@ -288,7 +300,10 @@ class ContactAgent implements CallAgent {
       return;
     }
     const heard = spoken.trim();
-    this.interrupted(heard === "" ? undefined : heard, approximate);
+    const interruption = this.interrupted(heard === "" ? undefined : heard, approximate);
+    if (interruption.words.length === 0) {
+      this.consentStands = false;
+    }
     if (this.phase === "tools") {
       this.toolAbort?.abort();
     } else {
@@ -387,13 +402,17 @@ class ContactAgent implements CallAgent {
     if (this.saveUnconfirmed || this.saving !== undefined) {
       return "I could not confirm whether the contact was saved.";
     }
+    const unconfirmed = this.earlierUnconfirmed
+      ? " I could not confirm whether an earlier contact was saved."
+      : "";
     if (this.unsavedForm) {
       const earlier = this.savedName === undefined ? "" : ` ${this.savedName} was saved earlier.`;
-      return `The contact on the form was not saved.${earlier}`;
+      return `The contact on the form was not saved.${earlier}${unconfirmed}`;
     }
-    return this.savedName === undefined
-      ? "No contact was saved."
-      : `The contact ${this.savedName} is saved.`;
+    if (this.savedName !== undefined) {
+      return `The contact ${this.savedName} is saved.${unconfirmed}`;
+    }
+    return this.earlierUnconfirmed ? unconfirmed.trim() : "No contact was saved.";
   }
 
   /** Unexpected failures end the call instead of leaving it silent. */
@@ -507,7 +526,10 @@ class ContactAgent implements CallAgent {
       this.context.requestEnd(limit);
       return;
     }
-    this.history.push({ role: "user", content: [...this.pending, ...this.lateNotes] });
+    // Tool results first, as the API wants them, then the server's notes, then the user's words.
+    const results = this.pending.filter((block) => block.type === "tool_result");
+    const rest = this.pending.filter((block) => block.type !== "tool_result");
+    this.history.push({ role: "user", content: [...results, ...this.lateNotes, ...rest] });
     this.pending = [];
     this.lateNotes = [];
     this.phase = "requesting";
@@ -561,9 +583,8 @@ class ContactAgent implements CallAgent {
     }
     const text = textOf(content);
     if (text === "") {
-      this.history.push(message);
-      this.phase = "idle";
-      this.logTurn();
+      // Kept out of the history: the API refuses an assistant message without content.
+      this.discardReply("no text");
       return;
     }
     // The reply is added to the history only once the user heard it to its end.
@@ -578,7 +599,7 @@ class ContactAgent implements CallAgent {
     this.logTurn();
   }
 
-  /** A refusal or a reply cut at the token limit: nothing of it is spoken or run. */
+  /** A refusal, a reply cut at the token limit or one without text: nothing of it is spoken or run. */
   private discardReply(stopReason: string | null): void {
     this.deps.log("reply_discarded", {
       session: this.context.sessionId,
@@ -623,7 +644,13 @@ class ContactAgent implements CallAgent {
     }
     this.pending.push(...(reported ? results : this.withUnreported(uses, results, started, ran)));
     if (this.interruption === undefined) {
-      if (this.saveQuestion !== askedBefore && uses.at(-1)?.name === "read_back") {
+      const asked = this.saveQuestion !== askedBefore ? this.saveQuestion?.sentence : undefined;
+      // Only while the question is the last thing said: a later read-back may have failed.
+      if (
+        asked !== undefined &&
+        this.speech.lastSaid === asked &&
+        uses.at(-1)?.name === "read_back"
+      ) {
         // The user has a question to answer: the results go to the model with that answer.
         this.phase = "speaking";
         this.logTurn();
@@ -823,6 +850,8 @@ class ContactAgent implements CallAgent {
           return failed(started);
         }
         this.formChanged(false);
+        this.earlierUnconfirmed ||= this.saveUnconfirmed;
+        this.saveUnconfirmed = false;
         return {
           text: "An empty form for a new contact is open.",
           action: "Opened a new contact form",
@@ -831,6 +860,11 @@ class ContactAgent implements CallAgent {
       case "fill_form": {
         const filled = await driver.fillForm(definedOnly(call.input.fields), signal);
         if (!filled.ok) {
+          const holdsValues =
+            filled.form === null
+              ? Object.keys(filled.filled).length > 0
+              : !isEmptyForm(filled.form);
+          this.unsavedForm ||= holdsValues;
           return describeFillFailure(filled);
         }
         this.formChanged(true);
@@ -926,10 +960,15 @@ class ContactAgent implements CallAgent {
       this.deps.log("save_refused", { session: this.context.sessionId, reason: decision.reason });
       return { text: decision.message, isError: true };
     }
+    if (!this.consentStands) {
+      this.deps.log("save_refused", { session: this.context.sessionId, reason: "consent_used" });
+      return { text: NEEDS_NEW_YES, isError: true };
+    }
     if (!(await this.narrate(sentence, signal))) {
       return { text: "Not saved: the user interrupted." };
     }
-    const saving = this.context.driver.save(signal);
+    this.consentStands = false;
+    const saving = this.clickSave(signal);
     this.saving = saving;
     const outcome = await saving;
     this.saving = undefined;
@@ -941,6 +980,20 @@ class ContactAgent implements CallAgent {
       this.saveUnconfirmed = true;
     }
     return describeSave(outcome);
+  }
+
+  /** A save that throws may have clicked already, so its outcome is not known. */
+  private async clickSave(signal: AbortSignal): Promise<SaveOutcome> {
+    try {
+      return await this.context.driver.save(signal);
+    } catch (error) {
+      this.deps.log("tool_failed", {
+        session: this.context.sessionId,
+        tool: "save_contact",
+        error: error instanceof Error ? error.name : "unknown",
+      });
+      return { ok: false, reason: "unknown", error: "The save did not finish." };
+    }
   }
 }
 

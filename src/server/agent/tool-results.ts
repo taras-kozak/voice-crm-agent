@@ -97,16 +97,25 @@ export function describeAccount(outcome: AccountOutcome): ToolOutcome {
       action: `Linked the account ${outcome.linked}`,
     };
   }
-  if (outcome.offered.length === 0) {
+  // The driver leaves an account linked before in place, so the result names what is linked now.
+  const { offered, accounts } = outcome;
+  if (offered.length === 0) {
     return {
-      text: "No account matches that name, so none is linked. Call list_accounts to see the names, or ask the user.",
+      text: withData(
+        "No account matches that name, so nothing was changed. Call list_accounts to see the names, or ask the user. Linked now:",
+        { accounts },
+      ),
     };
   }
+  const why =
+    offered.length === 1
+      ? "No account has exactly that name, so nothing was changed. One is similar: select it by its own name if it is clearly what the user meant, or ask."
+      : "Several accounts match, so nothing was changed. Name them to the user and ask which one.";
   return {
-    text: withData(
-      "Several accounts match, so none is linked. Name them to the user and ask which one. The autocomplete offered:",
-      { offered: outcome.offered },
-    ),
+    text: withData(`${why} What the autocomplete offered, and what is linked now:`, {
+      offered,
+      accounts,
+    }),
   };
 }
 
