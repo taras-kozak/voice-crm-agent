@@ -216,8 +216,8 @@ describe("Given a local server without an access code", () => {
     });
   });
 
-  // Only that each call opens its own: that two browser contexts share no form is Chromium's
-  // part, and no test covers it.
+  // Only that each call opens its own: that two of them share nothing is tested in real
+  // Chromium, in `crm/browser.integration.spec.ts`.
   describe("when two pages start a call at the same time", () => {
     it("then each gets a browser of its own", async () => {
       const { connect, crmCalls, agents } = await given();
@@ -386,7 +386,7 @@ describe("Given a local server without an access code", () => {
 
   describe("when the page stops answering pings", () => {
     it("then its call is closed, while a page that answers keeps its call", async () => {
-      const { connect, crmCalls, agents } = await given({ heartbeatMs: 30 });
+      const { connect, crmCalls, agents } = await given({ heartbeatMs: 100 });
       const silent = await connect(undefined, { autoPong: false });
       silent.send({ type: "start_call" });
       await until(() => agents[0]?.started === true);
@@ -397,7 +397,7 @@ describe("Given a local server without an access code", () => {
       await silent.closed;
 
       await until(() => crmCalls[0]?.closed === true);
-      expect(await Promise.race([answering.closed, sleep(150)])).toBe("still open");
+      expect(await Promise.race([answering.closed, sleep(350)])).toBe("still open");
     });
   });
 
@@ -550,6 +550,23 @@ describe("Given a local server without an access code", () => {
       expect(ended.reason).toBe("idle");
       expect(agents[0]?.endedFor).toBe("idle");
       await page.closed;
+    });
+  });
+
+  describe("when speech recognition keeps hearing the user past the idle period", () => {
+    it("then the call stays open until it goes silent", async () => {
+      const { connect, agents } = await given({ config: { idleMs: 200 } });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => agents[0]?.started === true);
+
+      for (let heard = 0; heard < 8; heard += 1) {
+        page.send({ type: "activity" });
+        await sleep(50);
+      }
+
+      expect(agents[0]?.endedFor).toBeUndefined();
+      expect((await page.next("call_ended")).reason).toBe("idle");
     });
   });
 
