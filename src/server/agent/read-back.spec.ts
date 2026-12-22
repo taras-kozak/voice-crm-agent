@@ -13,17 +13,24 @@ function form(fields: Partial<Record<ContactField, string>>, accounts: string[] 
 
 describe("readBackSentence", () => {
   it("says every value the form holds", () => {
-    const values = {
+    // No value is part of another or of a label, so each one is found only where it is spoken.
+    const values: Record<ContactField, string> = {
       firstName: "Hanna",
       lastName: "Kovalenko",
       emailAddress: "hanna@example.com",
       phoneNumber: "+380501234567",
+      addressStreet: "12 Shevchenko Avenue",
       addressCity: "Lviv",
+      addressState: "Galicia",
+      addressPostalCode: "79008",
+      addressCountry: "Ukraine",
+      description: "Met at the spring fair",
     };
+    const accounts = ["Stratabiz", "Norwind"];
 
-    const sentence = readBackSentence(form(values, ["Stratabiz"]));
+    const sentence = readBackSentence(form(values, accounts));
 
-    for (const value of [...Object.values(values), "Stratabiz"]) {
+    for (const value of [...Object.values(values), ...accounts]) {
       expect(sentence).toContain(value);
     }
   });
@@ -60,10 +67,14 @@ describe("readBackSentence", () => {
     expect(readBackSentence(form({ lastName: "Kovalenko" }))).toContain("Kovalenko.");
   });
 
-  it("leaves out an account without a name", () => {
+  it.each(["", "  "])("leaves out an account whose name is %j", (blank) => {
     const without = readBackSentence(form({ lastName: "Kovalenko" }));
 
-    expect(readBackSentence(form({ lastName: "Kovalenko" }, [""]))).toBe(without);
+    expect(readBackSentence(form({ lastName: "Kovalenko" }, [blank]))).toBe(without);
+  });
+
+  it("says the account when the form holds nothing else", () => {
+    expect(readBackSentence(form({}, ["Stratabiz"]))).toContain("Stratabiz");
   });
 
   it("does not leave out a value made only of full stops", () => {

@@ -54,6 +54,12 @@ describe("crmDataBlock", () => {
     expect(inside(crmDataBlock({ name: `b${whole}` }))).toEqual({ name: "b…" });
   });
 
+  it("leaves only the ellipsis when the first character alone fills the unit limit", () => {
+    const whole = `a${"\u0301".repeat(1999)}`;
+
+    expect(inside(crmDataBlock({ name: `${whole}b` }))).toEqual({ name: "…" });
+  });
+
   it.each(["😀", "👩‍💻"])("does not split the character %s when it cuts", (character) => {
     const result = inside(crmDataBlock({ name: character.repeat(300) }));
 

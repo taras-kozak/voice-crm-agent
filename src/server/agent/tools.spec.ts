@@ -43,6 +43,10 @@ describe("parseToolCall", () => {
     expect(errorOf(name, withoutSay)).toContain("say");
   });
 
+  it("refuses a blank sentence to say, naming the field", () => {
+    expect(errorOf("open_contacts", { say: "  " })).toContain("say");
+  });
+
   it("covers every tool that changes the screen", () => {
     expect(SCREEN_CHANGING).toEqual(
       TOOL_NAMES.filter((name) => name !== "list_accounts" && name !== "read_back"),
@@ -57,6 +61,13 @@ describe("parseToolCall", () => {
       expect(error).toContain("emailAddress");
     },
   );
+
+  it.each(CONTACT_FIELDS)("fills %s with the value, trimmed", (field) => {
+    const value = field === "emailAddress" ? "anna@example.com" : "Lviv 79008";
+    const parsed = parseToolCall("fill_form", { say: SAY, fields: { [field]: `  ${value} ` } });
+
+    expect(parsed).toMatchObject({ ok: true, call: { input: { fields: { [field]: value } } } });
+  });
 
   it("accepts an email with spaces around it, as the user's words often have", () => {
     const parsed = parseToolCall("fill_form", {
@@ -122,8 +133,9 @@ describe("parseToolCall", () => {
     expect(parseToolCall("highlight", { say: SAY, target: "logoutButton" }).ok).toBe(false);
   });
 
-  it("refuses a tool that does not exist", () => {
-    expect(parseToolCall("delete_contact", { id: RECORD_ID }).ok).toBe(false);
+  // "constructor" is a key every object inherits, so a loose lookup would find it.
+  it.each(["delete_contact", "constructor"])("refuses %s, a tool that does not exist", (name) => {
+    expect(parseToolCall(name, { id: RECORD_ID }).ok).toBe(false);
   });
 
   it("refuses an input that is not an object", () => {
@@ -142,7 +154,20 @@ describe("TOOL_DEFINITIONS", () => {
     expect(TOOL_DEFINITIONS.map((tool) => tool.name)).toEqual(TOOL_NAMES);
     for (const tool of TOOL_DEFINITIONS) {
       expect(tool.input_schema.type).toBe("object");
+      expect(tool.input_schema.additionalProperties).toBe(false);
       expect(tool.description).not.toBe("");
+    }
+  });
+
+  it("marks a key as required exactly when the check refuses the call without it", () => {
+    for (const { name, input_schema: schema } of TOOL_DEFINITIONS) {
+      const valid = VALID[name as ToolName];
+      const refusedWithout = Object.keys(valid).filter((key) => {
+        const input = Object.fromEntries(Object.entries(valid).filter(([other]) => other !== key));
+        return !parseToolCall(name, input).ok;
+      });
+
+      expect(new Set(schema.required ?? []), name).toEqual(new Set(refusedWithout));
     }
   });
 
