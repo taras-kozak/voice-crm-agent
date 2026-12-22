@@ -1,12 +1,4 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreDependencies": [
-    "@anthropic-ai/sdk",
-    "dotenv",
-    "playwright",
-    "ws",
-    "@types/ws",
-    "esbuild",
-    "tsx"
-  ]
+  "ignoreDependencies": ["@anthropic-ai/sdk", "dotenv", "ws", "@types/ws", "esbuild", "tsx"]
 }
