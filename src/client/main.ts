@@ -152,11 +152,11 @@ const listener =
   Recognition === undefined
     ? undefined
     : new Listener(Recognition, {
-        interim: (text) => {
-          voice.interim(text);
+        interim: (text, heardAt) => {
+          voice.interim(text, heardAt);
         },
-        final: (text) => {
-          voice.final(text);
+        final: (text, heardAt) => {
+          voice.final(text, heardAt);
         },
         runEnded: () => {
           voice.runEnded();

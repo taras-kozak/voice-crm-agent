@@ -64,9 +64,9 @@ export class VoiceInput {
   }
 
   /** All the words still being recognized; none when the recognizer took them back. */
-  interim(text: string): void {
+  interim(text: string, heardAt: number): void {
     const now = performance.now();
-    this.heardSince = text === "" ? undefined : (this.heardSince ?? now);
+    this.heardSince = text === "" ? undefined : heardAt;
     if (!this.deps.listening()) {
       return;
     }
@@ -95,11 +95,11 @@ export class VoiceInput {
     }
   }
 
-  final(text: string): void {
+  final(text: string, heardAt: number): void {
+    this.heardSince = heardAt;
     if (!this.deps.listening()) {
       return;
     }
-    // `heardSince` stays: one event can bring two finals, and an interim result follows them.
     const words = userWords(text, this.agentSpeech());
     if (words === "") {
       return;

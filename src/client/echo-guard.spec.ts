@@ -282,6 +282,12 @@ describe("when one result holds the agent's voice and the user's", () => {
     expect(userWords(result, speaking("The phone is +1 555 0100, right?"))).toBe(words);
   });
 
+  it("cuts off a number the agent said to its end, and keeps the one after it", () => {
+    const agent = ended("The phone is 1 555 0100.", 300);
+
+    expect(userWords("the phone is 1 555 0100 555 0199", agent)).toBe("555 0199");
+  });
+
   it("lets a correction pass that goes on where an early interruption cut the agent off", () => {
     const correction = "first name Hanna last name Testenko";
     const agent = cutOff("First name", "First name: Anna. Last name: Testenko.");
@@ -295,8 +301,17 @@ describe("when one result holds the agent's voice and the user's", () => {
     "cancel shall I create this contact okay",
     "never shall I create this contact yes save it",
     "shall I please not create this contact okay",
+    "never mind shall I create this contact okay",
+    // "Email" is in the read-back, but not before the question.
+    "email shall I create this contact yes",
   ])("never leaves permission to save of %j", (result) => {
-    const sent = userWords(result, ended(SAVE_QUESTION, 300));
+    const sent = userWords(result, {
+      speaking: undefined,
+      ended: [
+        { text: `${READ_BACK} Email: anna@example.com. Phone: 555 0100.`, agoMs: 2000 },
+        { text: SAVE_QUESTION, agoMs: 300 },
+      ],
+    });
     const decision = checkSave(
       {
         formVersion: 1,

@@ -18,10 +18,11 @@ type RecognitionConstructor = new () => Recognition;
 /** Why recognition is off and will not come back by itself. */
 export type ListenerFailure = "blocked" | "no_microphone" | "failing";
 
+/** `heardAt` is when the first of the words was heard; a final result can come seconds later. */
 export interface ListenerEvents {
   /** Comes with every result: all the words that may still change, or "" when none are left. */
-  interim(text: string): void;
-  final(text: string): void;
+  interim(text: string, heardAt: number): void;
+  final(text: string, heardAt: number): void;
   /** A run ended: words that were shown and never became final are gone. */
   runEnded(): void;
   failed(reason: ListenerFailure): void;
@@ -53,6 +54,8 @@ export class Listener {
   private lostService = false;
   /** This run brought a result: however it ends, recognition works. */
   private heard = false;
+  /** When each result of this run first held a word. */
+  private firstHeard = new Map<number, number>();
   private retry: ReturnType<typeof setTimeout> | undefined;
 
   constructor(Recognition: RecognitionConstructor, events: ListenerEvents) {
@@ -115,6 +118,7 @@ export class Listener {
     this.startedAt = performance.now();
     this.lostService = false;
     this.heard = false;
+    this.firstHeard = new Map();
     try {
       recognition.start();
     } catch {
@@ -154,18 +158,23 @@ export class Listener {
   /** `resultIndex` is the first result that changed: earlier ones may still be interim. */
   private results(event: SpeechRecognitionEvent): void {
     this.heard = true;
+    const now = performance.now();
     const interim: string[] = [];
+    let interimSince = now;
     for (const [index, result] of [...event.results].entries()) {
       const text = result[0]?.transcript.trim() ?? "";
       if (text === "") {
         continue;
       }
+      const heardAt = this.firstHeard.get(index) ?? now;
+      this.firstHeard.set(index, heardAt);
       if (!result.isFinal) {
         interim.push(text);
+        interimSince = Math.min(interimSince, heardAt);
       } else if (index >= event.resultIndex) {
-        this.events.final(text);
+        this.events.final(text, heardAt);
       }
     }
-    this.events.interim(interim.join(" "));
+    this.events.interim(interim.join(" "), interimSince);
   }
 }

@@ -29,6 +29,9 @@ const ANSWER_WORDS = new Set([
   "cancel",
   "actually",
   "wrong",
+  "never",
+  "forget",
+  "later",
 ]);
 
 /** The recognizer writes the agent's "I am" as "I'm", and the other way round. */
@@ -164,8 +167,8 @@ function echoStart(words: string[], said: string[]): number {
  * cut off its start. Only words from the start of a sentence on are cut: "first name Anna, last
  * name Shevchenko" corrects a read-back and stays whole. After a sentence has ended, its echo is
  * cut only when it holds most of the sentence, as a late echo does. Nothing is cut when that would
- * leave only permission to save and the part before it holds a word the agent did not say: it can
- * be the user's "never mind", and the Save check has to see it.
+ * leave only permission to save and the part before it is not the agent's sentence word for word:
+ * it can hold the user's "never mind", and the Save check has to see it.
  */
 export function userWords(result: string, agent: AgentSpeech): string {
   const whole = isEcho(result, agent) ? "" : result;
@@ -199,14 +202,28 @@ export function userWords(result: string, agent: AgentSpeech): string {
   if (whole === "" && !heardToTheEnd) {
     return "";
   }
-  const rest = tokens.slice(restStart(tokens, lastCut.index, heard[cut]?.index)).join(" ");
-  const said = saidBy(agent);
-  return permits(rest) && echo.some((word) => !said.has(word)) ? result : rest;
+  const said = sentences.flat();
+  const rest = tokens.slice(restStart(tokens, lastCut.index, heard[cut]?.index, said)).join(" ");
+  return permits(rest) && !standsIn(echo, said) ? result : rest;
 }
 
-/** Where the user's words begin: a number the cut would split belongs to them as a whole. */
-function restStart(tokens: string[], lastCut: number, next: number | undefined): number {
-  let start = next === lastCut ? lastCut : lastCut + 1;
+/** Whether these words stand together in the agent's. */
+function standsIn(run: string[], said: string[]): boolean {
+  return ` ${said.join(" ")} `.includes(` ${run.join(" ")} `);
+}
+
+/**
+ * Where the user's words begin. A number the cut would split belongs to them as a whole, unless
+ * its first part is a number the agent said to its end.
+ */
+function restStart(
+  tokens: string[],
+  lastCut: number,
+  next: number | undefined,
+  said: string[],
+): number {
+  const end = next === lastCut ? lastCut : lastCut + 1;
+  let start = end;
   while (
     start > 0 &&
     IS_NUMBER.test(tokens[start] ?? "") &&
@@ -214,7 +231,13 @@ function restStart(tokens: string[], lastCut: number, next: number | undefined):
   ) {
     start -= 1;
   }
-  return start;
+  const number = wordsOf(tokens.slice(start, end).join(" "));
+  const saidWhole = said.some(
+    (_, at) =>
+      number.every((word, offset) => said[at + offset] === word) &&
+      !IS_NUMBER.test(said[at + number.length] ?? ""),
+  );
+  return saidWhole ? end : start;
 }
 
 /**

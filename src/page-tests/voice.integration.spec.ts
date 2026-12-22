@@ -568,6 +568,21 @@ describe("Given a call in which the agent is speaking", () => {
     });
   });
 
+  describe("when the user interrupts and the voice got a word further than reported", () => {
+    it("then that word is still taken for the agent's", async () => {
+      const { page, server: started } = await openPage();
+      const sentence = "I am updating the last name.";
+      await agentSpeaks(page, started, "s1", sentence);
+      await page.evaluate(`window.speechStandIn.boundary(${sentence.indexOf("last")})`);
+      await page.locator(`#${ids.interrupt}`).click();
+
+      await hear(page, "I am updating the last name", "final");
+
+      await received(page, started);
+      expect(userTexts(started)).toEqual(["marker"]);
+    });
+  });
+
   describe("when the first interim word is one the sentence does not hold", () => {
     it("then the agent keeps speaking: it can be its own voice, misheard", async () => {
       const { page, server: started } = await openPage();
