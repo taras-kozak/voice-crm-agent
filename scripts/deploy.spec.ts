@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -167,6 +167,29 @@ describe("Given the machine's deploy program", () => {
     });
   });
 
+  describe("when a connection stalls before everything arrived", () => {
+    // Stands for the stall: what the program has not read when it asks for the lock is what it
+    // would wait for while it holds up every other deploy.
+    beforeEach(async () => {
+      await standIn("flock", '#!/usr/bin/env bash\nwc -c >"$HOME/unread"\n');
+    });
+
+    it("then sources on their way do not hold up other deploys", async () => {
+      sendSources(FIRST);
+
+      expect(Number(await fileInHome("unread"))).toBe(0);
+    });
+
+    it("then settings on their way do not hold up other deploys", async () => {
+      sendSources(FIRST);
+      await rm(join(home, "unread"));
+
+      request(`start ${FIRST}`, settings(SETTINGS).stdout);
+
+      expect(Number(await fileInHome("unread"))).toBe(0);
+    });
+  });
+
   describe("when the connection breaks between two settings", () => {
     it("then nothing starts", async () => {
       sendSources(FIRST);
@@ -274,6 +297,17 @@ if [[ "$1" == "tee" ]]; then "\${@/#\\/*/$HOME/authorized_keys}"; fi
     );
   });
 
+  // What the last requests to sudo that name an owner or a mode for this path leave it with.
+  function rightsOn(path: string, calls: string) {
+    const about = calls.split("\n").filter((call) => call.endsWith(` ${path}`));
+    const last = (pattern: RegExp) =>
+      about.flatMap((call) => pattern.exec(call)?.[1] ?? []).at(-1) ?? "";
+    return {
+      owner: last(/(?:--owner |^chown )(\w+)/),
+      othersMayWrite: (Number.parseInt(last(/(?:--mode |^chmod )(\d+)/), 8) & 0o022) !== 0,
+    };
+  }
+
   describe("when a deploy key is allowed", () => {
     it("then that key can run only the deploy program", async () => {
       // No exit status here: the script ends by reading the host key of a machine with sshd.
@@ -287,6 +321,22 @@ if [[ "$1" == "tee" ]]; then "\${@/#\\/*/$HOME/authorized_keys}"; fi
         `command="${program}"`,
         "restrict",
       ]);
+    });
+
+    // Whoever can change one of these gets past the forced command, and so gets the machine.
+    it("then the deploy user can change neither the program nor the key list", async () => {
+      run("setup-machine.sh", [DEPLOY_KEY], {});
+
+      const calls = (await fileInHome("sudo.log")) ?? "";
+      const program = /^install .*remote-deploy\.sh (\S+)$/m.exec(calls)?.[1] ?? "";
+      const keyList = /^tee (\S+)$/m.exec(calls)?.[1] ?? "";
+      for (const path of [program, keyList, dirname(keyList)]) {
+        expect({ path, ...rightsOn(path, calls) }).toEqual({
+          path,
+          owner: "root",
+          othersMayWrite: false,
+        });
+      }
     });
   });
 
@@ -314,8 +364,12 @@ if [[ "$1" == "tee" ]]; then "\${@/#\\/*/$HOME/authorized_keys}"; fi
 describe("Given the script that connects a machine to GitHub", () => {
   const HOST_KEY = "ssh-ed25519 AAAA";
 
-  function connect(env: Record<string, string>, demoHost = SETTINGS.DEMO_HOST) {
-    return run("connect-github.sh", ["admin@machine", demoHost], env);
+  function connect(
+    env: Record<string, string>,
+    demoHost = SETTINGS.DEMO_HOST,
+    sshOptions: string[] = [],
+  ) {
+    return run("connect-github.sh", ["admin@machine", demoHost, ...sshOptions], env);
   }
 
   function publicKeyIn(text: string | undefined): string | undefined {
@@ -323,11 +377,17 @@ describe("Given the script that connects a machine to GitHub", () => {
   }
 
   beforeEach(async () => {
+    // With ADMIN_KEY, the machine lets in only who offers that key.
     await standIn(
       "ssh",
       `#!/usr/bin/env bash
-if [[ "$1" == "-G" ]]; then printf 'hostname 203.0.113.7\\nport %s\\n' "\${SSH_PORT:-22}"; exit; fi
+if [[ "$1" == "-G" ]]; then
+  if [[ "$*" =~ -p\\ ([0-9]+) ]]; then port="\${BASH_REMATCH[1]}"; fi
+  printf 'hostname 203.0.113.7\\nport %s\\n' "\${port:-22}"
+  exit
+fi
 cat >/dev/null
+if [[ -n "\${ADMIN_KEY:-}" && "$*" != *"-i $ADMIN_KEY "* ]]; then exit 255; fi
 echo reached >>"$HOME/machine.log"
 printf '%s' "\${@: -1}" >"$HOME/machine.command"
 echo "Ready."
@@ -343,12 +403,16 @@ exec ssh-keygen "$@"
 `,
     );
     // Keeps each value as `github/<secret|variable>/<name>`, private as ssh-keygen wants a key.
-    // Refuses one that is not for the `demo` environment of this repository.
+    // Refuses one that is not for the `demo` environment of this repository. GH_EXIT is about that
+    // environment alone: the repository's own secrets can still be listed.
     await standIn(
       "gh",
       `#!/usr/bin/env bash
 if [[ "$1 $2" == "repo view" ]]; then echo owner/demo; exit; fi
-if [[ "$1 $2" == "secret list" ]]; then exit "\${GH_EXIT:-0}"; fi
+if [[ "$1 $2" == "secret list" ]]; then
+  if [[ "$*" == *"--env demo"* ]]; then exit "\${GH_EXIT:-0}"; fi
+  exit
+fi
 kind="$1"; name="$3"; shift 3
 while (($#)); do declare "\${1#--}=$2"; shift 2 || exit 1; done
 if [[ "$env $repo" != "demo owner/demo" ]]; then exit 1; fi
@@ -399,6 +463,16 @@ if [[ -n "\${body+set}" ]]; then printf '%s' "$body"; else cat; fi >"$HOME/githu
     });
   });
 
+  describe("when the machine lets the maintainer in only with a key they name", () => {
+    it("then it is prepared with that key", async () => {
+      const options = ["-i", "/keys/machine"];
+
+      expect(connect({ ADMIN_KEY: "/keys/machine" }, SETTINGS.DEMO_HOST, options).status).toBe(0);
+
+      expect(publicKeyIn(await fileInHome("machine.command"))).toBeDefined();
+    });
+  });
+
   describe("when the public host name is not one a browser would send", () => {
     it("then the machine is left as it was", async () => {
       expect(connect({}, "Demo.Example").status).not.toBe(0);
@@ -408,7 +482,7 @@ if [[ -n "\${body+set}" ]]; then printf '%s' "$body"; else cat; fi >"$HOME/githu
 
   describe("when the machine answers on a port the workflow does not use", () => {
     it("then the machine is left as it was", async () => {
-      expect(connect({ SSH_PORT: "2222" }).status).not.toBe(0);
+      expect(connect({}, SETTINGS.DEMO_HOST, ["-p", "2222"]).status).not.toBe(0);
       expect(await fileInHome("machine.log")).toBeUndefined();
     });
   });
