@@ -4,7 +4,7 @@ import type { Browser } from "playwright";
 
 import type { Config } from "../config.ts";
 import { startScreencast, type ScreenStream, type SendFrame } from "../screencast.ts";
-import { launchBrowser, openCrmSession } from "./browser.ts";
+import { firstLine, launchBrowser, openCrmSession } from "./browser.ts";
 import { EspoDriver } from "./driver.ts";
 import type { CrmDriver } from "./types.ts";
 
@@ -47,8 +47,11 @@ export function crmOpener(config: Config): { open: OpenCrm; shutdown(): Promise<
       try {
         shared = await connected();
         login = await openCrmSession(shared, config);
-      } catch {
-        return { ok: false, error: "The browser for the CRM could not be started." };
+      } catch (error) {
+        return {
+          ok: false,
+          error: `The browser for the CRM could not be started (${firstLine(error)})`,
+        };
       }
       if (!login.ok) {
         return login;

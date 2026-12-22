@@ -76,7 +76,7 @@ export async function connectClaude(
     if (!known) {
       log("server_credential_missing", {
         ...describeApiError(error),
-        hint: "Every call needs the visitor's own key. To give the server a credential, run `ant auth login` or set ANTHROPIC_API_KEY.",
+        hint: "Every call needs the visitor's own key. To give the server a credential, run `ant auth login` or set ANTHROPIC_API_KEY, then restart the server.",
       });
     }
     return known;
@@ -99,7 +99,11 @@ export async function connectClaude(
     async checkKey(key, signal) {
       // This key and nothing from the environment.
       const client = () => new Anthropic({ ...checkOptions, apiKey: key, authToken: null });
-      return (await check(client, signal)).result;
+      const { result, error } = await check(client, signal);
+      if (result === "unreachable" && !signal.aborted) {
+        log("visitor_key_unchecked", describeApiError(error));
+      }
+      return result;
     },
   };
 }

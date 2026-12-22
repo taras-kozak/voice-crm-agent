@@ -49,7 +49,11 @@ class FakeCrmCall implements CrmCall {
   screenStarted = false;
   screenStopped = false;
   private gate: FrameGate | undefined;
+  /** How many frames the page confirmed. */
+  acks = 0;
   private lost: (() => void) | undefined;
+  private crashed = false;
+  private readonly contextClosed = hold();
   private readonly screenStart: Promise<void> | undefined;
 
   constructor(screenStart: Promise<void> | undefined) {
@@ -64,10 +68,16 @@ class FakeCrmCall implements CrmCall {
     this.gate = gate;
     return {
       ack: () => {
+        this.acks += 1;
         gate.ack();
       },
       stop: async () => {
+        gate.stop();
         this.screenStopped = true;
+        // A crashed page answers no request; closing its context is what ends the wait.
+        if (this.crashed) {
+          await this.contextClosed.wait;
+        }
       },
     };
   }
@@ -83,11 +93,13 @@ class FakeCrmCall implements CrmCall {
 
   /** The CRM page crashed, or the browser under it died. */
   crash(): void {
+    this.crashed = true;
     this.lost?.();
   }
 
   async close(): Promise<void> {
     this.closed = true;
+    this.contextClosed.release();
   }
 }
 
@@ -160,8 +172,6 @@ export interface TestServerOptions {
   hasServerCredential?: boolean;
   /** What the Claude API answers about a visitor's key. */
   keyCheck?: (key: string, signal: AbortSignal) => KeyCheck | Promise<KeyCheck>;
-  /** Whether the server's own credential works, asked on every call that brings no key. */
-  serverCredential?: () => Promise<boolean>;
   crmUnreachable?: boolean;
   /** The CRM login finishes only once this settles. */
   crmLogin?: Promise<void>;
@@ -170,6 +180,8 @@ export interface TestServerOptions {
   budgetSpent?: boolean;
   startCallTimeoutMs?: number;
   heartbeatMs?: number;
+  goodbyeTimeoutMs?: number;
+  closeTimeoutMs?: number;
   createAgent?: CreateAgent;
   /** The default agent says a goodbye when the call ends and waits until it was spoken. */
   agentSaysGoodbye?: boolean;
@@ -238,6 +250,15 @@ class TestPage {
     this.socket.close();
   }
 
+  /** Stops reading, as a stalled network does: no frame arrives and no close is answered. */
+  pause(): void {
+    this.socket.pause();
+  }
+
+  resume(): void {
+    this.socket.resume();
+  }
+
   private change(): Promise<void> {
     return new Promise((resolve) => {
       this.waiters.add(resolve);
@@ -300,12 +321,13 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     slots: new CallSlots(config.maxConcurrentCalls),
     startCallTimeoutMs: options.startCallTimeoutMs,
     heartbeatMs: options.heartbeatMs,
+    goodbyeTimeoutMs: options.goodbyeTimeoutMs,
+    closeTimeoutMs: options.closeTimeoutMs,
     log: (event, fields = {}) => {
       logs.push({ event, fields });
     },
     claude: {
-      hasServerCredential:
-        options.serverCredential ?? (async () => options.hasServerCredential ?? true),
+      hasServerCredential: async () => options.hasServerCredential ?? true,
       checkKey: async (key, signal) => {
         keysChecked.push(key);
         return options.keyCheck?.(key, signal) ?? "ok";

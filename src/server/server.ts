@@ -18,7 +18,11 @@ export interface CallServer {
   close(): Promise<void>;
 }
 
+/** Answers and cuts the connection: a client that keeps its side open would hold it for good. */
 function reject(socket: Duplex, status: string): void {
+  socket.once("finish", () => {
+    socket.destroy();
+  });
   socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 }
 

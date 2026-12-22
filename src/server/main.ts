@@ -34,6 +34,10 @@ async function main(): Promise<void> {
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
 
+  server.http.once("error", (error) => {
+    console.error(`Could not listen on ${config.host}:${config.port}: ${error.message}`);
+    process.exitCode = 1;
+  });
   server.http.listen(config.port, config.host, () => {
     log("listening", {
       address: `http://${config.host}:${config.port}`,

@@ -8,6 +8,9 @@ export interface ScreenStream {
   stop(): Promise<void>;
 }
 
+/** How soon a frame the connection refused is offered to it again. */
+const RETRY_MS = 100;
+
 /** Sends a frame to the page, or answers false when the connection cannot take it now. */
 export type SendFrame = (frame: Buffer) => boolean;
 
@@ -15,32 +18,53 @@ export type SendFrame = (frame: Buffer) => boolean;
  * Lets one frame travel at a time. While the page has not confirmed the last frame, newer
  * frames replace each other instead of queueing, so a slow connection shows fewer frames,
  * never old ones; the newest is sent as soon as the page is ready. A frame the connection
- * refuses is held the same way, for the next repaint or confirmation.
+ * refuses is held the same way and offered again until it is taken: the page may not repaint
+ * for a long time, and no confirmation comes for a frame that was never sent.
  */
 export class FrameGate {
   private readonly send: SendFrame;
   private waitingForAck = false;
   private held: Buffer | undefined;
+  private retry: NodeJS.Timeout | undefined;
+  private stopped = false;
 
   constructor(send: SendFrame) {
     this.send = send;
   }
 
   offer(frame: Buffer): void {
-    if (this.waitingForAck || !this.send(frame)) {
-      this.held = frame;
+    if (this.stopped) {
       return;
     }
-    this.waitingForAck = true;
+    // Always the newest frame: the one held before it is out of date, sent or not.
+    this.held = frame;
+    this.sendHeld();
   }
 
   ack(): void {
     this.waitingForAck = false;
-    const next = this.held;
-    if (next !== undefined) {
-      this.held = undefined;
-      this.offer(next);
+    this.sendHeld();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.held = undefined;
+    clearTimeout(this.retry);
+  }
+
+  private sendHeld(): void {
+    if (this.waitingForAck || this.held === undefined) {
+      return;
     }
+    clearTimeout(this.retry);
+    if (this.send(this.held)) {
+      this.held = undefined;
+      this.waitingForAck = true;
+      return;
+    }
+    this.retry = setTimeout(() => {
+      this.sendHeld();
+    }, RETRY_MS);
   }
 }
 
@@ -53,17 +77,23 @@ export async function startScreencast(page: Page, send: SendFrame): Promise<Scre
     gate.offer(Buffer.from(event.data, "base64"));
   });
   const viewport = page.viewportSize() ?? { width: 1280, height: 800 };
-  await cdp.send("Page.startScreencast", {
-    format: "jpeg",
-    quality: 70,
-    maxWidth: viewport.width,
-    maxHeight: viewport.height,
-  });
+  try {
+    await cdp.send("Page.startScreencast", {
+      format: "jpeg",
+      quality: 70,
+      maxWidth: viewport.width,
+      maxHeight: viewport.height,
+    });
+  } catch (error) {
+    gate.stop();
+    throw error;
+  }
   return {
     ack: () => {
       gate.ack();
     },
     stop: async () => {
+      gate.stop();
       await cdp.send("Page.stopScreencast").catch(() => undefined);
       await cdp.detach().catch(() => undefined);
     },

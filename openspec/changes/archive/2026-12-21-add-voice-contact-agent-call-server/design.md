@@ -27,7 +27,7 @@ Alternative: WebRTC for media. Rejected: there is no audio on the server, and on
 `Page.startScreencast` through a Playwright CDP session sends a frame only when the page repaints. The page confirms each frame it shows, so a slow client drops frames instead of building a backlog. JPEG at quality about 70, viewport 1280 × 800.
 Alternative: a screenshot loop. Rejected: fixed cost even when nothing changes, and higher latency. Alternative: a VNC or noVNC stream. Rejected: a desktop to run and a second protocol, for a view-only stream.
 
-The gate between the browser and the socket (`FrameGate`) holds at most one frame: while the page has not confirmed the last one, a newer frame replaces the held one, and the confirmation sends it. The CDP side is acknowledged at once, so Chromium keeps producing frames and the newest state is what the page sees next.
+The gate between the browser and the socket (`FrameGate`) holds at most one frame: while the page has not confirmed the last one, a newer frame replaces the held one, and the confirmation sends it. A frame refused because too much still waits in the socket is offered again every 100 ms. The CDP side is acknowledged at once, so Chromium keeps producing frames and the newest state is what the page sees next.
 
 ### The order of checks on `start_call`
 
@@ -42,7 +42,7 @@ So a stranger without the code costs no request to the Claude API and no Chromiu
 
 ### Ending a call
 
-Every ending goes through two steps. `finish(reason)` (End call, idle, duration, a lost CRM page, an agent that throws) asks the agent for its goodbye and closes the socket; the socket's `close` then closes the agent at once, waits for a start that is still opening the browser, stops the screen, closes the context, and only then frees the place under the cap. Each step of the start checks whether the call ended meanwhile and keeps what it opened on the session first, so a page that leaves during the login or the screen start leaves nothing running. The server pings the page every 20 seconds and drops a connection that misses a pong, so a dropped network is found long before the idle limit.
+Every ending goes through two steps. `finish(reason)` (End call, idle, duration, a lost CRM page, an agent that throws) asks the agent for its goodbye and closes the socket; the socket's `close` then closes the agent at once, waits for a start that is still opening the browser, stops the screen and closes the context together (a crashed page never answers the stop on its own), and only then frees the place under the cap. A page that does not answer the close within 5 seconds is cut off. Each step of the start checks whether the call ended meanwhile and keeps what it opened on the session first, so a page that leaves during the login or the screen start leaves nothing running. The server pings the page every 20 seconds and drops a connection that misses a pong, so a dropped network is found long before the idle limit.
 
 ### The agent behind an interface
 

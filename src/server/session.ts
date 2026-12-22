@@ -24,6 +24,8 @@ import type { ScreenStream } from "./screencast.ts";
 const START_CALL_TIMEOUT_MS = 10_000;
 /** How long a closing sentence may take before the call is closed anyway. */
 const GOODBYE_TIMEOUT_MS = 12_000;
+/** How long the page may take to answer a close before its connection is cut. */
+const CLOSE_TIMEOUT_MS = 5_000;
 /** The page is pinged this often; a connection that misses one pong is closed. */
 const HEARTBEAT_MS = 20_000;
 /**
@@ -45,6 +47,8 @@ export interface SessionDeps {
   createAgent: CreateAgent;
   startCallTimeoutMs?: number;
   heartbeatMs?: number;
+  goodbyeTimeoutMs?: number;
+  closeTimeoutMs?: number;
 }
 
 type Refusal = Extract<
@@ -78,6 +82,7 @@ export class CallSession {
   private idleTimer: NodeJS.Timeout | undefined;
   private durationTimer: NodeJS.Timeout | undefined;
   private heartbeat: NodeJS.Timeout | undefined;
+  private closeTimer: NodeJS.Timeout | undefined;
   private answeredPing = true;
 
   constructor(socket: WebSocket, deps: SessionDeps) {
@@ -85,7 +90,7 @@ export class CallSession {
     this.deps = deps;
     this.startTimer = setTimeout(() => {
       deps.log("connection_closed_without_call", { session: this.id, reason: "timeout" });
-      socket.close(POLICY_VIOLATION, "no start_call");
+      this.closeSocket(POLICY_VIOLATION, "no start_call");
     }, deps.startCallTimeoutMs ?? START_CALL_TIMEOUT_MS);
     // A connection whose peer vanished without closing it (a dropped network) is found here,
     // instead of holding its browser until the idle limit.
@@ -118,6 +123,11 @@ export class CallSession {
   }
 
   private onMessage(data: RawData, isBinary: boolean): void {
+    // `ws` still delivers messages while the closing handshake runs: a `start_call` in that
+    // window would open a browser for a connection the server has already given up.
+    if (this.socket.readyState !== this.socket.OPEN) {
+      return;
+    }
     const parsed = isBinary
       ? ({ ok: false, type: "binary" } as const)
       : parseClientMessage(messageText(data));
@@ -148,7 +158,7 @@ export class CallSession {
       reason: "unexpected message",
       type: message?.type ?? invalidType,
     });
-    this.socket.close(POLICY_VIOLATION, "start_call expected");
+    this.closeSocket(POLICY_VIOLATION, "start_call expected");
   }
 
   private dispatch(message: ClientMessage): void {
@@ -279,6 +289,10 @@ export class CallSession {
       },
     });
     this.agent = agent;
+    if (this.stopped()) {
+      // The agent asked for the end while it was being created.
+      return;
+    }
     this.state = "open";
     this.armIdleTimer();
     this.durationTimer = setTimeout(() => {
@@ -321,7 +335,7 @@ export class CallSession {
     } else {
       this.send({ type });
     }
-    this.socket.close(POLICY_VIOLATION, type);
+    this.closeSocket(POLICY_VIOLATION, type);
   }
 
   /** Ends the call from the server's side: the agent may say why, then the socket closes. */
@@ -340,15 +354,27 @@ export class CallSession {
     }
     let timeout: NodeJS.Timeout | undefined;
     const limit = new Promise<void>((resolve) => {
-      timeout = setTimeout(resolve, GOODBYE_TIMEOUT_MS);
+      timeout = setTimeout(resolve, this.deps.goodbyeTimeoutMs ?? GOODBYE_TIMEOUT_MS);
     });
     Promise.race([goodbye, limit])
       .catch(() => undefined)
       .finally(() => {
         clearTimeout(timeout);
         this.send({ type: "call_ended", reason });
-        this.socket.close(NORMAL_CLOSURE, reason);
+        this.closeSocket(NORMAL_CLOSURE, reason);
       });
+  }
+
+  /**
+   * The browser and the call's place are given back once the connection is closed, so a page
+   * that never answers the close may not hold them: it is cut off.
+   */
+  private closeSocket(code: number, reason: string): void {
+    this.socket.close(code, reason);
+    clearTimeout(this.closeTimer);
+    this.closeTimer = setTimeout(() => {
+      this.socket.terminate();
+    }, this.deps.closeTimeoutMs ?? CLOSE_TIMEOUT_MS);
   }
 
   private onClose(): void {
@@ -358,6 +384,7 @@ export class CallSession {
     this.state = "closed";
     this.clearTimers();
     clearInterval(this.heartbeat);
+    clearTimeout(this.closeTimer);
     this.deps.log("connection_closed", { session: this.id });
     this.closing.abort();
     // Aborts a running action at once; the browser context under it closes in `closeCall`.
@@ -379,8 +406,9 @@ export class CallSession {
     const screen = this.screen;
     this.crm = undefined;
     this.screen = undefined;
-    await screen?.stop();
-    await crm?.close();
+    // Together: a crashed or frozen page never answers the stop, and only closing its context
+    // settles it. One after the other, such a call would keep its browser and its place.
+    await Promise.all([screen?.stop(), crm?.close()]);
   }
 
   private closeAgent(): void {

@@ -119,6 +119,19 @@ describe("Given a server with a working credential", () => {
       expect(result).toBe(row.result);
       expect(fake.keysSeen).toEqual([SERVER_KEY, VISITOR_KEY]);
     });
+
+    it("then a check that got no verdict is logged with its status and without the key", async () => {
+      const fake = await givenApi(200);
+      const logs: LogLine[] = [];
+      const claude = await connect(fake, logs);
+      fake.answer(503);
+
+      await claude.checkKey(VISITOR_KEY, AbortSignal.any([]));
+
+      expect(logs.map((line) => line.event)).toEqual(["visitor_key_unchecked"]);
+      expect(logs[0]?.fields["status"]).toBe(503);
+      expect(JSON.stringify(logs)).not.toContain(VISITOR_KEY);
+    });
   });
 });
 
