@@ -35,12 +35,12 @@ The agent check (`pnpm check:agent`) is archived as `2026-12-21-add-voice-contac
 
 ## 5. Voice
 
+Speech output (the speech queue, the spoken part of a cut-off sentence, the transcript's cut-off lines, speech stopped when the call ends) is done and archived as `2026-12-21-add-voice-contact-agent-voice-speech`.
+
 - [ ] 5.1 Add speech recognition with interim results, final results sent as `user_text`, recognition activity reported while the user speaks, restart when the browser ends recognition, and the disabled microphone state with a reason where unsupported
-- [ ] 5.2 Replace the text-only speaker with a speech queue where the browser has speech synthesis: a local voice preferred, boundary tracking of the spoken prefix, the time-based estimate where no boundary event arrives, and `speech_done` for every sentence
-- [ ] 5.3 Add barge-in: cancel speech locally on a guarded interim result, then send `interrupt` with the spoken prefix; wire the Interrupt button and Escape to the same path
-- [ ] 5.4 Add the echo guard for interim and final results with its one-second tail, and unit-test it with sentences that should and should not pass ("shall I create this contact" after the agent said it; "save it" half a second after "Shall I create this contact?"; "no, Hanna Kovalenko" over "The contact is Anna Kovalenko")
-- [ ] 5.5 Show cut-off sentences and action lines in the transcript; check the `aria-live` region and keyboard order
-- [ ] 5.6 Release the microphone and stop speech on End call and on disconnect
+- [ ] 5.3 Add barge-in by voice: cancel speech locally on a guarded interim result, then send `interrupt` with the spoken prefix, on the path the Interrupt button and Escape already use
+- [ ] 5.4 Add the echo guard for interim and final results with its one-second tail, and unit-test it with sentences that should and should not pass ("shall I save it" after the agent said it; "save it" half a second after "Shall I save it?"; "no, Hanna Kovalenko" over "The contact is Anna Kovalenko")
+- [ ] 5.6 Release the microphone on End call and on disconnect
 - [ ] 5.7 Run the reviewer scenarios by voice in Chrome, on speakers and on headphones (create and open the record, correct a name before Save, correct it while the agent types in silence, say "wait" as the cursor reaches Save, ask a question halfway, cough over the agent) and attach a recording to the PR
 
 ## 6. Documents, packaging and the reviewers' link

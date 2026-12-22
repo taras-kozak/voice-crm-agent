@@ -2,6 +2,7 @@
 import type { ClientMessage, EndReason, ServerMessage } from "../server/protocol.ts";
 import { isWellFormedKey } from "../server/start-call-limits.ts";
 import { takeAccessCode } from "./access.ts";
+import { BrowserSpeaker } from "./browser-speaker.ts";
 import { CallConnection } from "./connection.ts";
 import { FrameView } from "./frame-view.ts";
 import { pageLocators } from "./locators.ts";
@@ -49,7 +50,11 @@ const ui = {
 let accessCode = takeAccessCode(window.location, window.history);
 const transcript = new Transcript(ui.transcript);
 const frames = new FrameView(ui.frame);
-const speaker: Speaker = new SilentSpeaker();
+// A browser without speech synthesis shows the sentences only.
+const speaker: Speaker =
+  "speechSynthesis" in window && "SpeechSynthesisUtterance" in window
+    ? new BrowserSpeaker(window.speechSynthesis)
+    : new SilentSpeaker();
 
 let connection: CallConnection | undefined;
 let inCall = false;
@@ -157,7 +162,9 @@ function refuse(type: keyof typeof REFUSALS, videoUrl?: string): void {
 function sayAloud(id: string, text: string): void {
   const line = transcript.add("agent", text);
   speaker.say(text, (result) => {
-    if (!result.complete) {
+    // Only an interruption shortens the line. A sentence the end of the call cut off stays whole:
+    // a goodbye may be the only word on whether the contact was saved.
+    if (!result.complete && listening) {
       line.cutOff(result.spoken);
     }
     send({ type: "speech_done", id, ...result });
@@ -190,6 +197,8 @@ function onServerMessage(message: ServerMessage): void {
     case "call_ending": {
       const active = document.activeElement;
       listening = false;
+      // The goodbye comes next and has a time limit: it does not wait behind older sentences.
+      speaker.cancel();
       setControls("ending");
       setStatus("Ending the call…");
       // A disabled control keeps no focus. The status takes it, not End call: the user may be in
@@ -296,11 +305,12 @@ function interrupt(): void {
   if (!listening) {
     return;
   }
-  const heard = speaker.cancel();
-  send({
-    type: "interrupt",
-    spoken: heard?.spoken ?? "",
-    approximate: heard?.approximate ?? false,
+  speaker.cancel((heard) => {
+    send({
+      type: "interrupt",
+      spoken: heard?.spoken ?? "",
+      approximate: heard?.approximate ?? false,
+    });
   });
 }
 
@@ -363,4 +373,4 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
   }
 });
-ui.microphoneReason.textContent = "Voice is not connected in this build: type instead.";
+ui.microphoneReason.textContent = "The microphone is not connected in this build: type instead.";

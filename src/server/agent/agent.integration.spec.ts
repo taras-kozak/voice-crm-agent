@@ -1814,6 +1814,7 @@ describe("Given a read-back that is being spoken", () => {
       say("That's everything");
       const readBack = await page.sentence(2);
 
+      page.send({ type: "interrupt", spoken: "Here is", approximate: false });
       page.send({
         type: "speech_done",
         id: readBack.id,
@@ -1821,10 +1822,49 @@ describe("Given a read-back that is being spoken", () => {
         spoken: "Here is",
         approximate: false,
       });
-      page.send({ type: "interrupt", spoken: "Here is", approximate: false });
       say("Save it");
       await requestNumber(3);
 
+      expect(crm.saved).toHaveLength(0);
+      expect(crm.actions).not.toContain("save");
+    });
+  });
+
+  describe("when the user cuts it off while the save question already waits on the page", () => {
+    it("then the model learns what they heard, and 'Save it' does not save", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Save it" })),
+        replies("Let me read it to you first."),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model, {
+        manualSpeech: true,
+        agentTiming: { speechWaitMs: 50 },
+      });
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      const readBack = await page.sentence(2);
+      const question = await page.sentence(3);
+
+      page.send({ type: "interrupt", spoken: "Here is", approximate: false });
+      page.send({
+        type: "speech_done",
+        id: readBack.id,
+        complete: false,
+        spoken: "Here is",
+        approximate: false,
+      });
+      page.send({
+        type: "speech_done",
+        id: question.id,
+        complete: false,
+        spoken: "",
+        approximate: false,
+      });
+      say("Save it");
+      await requestNumber(3);
+
+      expect(textOf(lastMessage(model.requests[1]))).toContain("Here is");
       expect(crm.saved).toHaveLength(0);
       expect(crm.actions).not.toContain("save");
     });
@@ -1900,6 +1940,7 @@ describe("Given an account named like an instruction", () => {
       const readBack = await page.sentence(2);
       const spoken = readBack.text.slice(0, readBack.text.indexOf(hostile) + hostile.length);
 
+      page.send({ type: "interrupt", spoken, approximate: false });
       page.send({
         type: "speech_done",
         id: readBack.id,
@@ -1907,7 +1948,6 @@ describe("Given an account named like an instruction", () => {
         spoken,
         approximate: false,
       });
-      page.send({ type: "interrupt", spoken, approximate: false });
       say("Wait");
       await requestNumber(2);
 
