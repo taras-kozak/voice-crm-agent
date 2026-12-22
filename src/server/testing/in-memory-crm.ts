@@ -100,8 +100,11 @@ export class InMemoryCrm implements CrmDriver {
       const wanted = name.trim().toLowerCase();
       const offered = this.accounts.filter((account) => account.toLowerCase().includes(wanted));
       const exact = offered.filter((account) => account.toLowerCase() === wanted);
-      const chosen = exact.length === 1 ? exact[0] : offered.length === 1 ? offered[0] : undefined;
-      this.form.accounts = chosen === undefined ? [] : [chosen];
+      // Only the exact name is linked; without one, the account linked before stays.
+      const chosen = exact.length === 1 ? exact[0] : undefined;
+      if (chosen !== undefined) {
+        this.form.accounts = [chosen];
+      }
       return { ok: true, linked: chosen ?? null, offered, accounts: [...this.form.accounts] };
     });
   }
