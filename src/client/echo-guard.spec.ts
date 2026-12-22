@@ -90,6 +90,8 @@ describe("when one result spans several sentences", () => {
     },
     accounts: [],
   });
+  /** Holds five words in a row of the read-back, and mostly words of the user's own. */
+  const CORRECTION = "no first name Anna last name Shevchenko with a V";
   const agent: AgentSpeech = {
     speaking: undefined,
     ended: [
@@ -117,14 +119,32 @@ describe("when one result spans several sentences", () => {
     expect(isEcho("name Anna last name Kovalenko shall I save it", asking)).toBe(true);
   });
 
-  it.each([
-    "save it",
-    "okay",
-    "okay save it",
-    "first name Hanna last name Kovalenko",
-    "no the last name Kovalenko is wrong it is Shevchenko",
-  ])("lets the answer %j pass", (answer) => {
-    expect(isEcho(answer, agent)).toBe(false);
+  it.each(["save it", "okay", "okay save it", "first name Hanna last name Kovalenko", CORRECTION])(
+    "lets the answer %j pass",
+    (answer) => {
+      expect(isEcho(answer, agent)).toBe(false);
+    },
+  );
+
+  it("lets a correction pass that repeats a piece of the read-back while the question is spoken", () => {
+    const asking: AgentSpeech = {
+      speaking: "Shall I save it?",
+      ended: [{ text: READ_BACK, agoMs: 2000 }],
+    };
+
+    expect(isEcho(CORRECTION, asking)).toBe(false);
+  });
+
+  it("lets the read-back's words pass once the tail of the question has passed", () => {
+    const later: AgentSpeech = {
+      speaking: undefined,
+      ended: [
+        { text: READ_BACK, agoMs: 3000 },
+        { text: "Shall I save it?", agoMs: ECHO_TAIL_MS + 1 },
+      ],
+    };
+
+    expect(isEcho("first name Anna last name Kovalenko", later)).toBe(false);
   });
 
   it("does not count a sentence that ended too long ago for one result", () => {

@@ -291,7 +291,7 @@ describe("Given a call with the microphone on", () => {
   });
 
   describe("when recognition works again between failures", () => {
-    it("then the failures before it no longer count, and the microphone stays on", async () => {
+    it("then the count of failures starts again", async () => {
       const { page } = await openPage();
       await page.evaluate('window.recognitionStandIn.fail("network")');
       await pageUntil(page, "window.recognitionStandIn.state.starts === 2");
@@ -313,6 +313,10 @@ describe("Given a call with the microphone on", () => {
 
       expect((await recognizer(page)).running).toBe(true);
       expect(await microphone(page).getAttribute("aria-pressed")).toBe("true");
+      // The third in a row that heard nothing: what an earlier run heard counts no more.
+      await page.evaluate('window.recognitionStandIn.fail("network")');
+      await page.locator(`#${ids.microphoneReason}:not(:empty)`).waitFor();
+      expect(await microphone(page).getAttribute("aria-pressed")).toBe("false");
     });
   });
 
