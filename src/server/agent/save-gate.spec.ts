@@ -103,6 +103,10 @@ describe("checkSave", () => {
     "Okay but change the email first",
     "Yes, but the phone is wrong",
     "Okay, and her phone is 555 1234",
+    "Please correct",
+    "Do it right",
+    "Go ahead, correct",
+    "Please confirm",
   ])("refuses %j, which asks for a change", (said) => {
     expect(reasonFor(afterReadBack(said), said)).toBe("not_a_confirmation");
   });
@@ -123,6 +127,8 @@ describe("checkSave", () => {
     "Do you confirm",
     "sure?",
     "Looks good？",
+    "Yes⁇",
+    "Yes❓",
     "So is it all correct",
     "Sure, is that right",
     "So do I save it",
@@ -137,6 +143,10 @@ describe("checkSave", () => {
     "Thanks",
     "Create it",
     "Right, so",
+    "Right, now",
+    "Okay, now",
+    "Yes 👎",
+    "Create this contact",
     "Right, the contact",
     "Так, зберігай",
   ])("refuses %j, which is not a whole consent the check knows", (said) => {
@@ -168,6 +178,17 @@ describe("checkSave", () => {
     "Please do",
     "Go for it",
     "Yes, please do it now",
+    "Yes, please",
+    "Okay, please save it, thanks",
+    "Yes, create this contact",
+    "Correct",
+    "Yes, right",
+    "Confirm",
+    "Yes, it's correct",
+    "That's all correct",
+    "Everything looks good",
+    "Of course",
+    "Go ahead and save",
   ])("allows %j", (said) => {
     expect(reasonFor(afterReadBack(said), said)).toBe("allowed");
   });

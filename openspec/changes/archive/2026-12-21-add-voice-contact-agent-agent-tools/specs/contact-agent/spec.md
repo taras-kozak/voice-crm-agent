@@ -40,8 +40,8 @@ The server SHALL decide in code whether a save may run, from the form's changes,
 1. A read-back was spoken to its end after the last change to the form.
 2. The quote appears (ignoring case and punctuation) in a user message received after that read-back ended.
 3. That message is the latest user message.
-4. That message holds no question mark.
-5. That message, and the quote too, gives plain permission: without case and punctuation it is made only of whole phrases from two lists, with at least one from the first. Consent: "yes", "yeah", "yep", "yup", "sure", "okay", "ok", "alright", "correct", "right", "perfect", "absolutely", "that's correct", "that's right", "that is correct", "that is right", "all correct", "everything is correct", "looks good", "sounds good", "confirm", "confirmed", "I confirm", "do it", "please do", "go for it", "go ahead", "save", "save it", "save the contact", "go ahead and save it", "go ahead and save the contact". Courtesy, no permission alone: "please", "thanks", "thank you", "now", "go on", "create it", "create the contact". A message that holds anything else (a refusal, a delay, a correction, a question, an unfinished sentence) is refused.
+4. That message holds no question mark and no symbol such as an emoji.
+5. That message, and the quote too, gives plain permission: without case and punctuation it is made only of whole phrases from these lists, in this order, with at least one answer or request. Answers: "yes", "yeah", "yep", "yup", "sure", "of course", "definitely", "absolutely", "okay", "ok", "alright", "perfect", "correct", "right", "it's correct", "that's correct", "that's right", "that is correct", "that is right", "all correct", "that's all correct", "everything is correct", "looks good", "that looks good", "everything looks good", "sounds good", "confirm", "confirmed", "I confirm". Requests, each with an optional "please" before it and "now" after it: "do it", "please do", "go for it", "go ahead", "save", "save it", "save the contact", "save this contact", "go ahead and save", "go ahead and save it", "go ahead and save the contact"; and, no permission alone, "go on", "create it", "create the contact", "create this contact". Courtesy, no permission alone: "please", "thanks", "thank you". A message that holds anything else, or these in another order ("Please correct"), is refused.
 6. That message holds the word "save", or it answers the save question the read-back ends with: the agent sent no sentence for speech between that question and the message, and every user message received since the read-back ended gives plain permission. A bare "yes" to anything else the agent asked, or an "okay" that follows a "no", is not permission to save.
 
 #### Scenario: Confirmed
@@ -87,6 +87,11 @@ The server SHALL decide in code whether a save may run, from the form's changes,
 #### Scenario: Question that holds a word of consent
 
 - **WHEN** the read-back was heard to its end, the user then asked "Is the email correct", and the quote is "correct"
+- **THEN** the save is refused because the message is not a confirmation
+
+#### Scenario: Words of consent that ask for a change
+
+- **WHEN** the read-back was heard to its end, the user then said "Please correct", and the quote is the whole message
 - **THEN** the save is refused because the message is not a confirmation
 
 #### Scenario: Consent with a delay

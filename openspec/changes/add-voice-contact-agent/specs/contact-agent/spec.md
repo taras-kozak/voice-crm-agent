@@ -140,7 +140,7 @@ The agent SHALL ask the user when a detail it needs is missing or ambiguous (an 
 
 ### Requirement: The agent's own words are no confirmation
 
-A confirmation can be the agent's own voice, returned by the microphone. The question that ends a read-back SHALL be "Shall I create this contact?", which holds no word that counts as a confirmation. The Save check SHALL refuse a message when one of its confirmation words is in a sentence the agent sent for speech from the read-back on, the read-back included, and the `tool_result` SHALL say that the message repeats the agent's own words and needs a new read-back.
+A confirmation can be the agent's own voice, returned by the microphone. The question that ends a read-back SHALL be "Shall I create this contact?", which holds no word that counts as a confirmation. The Save check SHALL refuse a message when one of its confirmation words is in a sentence the agent sent for speech from the read-back on, the read-back included, and the `tool_result` SHALL say that the message repeats the agent's own words and needs a new read-back. While this rule holds, no refusal SHALL tell the model to ask for words that count as a confirmation, since the agent would say them first: where "Save only after the user's confirmation" says to ask again without a second read-back, the `tool_result` SHALL say to ask through a new read-back instead.
 
 #### Scenario: Part of the save question comes back as an echo
 
@@ -151,6 +151,11 @@ A confirmation can be the agent's own voice, returned by the microphone. The que
 
 - **WHEN** the read-back was heard to its end, the agent then said "Say save it when you are ready", the page sends `user_text` "save it", and the model calls `save_contact` with `user_confirmation: "save it"`
 - **THEN** the save does not run, and the `tool_result` says the message repeats the agent's own words and needs a new read-back
+
+#### Scenario: Asking again after an unclear answer
+
+- **WHEN** this rule is in force, the read-back was heard to its end, the user said "Save it later", and the model calls `save_contact` with `user_confirmation: "Save it"`
+- **THEN** the save does not run, and the `tool_result` tells the model to call `read_back` again and does not tell it to ask for "save it"
 
 #### Scenario: A value in the read-back comes back as a confirmation
 
@@ -241,8 +246,8 @@ The `save_contact` tool SHALL require a `user_confirmation` field quoting the us
 1. A read-back was spoken to its end after the last change to the form.
 2. The quote appears (ignoring case and punctuation) in a user message received after that read-back ended.
 3. That message is the latest user message.
-4. That message holds no question mark.
-5. That message, and the quote too, gives plain permission: without case and punctuation it is made only of whole phrases from two lists, with at least one from the first. Consent: "yes", "yeah", "yep", "yup", "sure", "okay", "ok", "alright", "correct", "right", "perfect", "absolutely", "that's correct", "that's right", "that is correct", "that is right", "all correct", "everything is correct", "looks good", "sounds good", "confirm", "confirmed", "I confirm", "do it", "please do", "go for it", "go ahead", "save", "save it", "save the contact", "go ahead and save it", "go ahead and save the contact". Courtesy, no permission alone: "please", "thanks", "thank you", "now", "go on", "create it", "create the contact". A message that holds anything else (a refusal, a delay, a correction, a question, an unfinished sentence) is refused.
+4. That message holds no question mark and no symbol such as an emoji.
+5. That message, and the quote too, gives plain permission: without case and punctuation it is made only of whole phrases from these lists, in this order, with at least one answer or request. Answers: "yes", "yeah", "yep", "yup", "sure", "of course", "definitely", "absolutely", "okay", "ok", "alright", "perfect", "correct", "right", "it's correct", "that's correct", "that's right", "that is correct", "that is right", "all correct", "that's all correct", "everything is correct", "looks good", "that looks good", "everything looks good", "sounds good", "confirm", "confirmed", "I confirm". Requests, each with an optional "please" before it and "now" after it: "do it", "please do", "go for it", "go ahead", "save", "save it", "save the contact", "save this contact", "go ahead and save", "go ahead and save it", "go ahead and save the contact"; and, no permission alone, "go on", "create it", "create the contact", "create this contact". Courtesy, no permission alone: "please", "thanks", "thank you". A message that holds anything else, or these in another order ("Please correct"), is refused.
 6. That message holds the word "save", or it answers the save question the read-back ends with: the agent sent no sentence for speech between that question and the message, and every user message received since the read-back ended gives plain permission. A bare "yes" to anything else the agent asked, or an "okay" that follows a "no", is not permission to save.
 
 #### Scenario: Confirmed
@@ -293,6 +298,11 @@ The `save_contact` tool SHALL require a `user_confirmation` field quoting the us
 #### Scenario: Words of consent that decline
 
 - **WHEN** the read-back was heard to its end, the user then said "That's all right, thanks", and the model calls `save_contact` with that quote
+- **THEN** the save does not run, and the `tool_result` says the message is not a confirmation
+
+#### Scenario: Words of consent that ask for a change
+
+- **WHEN** the read-back was heard to its end, the user then said "Please correct", and the model calls `save_contact` with that quote
 - **THEN** the save does not run, and the `tool_result` says the message is not a confirmation
 
 #### Scenario: Consent with a delay

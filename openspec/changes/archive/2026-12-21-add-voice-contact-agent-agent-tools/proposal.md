@@ -5,7 +5,7 @@ Slice 4 of `add-voice-contact-agent`, the plan for the voice-driven agent that c
 ## What Changes
 
 - `src/server/agent/tools.ts`: twelve tools, one per driver action plus `read_back`. Each input is one zod schema; the definition for the model and the check of a call both come from it. Tools that change the screen require `say`. An email must be an address and a record id must look like one.
-- `src/server/agent/save-gate.ts`: `checkSave` decides whether a save may run. It needs a read-back heard to its end after the last form change, the model's quote in the user's latest message after that read-back, and that message a plain permission: no question mark, and nothing but consent phrases and courtesy. A message without the word "save" counts only as the answer to the read-back's save question, and only when no other message since the read-back speaks against it.
+- `src/server/agent/save-gate.ts`: `checkSave` decides whether a save may run. It needs a read-back heard to its end after the last form change, the model's quote in the user's latest message after that read-back, and that message a plain permission: no question mark, and nothing but answers, requests and courtesy from fixed lists, in that order. A message without the word "save" counts only as the answer to the read-back's save question, and only when no other message since the read-back speaks against it.
 - `src/server/agent/read-back.ts`: the sentence the user hears before a save, built from the form's values.
 - `src/server/agent/crm-text.ts`: a marked data block for text read from the CRM, each value cut to at most 200 characters and 2,000 UTF-16 units, the closing "…" included, written so no value can close the block.
 

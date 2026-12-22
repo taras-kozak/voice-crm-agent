@@ -36,31 +36,40 @@ export type SaveDecision =
   | { allowed: true }
   | { allowed: false; reason: RefusalReason; message: string };
 
-/** Whole phrases that give permission to save, without punctuation and apostrophes. */
-const CONSENT_PHRASES = [
+/** Whole phrases that say yes, without punctuation and apostrophes. */
+const ANSWERS = [
   "yes",
   "yeah",
   "yep",
   "yup",
   "sure",
+  "of course",
+  "definitely",
+  "absolutely",
   "okay",
   "ok",
   "alright",
+  "perfect",
   "correct",
   "right",
-  "perfect",
-  "absolutely",
+  "its correct",
   "thats correct",
   "thats right",
   "that is correct",
   "that is right",
   "all correct",
+  "thats all correct",
   "everything is correct",
   "looks good",
+  "that looks good",
+  "everything looks good",
   "sounds good",
   "confirm",
   "confirmed",
   "i confirm",
+];
+/** Whole phrases that tell the agent to go on with the save. */
+const REQUESTS = [
   "do it",
   "please do",
   "go for it",
@@ -68,29 +77,33 @@ const CONSENT_PHRASES = [
   "save",
   "save it",
   "save the contact",
+  "save this contact",
+  "go ahead and save",
   "go ahead and save it",
   "go ahead and save the contact",
 ];
-/** Phrases that may stand beside a consent phrase but give no permission alone. */
-const COURTESY_PHRASES = [
-  "please",
-  "thanks",
-  "thank you",
-  "now",
-  "go on",
-  "create it",
-  "create the contact",
-];
+/** Requests that count only beside a phrase above: some are words of the agent's own question. */
+const WEAK_REQUESTS = ["go on", "create it", "create the contact", "create this contact"];
+const COURTESY = ["please", "thanks", "thank you"];
 /** The word that asks for the save itself, whatever the agent said last. */
 const SAVE_WORD = "save";
 
-/** Matches words joined by single spaces that are these phrases and nothing else. */
-function onlyPhrases(phrases: string[]): RegExp {
-  return new RegExp(`^(?:(?:${phrases.join("|")})(?: |$))+$`);
-}
+const anyOf = (phrases: string[]) => `(?:${phrases.join("|")})`;
 
-const CONSENT_OR_COURTESY = onlyPhrases([...CONSENT_PHRASES, ...COURTESY_PHRASES]);
-const COURTESY_ONLY = onlyPhrases(COURTESY_PHRASES);
+/**
+ * Answers, then requests, then courtesy. The order matters: "Please correct" and "Do it right"
+ * hold only listed words, but ask for a change.
+ */
+const PERMISSION = new RegExp(
+  `^(?:${anyOf(ANSWERS)} )*` +
+    `(?:(?:please )?${anyOf([...REQUESTS, ...WEAK_REQUESTS])} (?:now )?)*` +
+    `(?:${anyOf(COURTESY)} )*$`,
+);
+/** The same without an answer or a full request: no permission alone. */
+const NO_CONSENT = new RegExp(`^(?:${anyOf([...WEAK_REQUESTS, ...COURTESY, "now"])} )*$`);
+
+/** A question mark in any form, or a symbol such as an emoji, which can turn a "yes" around. */
+const QUESTION_OR_SYMBOL = /[?\uFF1F\u2047-\u2049]|\p{S}/u;
 
 const READ_BACK_FIRST =
   "Call read_back: it also asks the user whether to save. Then wait for their answer.";
@@ -122,17 +135,19 @@ function containsSequence(words: string[], sequence: string[]): boolean {
 }
 
 /**
- * Plain permission to save: whole consent phrases, with nothing beside them but courtesy.
+ * Plain permission to save: whole phrases from the lists, in their order, and nothing else.
  * Phrases and not single words, because allowed words can add up to something else: "That's
  * all right, thanks" declines, and "So is it correct" asks. Anything the lists do not know is
  * not permission.
  */
 function permits(text: string): boolean {
-  if (/[?\uFF1F]/u.test(text)) {
+  if (QUESTION_OR_SYMBOL.test(text)) {
     return false;
   }
-  const words = wordsOf(text).join(" ").replaceAll("'", "");
-  return CONSENT_OR_COURTESY.test(words) && !COURTESY_ONLY.test(words);
+  const words = wordsOf(text)
+    .map((word) => `${word.replaceAll("'", "")} `)
+    .join("");
+  return PERMISSION.test(words) && !NO_CONSENT.test(words);
 }
 
 function refuse(reason: RefusalReason): SaveDecision {
@@ -144,9 +159,9 @@ function refuse(reason: RefusalReason): SaveDecision {
  * 1. a read-back was heard to its end after the last change to the form;
  * 2. the quote appears in a user message received after that read-back ended;
  * 3. that message is the latest user message;
- * 4. it holds no question mark;
- * 5. it is plain permission: consent phrases, with nothing beside them but courtesy; the
- *    quote is too;
+ * 4. it holds no question mark and no symbol such as an emoji;
+ * 5. it is plain permission: answers, requests and courtesy from the lists, in that order, and
+ *    nothing else; the quote is too;
  * 6. it asks for the save itself ("save"), or it answers the read-back's save question: the
  *    agent said nothing after that question, and every user message since is plain permission.
  *    A bare "yes" to another question, or an "okay" after a "no", is not permission to save.
