@@ -13,7 +13,7 @@ The server MUST NOT send the Claude credential, a visitor's key, raw API errors 
 
 ### Requirement: One isolated browser per call
 
-The server SHALL start a new browser context and driver for a WebSocket connection when that connection sends `start_call`, not when it opens, and SHALL close the context when the connection closes, when the call ends, or when the session fails. A connection that sends no `start_call` within 10 seconds, or sends another message first, SHALL be closed. A call's place under the cap SHALL be freed only once its browser context is closed, also when the page leaves while the browser is still starting. The server SHALL ping the page and close a connection that misses a pong. A failure of the call's agent or of its CRM page SHALL end that call and no other.
+The server SHALL start a new browser context and driver for a WebSocket connection when that connection sends `start_call`, not when it opens, and SHALL close the context when the connection closes, when the call ends, or when the session fails. A connection that sends no `start_call` within 10 seconds, or sends another message first, SHALL be closed. A call's place under the cap SHALL be freed only once its browser context is closed, also when the page leaves while the browser is still starting. The server SHALL ping the page and close a connection that misses a pong, and SHALL cut off a page that does not answer the server's close within 5 seconds. A failure of the call's agent or of its CRM page SHALL end that call and no other.
 
 #### Scenario: Two calls at once
 
@@ -28,7 +28,7 @@ The server SHALL start a new browser context and driver for a WebSocket connecti
 #### Scenario: Another message before `start_call`
 
 - **WHEN** a client's first message is not `start_call`
-- **THEN** the connection is closed with code 1008, and nothing is started
+- **THEN** the connection is closed with code 1008, and nothing is started, also when a `start_call` arrives before the close completes
 
 #### Scenario: Second `start_call`
 
@@ -58,7 +58,12 @@ The server SHALL start a new browser context and driver for a WebSocket connecti
 #### Scenario: CRM page lost
 
 - **WHEN** the CRM page crashes or the browser under it exits during a call
-- **THEN** the page receives `call_ended` with the reason `crm_unreachable`, and the browser context is closed
+- **THEN** the page receives `call_ended` with the reason `crm_unreachable`, the browser context is closed, and the call's place is free for another call
+
+#### Scenario: Page that never answers the close
+
+- **WHEN** the server closes a call's connection and the page does not answer within 5 seconds
+- **THEN** the connection is cut off, and the browser context is closed
 
 #### Scenario: Server stops during a call
 

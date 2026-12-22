@@ -3,8 +3,8 @@ import { connect as connectTcp, type Socket } from "node:net";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import type { CreateAgent } from "./call-agent.ts";
 import { MAX_FRAME_BYTES, MAX_USER_TEXT, type ClientMessage } from "./protocol.ts";
-import { createPlaceholderAgent } from "./placeholder-agent.ts";
 import {
   GOODBYE_ID,
   LINK_TO_OUTSIDE,
@@ -24,6 +24,19 @@ const VISITOR_KEY = "sk-ant-visitor-key-for-this-test-only";
 /** Not a key the schema lets through: it has a space inside. */
 const MALFORMED_KEY = VISITOR_KEY.replace("-key-", " key-");
 const VIDEO_URL = "https://video.example.org/demo";
+
+/** An agent that greets the user when its call opens and does nothing else. */
+const greetingAgent: CreateAgent = ({ port }) => ({
+  start: () => {
+    port.say("greeting", "Hello.");
+  },
+  userText: () => undefined,
+  interrupt: () => undefined,
+  activity: () => undefined,
+  speechDone: () => undefined,
+  end: async () => undefined,
+  close: () => undefined,
+});
 
 let server: TestServer | undefined;
 
@@ -526,7 +539,7 @@ describe("Given a local server without an access code", () => {
           if (broken) {
             throw new Error("agent bug");
           }
-          return createPlaceholderAgent(context);
+          return greetingAgent(context);
         },
       });
       const page = await connect();
@@ -548,7 +561,7 @@ describe("Given a local server without an access code", () => {
       const { connect, logs } = await given({
         createAgent: (context) => {
           context.requestEnd("budget");
-          return createPlaceholderAgent(context);
+          return greetingAgent(context);
         },
       });
       const page = await connect();
@@ -579,7 +592,7 @@ describe("Given a local server without an access code", () => {
     it("then the call still ends and its browser is closed", async () => {
       const { connect, crmCalls } = await given({
         goodbyeTimeoutMs: 40,
-        createAgent: (context) => ({ ...createPlaceholderAgent(context), end }),
+        createAgent: (context) => ({ ...greetingAgent(context), end }),
       });
       const page = await connect();
       page.send({ type: "start_call" });
