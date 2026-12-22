@@ -196,7 +196,7 @@ The page SHALL offer a text input during a call, enabled with Send and Interrupt
 
 ### Requirement: Speech recognition and synthesis
 
-The page SHALL turn the user's speech into text with the browser's speech recognition and send each final result to the server (on a Gemini key, the text of its recording: "Speech is written down by Gemini on a Gemini key"), SHALL restart recognition when the browser ends it during a call, and SHALL speak the agent's sentences with the browser's speech synthesis in the order they arrive, with an English voice that runs on the device when the browser has one, and with the browser's default voice otherwise. Recognition SHALL run only while the server listens (from `call_open` until `call_ending`) and the microphone is on; when the browser refuses the microphone or recognition keeps failing, the page SHALL show the microphone as off with the reason and SHALL NOT keep retrying. In a browser without speech synthesis the page SHALL show each sentence and report it as spoken.
+The page SHALL turn the user's speech into text with the browser's speech recognition and send what the user said to the server (on a Gemini key, the text of its recording: "Speech is written down by Gemini on a Gemini key"), SHALL restart recognition when the browser ends it during a call, and SHALL speak the agent's sentences with the browser's speech synthesis in the order they arrive, with an English voice that runs on the device when the browser has one, and with the browser's default voice otherwise. Recognition SHALL run only while the server listens (from `call_open` until `call_ending`) and the microphone is on; when the browser refuses the microphone or recognition keeps failing, the page SHALL show the microphone as off with the reason and SHALL NOT keep retrying. In a browser without speech synthesis the page SHALL show each sentence and report it as spoken.
 
 #### Scenario: User speaks
 
@@ -248,9 +248,23 @@ The page SHALL turn the user's speech into text with the browser's speech recogn
 - **WHEN** the page runs in a browser that has no speech synthesis
 - **THEN** each sentence appears in the transcript, and the server receives `speech_done` with `complete: true` for it
 
+### Requirement: The user is heard to the end
+
+The browser ends a result at every pause. The page SHALL join the results that follow each other into one `user_text` and one line, and SHALL send it once the user has said nothing more for 0.7 seconds. Words still being recognized SHALL hold it back. It SHALL be sent without waiting when it is an answer of one or two words, such as "yes" or "no", when it spans more than 25 seconds or is longer than one message, when the user turns the microphone off, and before a typed line. While it waits the page SHALL report recognition activity. The agent still stops at the first words, as "Barge-in stops speech locally" says.
+
+#### Scenario: Everything in one go, with a pause
+
+- **WHEN** the user says "Create a contact for Anna Kovalenko", pauses, and goes on with "her email is anna@example.com and save it" within 0.7 seconds
+- **THEN** the server receives one `user_text` with all of it
+
+#### Scenario: Short answer
+
+- **WHEN** the user says "Yes"
+- **THEN** the server receives it at once
+
 ### Requirement: Speech is written down by Gemini on a Gemini key
 
-When `call_open` says that the server writes speech down, a desktop Chrome or Edge SHALL also record the microphone, with echo cancellation, while recognition runs. The browser's recognition SHALL still decide when the user speaks, when the agent stops and when an utterance ends. For each final result that passes the echo guard the page SHALL send the recording of that utterance, show the browser's words as still being recognized, and send as `user_text` the text the server answers. It SHALL send the browser's words instead when there is no recording, the utterance is longer than 30 seconds, or no text comes within 7 seconds. An answer of one or two words, such as "yes" or "no", SHALL be sent at once as the browser heard it, without a recording.
+When `call_open` says that the server writes speech down, a desktop Chrome or Edge SHALL also record the microphone, with echo cancellation, while recognition runs. The browser's recognition SHALL still decide when the user speaks, when the agent stops and when an utterance ends ("The user is heard to the end"). For each utterance the page SHALL send the recording of that utterance, show the browser's words as still being recognized, and send as `user_text` the text the server answers. It SHALL send the browser's words instead when there is no recording, the utterance is longer than 30 seconds, or no text comes within 7 seconds. An answer of one or two words, such as "yes" or "no", SHALL be sent at once as the browser heard it, without a recording.
 
 The page SHALL send utterances in the order they were said, and SHALL report recognition activity while one waits for its text. The echo guard SHALL apply to the text of the recording too; the end of the agent's sentence at its start is cut off when the browser did not hear it from the user, and an utterance that held only the agent's voice is removed. The page SHALL keep at most the last 30 seconds of the microphone, in memory only, and SHALL release the microphone when recognition stops.
 
@@ -315,7 +329,7 @@ When the user starts speaking while the agent speaks, presses Interrupt or the E
 #### Scenario: User speaks while the agent is silent
 
 - **WHEN** the agent is not speaking and an action is running, and the user says "Wait, it's Hanna"
-- **THEN** the server receives that final result as `user_text` without delay
+- **THEN** the server receives those words as `user_text` once the user is done, and hears about recognition activity until then
 
 #### Scenario: Typed line over the agent's speech
 

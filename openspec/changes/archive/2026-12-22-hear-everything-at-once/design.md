@@ -1,0 +1,19 @@
+## Decisions
+
+### Wait 0.7 seconds for the rest
+
+The browser ends a result at a pause. Asking the model whether the user is done costs a request and more time than the pause. Words still being recognized hold the message back, so 0.7 seconds has to cover only the silence before the next word. "Yes", "no" and other short answers do not wait.
+
+### The Save check stays a list
+
+Asking a model whether the user agreed would accept any wording, but it could also be talked into a save, and it would add a request before each one. The list grows by the phrases of the real call and their close relatives. What it does not know is refused, and the refusal now costs one short question instead of the whole read-back.
+
+### Check that a detail was said, not what it was
+
+Speech arrives misheard ("Then dog and example.com"), and repairing it is the model's work, so comparing the value would refuse good addresses. A made-up address in a call where the user mentioned none is what the check stops.
+
+## Risks
+
+- [Every longer sentence reaches the agent 0.7 seconds later] → short answers are exempt, and the agent stops talking at the first words as before.
+- [The model can still make up an address after the user said another one] → the read-back shows it to the user before the save.
+- [Tested with scripted speech only] → a call by voice before the merge.
