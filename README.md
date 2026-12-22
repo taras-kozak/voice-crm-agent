@@ -85,8 +85,10 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   back as thinking, not as text.
 - **Save is decided in code, not by the model.** `save_contact` runs only if the user heard a
   read-back built from the form as it is now, and then agreed, in their latest message, with a
-  plain yes that is not a question and holds no correction. A refusal goes back to the model as
-  an error, and the agent asks again. A refused save is cheap; a wrong one is not.
+  plain yes that is not a question and holds no correction. The server itself asks "Shall I save
+  it?" after the read-back, and a bare "yes" counts only as the answer to that question; after
+  anything else the agent asked, the user has to say "save it". A refusal goes back to the model
+  as an error, and the agent asks again. A refused save is cheap; a wrong one is not.
 - **An interruption is honest.** The page stops the voice at once and reports how much of the
   sentence was spoken. The agent's history only grows: a note records what the user actually
   heard and which actions ran, so the next turn does not assume a question that never left the
