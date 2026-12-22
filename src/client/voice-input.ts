@@ -20,11 +20,19 @@ const ACTIVITY_EVERY_MS = 500;
 const RECOGNIZER_DELAY_MS = 1500;
 /** The recognizer ends an utterance after a silence: the next one may begin within this. */
 const SILENCE_MS = 300;
-/**
- * The recognizer ends a result at every pause. The user who tells everything at once goes on
- * after it: the agent gets the whole only once they said nothing more for this long.
- */
+/** The user who said nothing more for this long is done. */
 const TURN_END_MS = 700;
+/** After "her email is" the rest is still to come: the page waits longer for it. */
+const UNFINISHED_TURN_END_MS = 1500;
+/** After this much silence the recording is written down already, in case the user is done. */
+const DRAFT_AFTER_MS = 400;
+const MAX_DRAFTS = 2;
+/** Words that changed this recently may still change. */
+const WORDS_SETTLE_MS = 200;
+const TICK_MS = 100;
+/** Words a sentence rarely ends with. */
+const UNFINISHED =
+  /\b(?:and|or|but|with|for|to|of|at|dot|is|are|the|a|an|my|her|his|their|name|email|called)$/iu;
 /** A turn is sent before its recording gets too long to be written down. */
 const LONGEST_TURN_MS = 25_000;
 
@@ -37,6 +45,22 @@ function withinLimit(text: string): string {
   return text.slice(0, end > 0 ? end : MAX_SPOKEN_TEXT);
 }
 
+function tokensOf(text: string): string[] {
+  return text.split(/\s+/).filter((token) => token !== "");
+}
+
+function countWords(text: string): number {
+  return tokensOf(text).length;
+}
+
+function join(first: string, second: string): string {
+  return first === "" || second === "" ? first + second : `${first} ${second}`;
+}
+
+function wordsOfTurn(turn: Turn): string {
+  return join(turn.final, turn.interim);
+}
+
 export interface VoiceInputDeps {
   speaker: Speaker;
   transcript: Transcript;
@@ -47,16 +71,34 @@ export interface VoiceInputDeps {
   send(message: ClientMessage): void;
   /** A better text of what was said since this moment; undefined when there is no recording. */
   recordedText(from: number): Promise<string | undefined> | undefined;
+  /** When the microphone last heard a sound; undefined when the page does not record it. */
+  lastSound(): number | undefined;
 }
 
-/** What the user is saying, over one or more final results. */
+/** What the user is saying, over one or more results of the recognizer. */
 interface Turn {
   line: TranscriptLine;
-  words: string;
+  /** The words that no longer change, and those that still may. */
+  final: string;
+  interim: string;
+  changedAt: number;
   /** When it began, for its recording. */
   from: number;
-  /** What the agent had said by then. */
-  agent: AgentSpeech;
+  /** What the agent had said by the first final words. */
+  agent: AgentSpeech | undefined;
+  /** The text of its recording up to this moment. */
+  draft: { at: number; text: Promise<string | undefined> | undefined } | undefined;
+  drafts: number;
+}
+
+/** Interim words that were sent before the recognizer made them final. */
+interface Taken {
+  /** How many words of the recognizer's result they were. */
+  count: number;
+  at: number;
+  /** The words of the turn before them. */
+  before: string;
+  utterance: Utterance;
 }
 
 /** Words on their way to the server. */
@@ -70,8 +112,6 @@ interface Utterance {
 
 export class VoiceInput {
   private readonly deps: VoiceInputDeps;
-  /** The line that shows words still being recognized. */
-  private pending: TranscriptLine | undefined;
   /** The sentences whose echo may still arrive, the last one at the end. */
   private ended: { text: string; whole: string; at: number }[] = [];
   /** Whether a sentence was shown without a voice after the last of those. */
@@ -85,7 +125,10 @@ export class VoiceInput {
   /** When the last utterance ended: the next recording does not repeat it. */
   private utteranceEnd = 0;
   private turn: Turn | undefined;
-  private turnEnd: ReturnType<typeof setTimeout> | undefined;
+  private ticking: ReturnType<typeof setInterval> | undefined;
+  private taken: Taken | undefined;
+  /** How many words the recognizer's last interim result held, with those already taken. */
+  private interimCount = 0;
   /** In the order they were said: a quick "yes" does not overtake the correction before it. */
   private outgoing: Utterance[] = [];
   private waiting: ReturnType<typeof setInterval> | undefined;
@@ -110,99 +153,73 @@ export class VoiceInput {
   }
 
   /** All the words still being recognized; none when the recognizer took them back. */
-  interim(text: string): void {
+  interim(result: string): void {
     const now = performance.now();
+    const text = this.withoutTaken(result);
+    this.interimCount = countWords(result);
+    if (result === "") {
+      this.taken = undefined;
+    }
     this.heardSince = text === "" ? undefined : (this.heardSince ?? now);
     if (!this.deps.listening()) {
       return;
     }
     const agent = this.agentSpeech();
     const words = userWords(text, agent);
-    if (words === "") {
-      // What an earlier version of these words showed is not the user's either.
-      this.dropPending();
-      return;
-    }
-    if (this.deps.speaker.speaking && !interruptsAgent(words, agent)) {
-      // A line that shows an earlier version of these words is out of date.
-      this.dropPending();
+    // What an earlier version of these words showed is not the user's, or out of date.
+    if (words === "" || (this.deps.speaker.speaking && !interruptsAgent(words, agent))) {
+      this.dropInterim();
       return;
     }
     this.bargeIn();
-    if (now - this.activityAt >= ACTIVITY_EVERY_MS) {
-      this.activityAt = now;
-      this.deps.send({ type: "activity" });
+    this.reportActivity();
+    const turn = this.turnWith(words);
+    if (turn.interim !== words) {
+      turn.interim = words;
+      turn.changedAt = now;
     }
-    // The user goes on: what they said before the pause waits for the rest.
-    clearTimeout(this.turnEnd);
-    if (this.turn !== undefined) {
-      this.turn.line.setText(`${this.turn.words} ${words}`);
-    } else if (this.pending === undefined) {
-      this.pending = this.deps.transcript.add("user", words);
-      this.pending.setPending(true);
-    } else {
-      this.pending.setText(words);
-    }
+    turn.line.setText(wordsOfTurn(turn));
   }
 
-  final(text: string): void {
+  final(result: string): void {
+    const text = this.withoutTaken(result);
+    this.taken = undefined;
     if (!this.deps.listening()) {
       return;
     }
     // `heardSince` stays: one event can bring two finals, and an interim result follows them.
     const agent = this.agentSpeech();
     const words = userWords(text, agent);
-    const from = this.recordingStart();
-    this.utteranceEnd = performance.now();
     if (words === "") {
-      // Only the agent's echo: what the user said before it still goes on its way.
-      this.awaitTurnEnd();
+      this.utteranceEnd = performance.now();
+      this.dropInterim();
       return;
     }
     this.bargeIn();
-    if (this.turn === undefined) {
-      const line = this.pending ?? this.deps.transcript.add("user", words);
-      this.pending = undefined;
-      this.turn = { line, words, from, agent };
-    } else {
-      this.turn.words = `${this.turn.words} ${words}`;
-    }
-    this.turn.line.setText(this.turn.words);
-    this.turn.line.setPending(true);
+    const turn = this.turnWith(words);
+    this.utteranceEnd = performance.now();
+    turn.final = join(turn.final, words);
+    turn.interim = "";
+    turn.changedAt = performance.now();
+    turn.agent ??= agent;
+    turn.line.setText(turn.final);
     if (
-      isShortAnswer(this.turn.words) ||
-      performance.now() - this.turn.from > LONGEST_TURN_MS ||
-      this.turn.words.length > MAX_SPOKEN_TEXT
+      isShortAnswer(turn.final) ||
+      performance.now() - turn.from > LONGEST_TURN_MS ||
+      turn.final.length > MAX_SPOKEN_TEXT
     ) {
-      this.finishTurn();
+      this.sendTurn(turn);
     } else {
-      this.awaitTurnEnd();
+      this.prepareDraft(turn);
     }
   }
 
-  /** The user said nothing more for a moment, or cannot: what they said goes on its way. */
+  /** The user cannot say more: what is final of their words goes on its way. */
   finishTurn(): void {
-    clearTimeout(this.turnEnd);
-    const turn = this.turn;
-    if (turn === undefined) {
-      return;
+    this.dropInterim();
+    if (this.turn !== undefined) {
+      this.sendTurn(this.turn);
     }
-    this.turn = undefined;
-    const { line, words, from, agent } = turn;
-    const recorded = isShortAnswer(words) ? undefined : this.deps.recordedText(from);
-    const utterance: Utterance = {
-      line,
-      heard: words,
-      words: recorded === undefined ? words : undefined,
-    };
-    this.outgoing.push(utterance);
-    recorded
-      ?.then((better) => {
-        utterance.words ??= better === undefined ? words : userWordsRecorded(better, words, agent);
-        this.sendReady();
-      })
-      .catch(() => undefined);
-    this.sendReady();
   }
 
   /** A typed line comes next: what was said before it goes first, as the browser heard it. */
@@ -214,14 +231,118 @@ export class VoiceInput {
     this.sendReady();
   }
 
-  private awaitTurnEnd(): void {
-    clearTimeout(this.turnEnd);
-    if (this.turn !== undefined) {
-      this.turnEnd = setTimeout(() => {
-        this.finishTurn();
-      }, TURN_END_MS);
+  /** The turn these words belong to: the one that goes on, or a new one. */
+  private turnWith(words: string): Turn {
+    if (this.turn === undefined) {
+      const line = this.deps.transcript.add("user", words);
+      line.setPending(true);
+      this.turn = {
+        line,
+        final: "",
+        interim: "",
+        changedAt: performance.now(),
+        from: this.recordingStart(),
+        agent: undefined,
+        draft: undefined,
+        drafts: 0,
+      };
+      this.ticking ??= setInterval(() => {
+        this.tick();
+      }, TICK_MS);
       this.reportWaiting();
     }
+    return this.turn;
+  }
+
+  /**
+   * Whether the user is done. The microphone tells it first: the recognizer can take seconds to
+   * end a result. Without a recording, or in a noisy room, the end of the result counts.
+   */
+  private tick(): void {
+    const { turn } = this;
+    if (turn === undefined) {
+      return;
+    }
+    const now = performance.now();
+    const endMs = UNFINISHED.test(wordsOfTurn(turn)) ? UNFINISHED_TURN_END_MS : TURN_END_MS;
+    const sound = this.deps.lastSound();
+    // A microphone too quiet to be told from silence says nothing about the end.
+    const quietMs = sound === undefined || sound < turn.from ? 0 : now - sound;
+    const settled = now - turn.changedAt >= WORDS_SETTLE_MS;
+    if ((settled && quietMs >= endMs) || (turn.interim === "" && now - turn.changedAt >= endMs)) {
+      this.sendTurn(turn);
+    } else if (quietMs >= DRAFT_AFTER_MS) {
+      this.prepareDraft(turn);
+    }
+  }
+
+  /** Not at every pause of a long story: each text is a request on the visitor's quota. */
+  private prepareDraft(turn: Turn): void {
+    if (turn.drafts < MAX_DRAFTS) {
+      this.draft(turn)?.catch(() => undefined);
+    }
+  }
+
+  /** The text of the recording so far, asked for once until the user makes another sound. */
+  private draft(turn: Turn): Promise<string | undefined> | undefined {
+    if (turn.draft === undefined || (this.deps.lastSound() ?? 0) > turn.draft.at) {
+      turn.drafts += 1;
+      turn.draft = { at: performance.now(), text: this.deps.recordedText(turn.from) };
+    }
+    return turn.draft.text;
+  }
+
+  private sendTurn(turn: Turn): void {
+    this.endTurn();
+    const agent = turn.agent ?? this.agentSpeech();
+    const heard = wordsOfTurn(turn);
+    // Interim words can lack the end of what was said, so even a short answer is written down.
+    const recorded = turn.interim === "" && isShortAnswer(heard) ? undefined : this.draft(turn);
+    const utterance: Utterance = {
+      line: turn.line,
+      heard,
+      words: recorded === undefined ? heard : undefined,
+    };
+    if (turn.interim !== "") {
+      const at = performance.now();
+      this.taken = { count: this.interimCount, at, before: turn.final, utterance };
+      this.heardSince = undefined;
+      this.utteranceEnd = at;
+    }
+    this.outgoing.push(utterance);
+    recorded
+      ?.then((better) => {
+        utterance.words ??=
+          better === undefined
+            ? utterance.heard
+            : userWordsRecorded(better, utterance.heard, agent);
+        this.sendReady();
+      })
+      .catch(() => undefined);
+    this.sendReady();
+  }
+
+  private endTurn(): void {
+    this.turn = undefined;
+    clearInterval(this.ticking);
+    this.ticking = undefined;
+  }
+
+  /** A result without the words that were sent before it became final. */
+  private withoutTaken(result: string): string {
+    const { taken } = this;
+    if (taken === undefined || result === "") {
+      return result;
+    }
+    if ((this.deps.lastSound() ?? 0) > taken.at) {
+      return tokensOf(result).slice(taken.count).join(" ");
+    }
+    // No sound since: a later version of the same words, better if the recording gives no text.
+    const words = userWords(result, this.agentSpeech());
+    if (words !== "") {
+      taken.utterance.heard = join(taken.before, words);
+    }
+    return "";
   }
 
   /** Sends what is ready, up to the first utterance that still waits for its text. */
@@ -249,8 +370,16 @@ export class VoiceInput {
       this.waiting = undefined;
     } else {
       this.waiting ??= setInterval(() => {
-        this.deps.send({ type: "activity" });
+        this.reportActivity();
       }, ACTIVITY_EVERY_MS);
+    }
+  }
+
+  private reportActivity(): void {
+    const now = performance.now();
+    if (now - this.activityAt >= ACTIVITY_EVERY_MS) {
+      this.activityAt = now;
+      this.deps.send({ type: "activity" });
     }
   }
 
@@ -264,23 +393,32 @@ export class VoiceInput {
   /** The recognizer ended a run or was stopped: words that never became final are taken back. */
   runEnded(): void {
     this.heardSince = undefined;
-    this.dropPending();
+    this.taken = undefined;
+    this.dropInterim();
   }
 
-  private dropPending(): void {
-    this.pending?.remove();
-    this.pending = undefined;
-    // What is final of the turn stays.
-    this.turn?.line.setText(this.turn.words);
-    this.awaitTurnEnd();
+  private dropInterim(): void {
+    const { turn } = this;
+    if (turn === undefined || turn.interim === "") {
+      return;
+    }
+    turn.interim = "";
+    turn.changedAt = performance.now();
+    if (turn.final === "") {
+      turn.line.remove();
+      this.endTurn();
+      this.reportWaiting();
+    } else {
+      // What is final of the turn stays.
+      turn.line.setText(turn.final);
+    }
   }
 
   /** The server takes no more words: those that did not reach it are taken back. */
   dropAll(): void {
     this.turn?.line.remove();
-    this.turn = undefined;
-    clearTimeout(this.turnEnd);
-    this.dropPending();
+    this.endTurn();
+    this.taken = undefined;
     for (const { line } of this.outgoing) {
       line.remove();
     }

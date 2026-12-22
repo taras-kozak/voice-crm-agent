@@ -2,12 +2,22 @@
 
 ### Requirement: The user is heard to the end
 
-The browser ends a result at every pause. The page SHALL join the results that follow each other into one `user_text` and one line, and SHALL send it once the user has said nothing more for 0.7 seconds. Words still being recognized SHALL hold it back. It SHALL be sent without waiting when it is an answer of one or two words, such as "yes" or "no", when it spans more than 25 seconds or is longer than one message, when the user turns the microphone off, and before a typed line. While it waits the page SHALL report recognition activity. The agent still stops at the first words, as "Barge-in stops speech locally" says.
+The browser ends a result at every pause. The page SHALL join the results that follow each other into one `user_text` and one line, and SHALL send it once the user has said nothing more for 0.7 seconds, or for 1.5 seconds after words a sentence does not end with, such as "her email is". When the page records the microphone, the silence is measured there, and words still being recognized are sent too: the browser can take seconds to end a result. What the browser returns for them later SHALL NOT be sent again. Without a recording, or when the microphone never falls silent, the time counts from the browser's final result, and words still being recognized SHALL hold the message back. It SHALL be sent without waiting when it is an answer of one or two words, such as "yes" or "no", when it spans more than 25 seconds or is longer than one message, when the user turns the microphone off, and before a typed line. While it waits the page SHALL report recognition activity. The agent still stops at the first words, as "Barge-in stops speech locally" says.
 
 #### Scenario: Everything in one go, with a pause
 
 - **WHEN** the user says "Create a contact for Anna Kovalenko", pauses, and goes on with "her email is anna@example.com and save it" within 0.7 seconds
 - **THEN** the server receives one `user_text` with all of it
+
+#### Scenario: The browser is slow to end its result
+
+- **WHEN** the page records the microphone, the user falls silent, and the browser's final result comes 2 seconds later
+- **THEN** the server receives the words before that result, and nothing for it
+
+#### Scenario: Unfinished sentence
+
+- **WHEN** the user says "her email is", and one second later "anna@example.com"
+- **THEN** the server receives one `user_text` with both
 
 #### Scenario: Short answer
 
@@ -72,7 +82,7 @@ The page SHALL turn the user's speech into text with the browser's speech recogn
 
 ### Requirement: Speech is written down by Gemini on a Gemini key
 
-When `call_open` says that the server writes speech down, a desktop Chrome or Edge SHALL also record the microphone, with echo cancellation, while recognition runs. The browser's recognition SHALL still decide when the user speaks, when the agent stops and when an utterance ends ("The user is heard to the end"). For each utterance the page SHALL send the recording of that utterance, show the browser's words as still being recognized, and send as `user_text` the text the server answers. It SHALL send the browser's words instead when there is no recording, the utterance is longer than 30 seconds, or no text comes within 7 seconds. An answer of one or two words, such as "yes" or "no", SHALL be sent at once as the browser heard it, without a recording.
+When `call_open` says that the server writes speech down, a desktop Chrome or Edge SHALL also record the microphone, with echo cancellation, while recognition runs. The browser's recognition SHALL still decide when the user speaks, when the agent stops and when an utterance ends ("The user is heard to the end"). For each utterance the page SHALL send the recording of that utterance, already after 0.4 seconds of silence and again when the user goes on, show the browser's words as still being recognized, and send as `user_text` the text the server answers. It SHALL send the browser's words instead when there is no recording, the utterance is longer than 30 seconds, or no text comes within 7 seconds. An answer of one or two words, such as "yes" or "no", SHALL be sent at once as the browser heard it, without a recording.
 
 The page SHALL send utterances in the order they were said, and SHALL report recognition activity while one waits for its text. The echo guard SHALL apply to the text of the recording too; the end of the agent's sentence at its start is cut off when the browser did not hear it from the user, and an utterance that held only the agent's voice is removed. The page SHALL keep at most the last 30 seconds of the microphone, in memory only, and SHALL release the microphone when recognition stops.
 

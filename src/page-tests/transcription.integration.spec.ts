@@ -11,8 +11,21 @@ const GEMINI_KEY = "AIza-visitor-key-for-this-test-only";
 /** What the browser makes of the words, and what the model does. */
 const MISHEARD = "create a contact under Teslanco";
 const RECORDED = "Create a contact, Anna Testenko.";
-/** Longer than the pause between two beeps of the test browser's microphone. */
-const SOME_AUDIO_MS = 1300;
+/** Enough for the recorder to start and to learn how loud silence is. */
+const SOME_AUDIO_MS = 800;
+/** A microphone the test turns loud and quiet. */
+const MICROPHONE_STAND_IN = `
+  navigator.mediaDevices.getUserMedia = async () => {
+    const context = new AudioContext();
+    const tone = context.createOscillator();
+    const volume = context.createGain();
+    const output = context.createMediaStreamDestination();
+    volume.gain.value = 0;
+    tone.connect(volume).connect(output);
+    tone.start();
+    window.userSound = (on) => { volume.gain.value = on ? 0.3 : 0; };
+    return output.stream;
+  };`;
 const BYTES_PER_MS = 32;
 
 let built: BuiltPage;
@@ -25,7 +38,7 @@ interface Asked {
   loudest: number;
 }
 
-/** A call on a Gemini key, with a microphone that beeps. */
+/** A call on a Gemini key, with a microphone that is quiet until the test makes a sound. */
 async function callWith(
   transcribe: Transcribe,
   { microphone = true, phone = false } = {},
@@ -46,7 +59,7 @@ async function callWith(
   context = await built.browser.newContext({ permissions: microphone ? ["microphone"] : [] });
   await context.addInitScript(`${SPEECH_STAND_IN}${RECOGNITION_STAND_IN}
     Object.defineProperty(navigator, "userAgentData", { value: { mobile: ${String(phone)} } });
-    ${microphone ? "" : "navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error());"}
+    ${microphone ? MICROPHONE_STAND_IN : "navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error());"}
   `);
   const page = await context.newPage();
   await page.goto(`${started.address}/`);
@@ -55,9 +68,7 @@ async function callWith(
   await page.locator(`#${ids.key}`).fill(GEMINI_KEY);
   await page.locator(`#${ids.startCall}`).click();
   await page.locator(`#${ids.interrupt}:enabled`).waitFor();
-  await new Promise((resolve) => {
-    setTimeout(resolve, SOME_AUDIO_MS);
-  });
+  await wait(SOME_AUDIO_MS);
   const texts = () =>
     (started.agents[0]?.received ?? [])
       .filter((entry) => entry.startsWith("user_text:"))
@@ -65,10 +76,23 @@ async function callWith(
   return { page, asked, texts };
 }
 
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
 async function hear(page: Page, text: string, kind: "interim" | "final" = "final"): Promise<void> {
   await page.evaluate(
     `window.recognitionStandIn.hear(${JSON.stringify(text)}, ${String(kind === "final")})`,
   );
+}
+
+/** The user makes a sound for this long. The page hears the end of it a moment later. */
+async function sound(page: Page, ms = 300): Promise<void> {
+  await page.evaluate("window.userSound(true)");
+  await wait(ms);
+  await page.evaluate("window.userSound(false)");
 }
 
 function userLines(page: Page): Promise<string[]> {
@@ -95,7 +119,10 @@ describe("Given a call on a Gemini key in a desktop browser", () => {
     it("then the agent gets the text of the recording, and the transcript shows it", async () => {
       const { page, asked, texts } = await callWith(async () => RECORDED);
 
+      await sound(page);
       await hear(page, MISHEARD, "interim");
+      // The browser ends a result only after a silence.
+      await wait(300);
       await hear(page, MISHEARD);
 
       await until(() => texts().length === 1);
@@ -105,6 +132,56 @@ describe("Given a call on a Gemini key in a desktop browser", () => {
       expect(asked[0]?.key).toBe(GEMINI_KEY);
       expect(asked[0]?.bytes).toBeGreaterThan((SOME_AUDIO_MS / 2) * BYTES_PER_MS);
       expect(asked[0]?.loudest).toBeGreaterThan(0);
+    });
+  });
+
+  describe("when the user is done and the browser has not ended its result yet", () => {
+    it("then the agent gets the words at once, and the late result does not repeat them", async () => {
+      const { page, asked, texts } = await callWith(async () => RECORDED);
+
+      await hear(page, "create a contact", "interim");
+      await sound(page);
+      await hear(page, MISHEARD, "interim");
+      await until(() => texts().length === 1);
+      await hear(page, `${MISHEARD} please`);
+      await hear(page, "yes");
+
+      await until(() => texts().includes("yes"));
+      expect(texts()).toEqual([RECORDED, "yes"]);
+      expect(asked).toHaveLength(1);
+    });
+
+    it("then the agent gets the browser's last version when the recording gives no text", async () => {
+      const writing = hold();
+      const { page, asked, texts } = await callWith(async () => {
+        await writing.wait;
+        throw new Error("no");
+      });
+
+      await sound(page);
+      await hear(page, "create a contact", "interim");
+      await until(() => asked.length === 1);
+      await wait(500);
+      await hear(page, "create a contact for Anna");
+      writing.release();
+
+      await until(() => texts().length === 1);
+      expect(texts()).toEqual(["create a contact for Anna"]);
+    });
+
+    it("then what they say next is a message of its own, without the words already sent", async () => {
+      const answers = [RECORDED, "Her phone is 555 0100."];
+      const { page, texts } = await callWith(async () => answers.shift() ?? "");
+      await sound(page);
+      await hear(page, MISHEARD, "interim");
+      await until(() => texts().length === 1);
+
+      await sound(page);
+      await hear(page, `${MISHEARD} her phone is 555 0100`, "interim");
+
+      await until(() => texts().length === 2);
+      expect(texts()).toEqual([RECORDED, "Her phone is 555 0100."]);
+      expect(await userLines(page)).toEqual(texts());
     });
   });
 
@@ -131,6 +208,7 @@ describe("Given a call on a Gemini key in a desktop browser", () => {
 
       await hear(page, MISHEARD);
       await until(() => asked.length === 1);
+      await wait(900);
       await hear(page, "yes");
       // The server hears that words are on their way, so the agent does not go on without them.
       await until(() => server?.agents[0]?.received.includes("activity") === true);

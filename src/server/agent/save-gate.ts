@@ -100,19 +100,39 @@ const PLAIN_REQUESTS = [
   "go ahead and create the contact",
   "go ahead and create this contact",
   "go ahead and do it",
+  "go ahead and create",
   "save contact",
-  "add it",
-  "add the contact",
-  "add this contact",
+  "save this",
+  "save that",
 ];
 /**
  * Requests that count only beside a phrase above: "create this contact" is the end of the
- * read-back's question, and "create the contact" or "create it" is how the recognizer may
- * mishear it.
+ * read-back's question, and "create the contact" or "add it" is how the recognizer may mishear
+ * it.
  */
-const WEAK_REQUESTS = ["go on", "create it", "create the contact", "create this contact"];
+const WEAK_REQUESTS = [
+  "go on",
+  "continue",
+  "proceed",
+  "create",
+  "add",
+  ...["create", "add", "make"].flatMap((verb) =>
+    ["it", "this", "that", "him", "her", "this one", "contact", "the contact", "this contact"].map(
+      (object) => `${verb} ${object}`,
+    ),
+  ),
+];
 /** "You can save it", "I want you to save it": the same request as a whole sentence. */
-const LEADS = ["you can", "you may", "you shall", "you should", "i want you to", "lets"];
+const LEADS = [
+  "you can",
+  "you can go ahead and",
+  "you may",
+  "you shall",
+  "you should",
+  "i want you to",
+  "i would like you to",
+  "lets",
+];
 const REQUESTS = [
   ...PLAIN_REQUESTS,
   ...LEADS.flatMap((lead) =>

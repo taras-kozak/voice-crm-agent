@@ -116,8 +116,9 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   error, and the agent asks again; a form already heard is not read twice. After a save the CRM did not confirm,
   that form is never saved again: the contact may already exist. A refused save is cheap; a wrong
   one is not.
-- **Say it all at once.** The browser cuts speech at every pause. The page waits 0.7 seconds for the
-  rest, so "Create Anna Testenko, her email is ..., and save it" reaches the agent as one message.
+- **Say it all at once.** The browser cuts speech at every pause. The page waits 0.7 seconds of
+  silence for the rest, and longer after "her email is". So "Create Anna Testenko, her email is
+  ..., and save it" reaches the agent as one message.
   "Yes" and "no" do not wait. An email address or phone number the user never mentioned is refused
   by the server, so the agent asks instead of making one up.
 - **An interruption is honest.** The page stops the voice at once and reports how much of the

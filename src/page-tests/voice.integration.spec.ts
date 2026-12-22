@@ -254,6 +254,22 @@ describe("Given a call with the microphone on", () => {
     });
   });
 
+  describe("when the user stops in the middle of a thought", () => {
+    it("then the page waits longer for the rest", async () => {
+      const { page, server: started } = await openPage();
+
+      await hear(page, "Create Anna Kovalenko her email is", "final");
+      // Longer than after a finished sentence.
+      await new Promise((resolve) => {
+        setTimeout(resolve, 1000);
+      });
+      await hear(page, "anna@example.com", "final");
+
+      await until(() => userTexts(started).length > 0);
+      expect(userTexts(started)).toEqual(["Create Anna Kovalenko her email is anna@example.com"]);
+    });
+  });
+
   describe("when the recognizer changes only the last of the words it is still hearing", () => {
     it("then the line keeps the earlier words too", async () => {
       const { page } = await openPage();

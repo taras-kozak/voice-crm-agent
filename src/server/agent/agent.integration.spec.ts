@@ -1173,6 +1173,45 @@ describe("Given a form that was read back to the user", () => {
     });
   });
 
+  describe("when the agent began another sentence after the save question", () => {
+    async function answerAfter(heard: string) {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        replies("Take your time."),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes, you can" })),
+        replies("Saved."),
+      );
+      const { page, crm, say, requestNumber } = await openCall(model, { manualSpeech: true });
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      page.heard((await page.sentence(2)).id);
+      page.heard((await page.sentence(3)).id);
+      await wait(10);
+      say("Okay");
+      const other = await page.sentence(4);
+      page.send({ type: "interrupt", spoken: heard, approximate: false });
+      page.send({
+        type: "speech_done",
+        id: other.id,
+        complete: false,
+        spoken: heard,
+        approximate: false,
+      });
+      page.autoSpeak = true;
+      say("Yes, you can");
+      await requestNumber(4);
+      return crm.saved;
+    }
+
+    it("then a yes still answers the question when the user heard nothing of that sentence", async () => {
+      expect(await answerAfter("")).toHaveLength(1);
+    });
+
+    it("then a yes saves nothing when they heard a part of it", async () => {
+      expect(await answerAfter("Take your")).toHaveLength(0);
+    });
+  });
+
   describe("when the agent asks something else after the save question", () => {
     it("then 'Yes' to that does not save, and 'Save it' does", async () => {
       const save = (quote: string) =>

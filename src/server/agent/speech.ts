@@ -32,6 +32,14 @@ export class SpeechTrack {
     return this.last;
   }
 
+  /** Whether the user heard nothing of any sentence said after this one. */
+  isLastHeard(sentence: Sentence): boolean {
+    const all = [...this.sentences.values()];
+    return all
+      .slice(all.indexOf(sentence) + 1)
+      .every(({ end }) => end?.complete === false && end.spoken.trim() === "");
+  }
+
   /** Sends a sentence to the page for speech. */
   say(text: string): Sentence {
     this.count += 1;

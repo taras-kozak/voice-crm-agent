@@ -2,7 +2,9 @@
 
 ### Wait 0.7 seconds for the rest
 
-The browser ends a result at a pause. Asking the model whether the user is done costs a request and more time than the pause. Words still being recognized hold the message back, so 0.7 seconds has to cover only the silence before the next word. "Yes", "no" and other short answers do not wait.
+The browser ends a result at a pause. Asking the model whether the user is done costs a request and more time than the pause. Words still being recognized hold the message back, so 0.7 seconds has to cover only the silence before the next word.
+
+In the second call the browser took up to two seconds to end a result, and the pause and the transcription came after that. On a Gemini key the page now measures the silence in the microphone and asks for the text during it. A pause in the middle of a story then costs a second request; there are at most two before the last one. "Yes", "no" and other short answers do not wait.
 
 ### The Save check stays a list
 

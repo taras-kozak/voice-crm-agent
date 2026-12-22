@@ -4,10 +4,16 @@ import { MAX_UTTERANCE_MS, SAMPLE_RATE } from "../server/speech-audio.ts";
 
 const TAP_ADDRESS = "/build/audio-tap.js";
 
+/** Sound this many times louder than the quietest moment is speech, within these bounds. */
+const SPEECH_TO_QUIET = 3;
+const LOWEST_SPEECH_LEVEL = 200;
+const HIGHEST_SPEECH_LEVEL = 600;
+
 interface Piece {
   samples: Int16Array;
   /** When its last sample was heard, on the page's clock. */
   endedAt: number;
+  level: number;
 }
 
 /**
@@ -23,6 +29,8 @@ export class Recorder {
   private stream: MediaStream | undefined;
   private context: AudioContext | undefined;
   private pieces: Piece[] = [];
+  /** When the microphone last heard something as loud as speech. */
+  private soundAt: number | undefined;
   /** Counts starts and stops: a start that a stop overtook releases what it opened. */
   private run = 0;
 
@@ -68,6 +76,12 @@ export class Recorder {
     this.stream = undefined;
     this.context = undefined;
     this.pieces = [];
+    this.soundAt = undefined;
+  }
+
+  /** When the last sound as loud as speech ended; undefined when there was none. */
+  get lastSound(): number | undefined {
+    return this.soundAt;
   }
 
   /** What was heard since this moment, or undefined when there is none or it is too long. */
@@ -87,11 +101,29 @@ export class Recorder {
 
   private keep(samples: Int16Array): void {
     const now = performance.now();
-    this.pieces.push({ samples, endedAt: now });
+    const level = loudness(samples);
+    this.pieces.push({ samples, endedAt: now, level });
     while ((this.pieces[0]?.endedAt ?? now) < now - MAX_UTTERANCE_MS) {
       this.pieces.shift();
     }
+    const quietest = Math.min(...this.pieces.map((piece) => piece.level));
+    const speech = Math.max(
+      LOWEST_SPEECH_LEVEL,
+      Math.min(HIGHEST_SPEECH_LEVEL, quietest * SPEECH_TO_QUIET),
+    );
+    if (level > speech) {
+      this.soundAt = now;
+    }
   }
+}
+
+/** The root mean square of the samples. */
+function loudness(samples: Int16Array): number {
+  let sum = 0;
+  for (const sample of samples) {
+    sum += sample * sample;
+  }
+  return Math.sqrt(sum / samples.length);
 }
 
 function release(stream: MediaStream): void {

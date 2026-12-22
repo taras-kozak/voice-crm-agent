@@ -286,7 +286,7 @@ class ContactAgent implements CallAgent {
     this.consentStands = true;
     this.gate.answersSaveQuestion =
       this.saveQuestion?.sentence.end?.complete === true &&
-      this.speech.lastSaid === this.saveQuestion.sentence;
+      this.speech.isLastHeard(this.saveQuestion.sentence);
     this.turn = { startedAt: Date.now(), requestAt: undefined, firstSentenceAt: undefined };
     if (this.phase === "tools") {
       // The action stops at its next safe point; the request follows its report.
