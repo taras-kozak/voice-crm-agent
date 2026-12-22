@@ -138,7 +138,6 @@ function ownAnswerAt(words: string[], agent: AgentSpeech): number {
     ...agent,
     ended: agent.ended.filter((sentence) => sentence.agoMs <= ECHO_TAIL_MS),
   });
-  const older = sentences.length - audible.length;
   return words.findIndex((word, index) => {
     if (!ANSWER_WORDS.has(word)) {
       return false;
@@ -146,7 +145,7 @@ function ownAnswerAt(words: string[], agent: AgentSpeech): number {
     const pairs = [words.slice(Math.max(0, index - 1), index + 1), words.slice(index, index + 2)];
     const echoed =
       audible.some((sentence, at) =>
-        opensSentence(words, index, sentence, sentences[older + at - 1]?.at(-1)),
+        opensSentence(words, index, sentence, audible[at - 1] ?? [], audible.flat()),
       ) ||
       sentences.some(
         (sentence) =>
@@ -159,20 +158,24 @@ function ownAnswerAt(words: string[], agent: AgentSpeech): number {
 
 /**
  * Whether this word of a result can be the start of the agent's sentence: it opens the result or
- * follows the end of the sentence before, and what comes next is misheard or stands near the
- * start. "No, the contact" over "No problem, I'm saving the contact" is the user's.
+ * follows the end of the sentence before, whose last word can be a misheard name, and what comes
+ * next is misheard or stands near the start. "No, the contact" over "No problem, I'm saving the
+ * contact" is the user's.
  */
 function opensSentence(
   words: string[],
   index: number,
   sentence: string[],
-  endBefore: string | undefined,
+  before: string[],
+  said: string[],
 ): boolean {
   const next = words[index + 1];
   return (
     sentence[0] === words[index] &&
-    (index === 0 || words[index - 1] === endBefore) &&
-    (next === undefined || !sentence.includes(next) || sentence.slice(1, 3).includes(next))
+    (index === 0 ||
+      words[index - 1] === before.at(-1) ||
+      (index > 1 && words[index - 2] === before.at(-2))) &&
+    (next === undefined || !said.includes(next) || sentence.slice(1, 3).includes(next))
   );
 }
 

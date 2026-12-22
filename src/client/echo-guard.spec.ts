@@ -432,6 +432,32 @@ describe("when the first words of a result arrive while the agent speaks", () =>
     },
   );
 
+  it.each([
+    "I'm changing the last name to chistenko okay",
+    "changing the last name to testenko okay chistenko",
+    "testenko okay chistenko",
+  ])("does not stop the agent for %j, where its next sentence begins", (words) => {
+    const changed: AgentSpeech = {
+      speaking: "Okay, Testenko it is.",
+      ended: [{ text: "I'm changing the last name to Testenko.", agoMs: 300 }],
+    };
+
+    expect(interruptsAgent(words, changed)).toBe(false);
+  });
+
+  it("does not stop the agent when a word is missing near the start of its sentence", () => {
+    expect(interruptsAgent("okay it", speaking("Okay, Testenko it is."))).toBe(false);
+  });
+
+  it("stops the save for a 'no' with words of the sentence after the one that begins with it", () => {
+    const saving: AgentSpeech = {
+      speaking: "I'm saving the contact now.",
+      ended: [{ text: "No problem.", agoMs: 400 }],
+    };
+
+    expect(interruptsAgent("no the contact", saving)).toBe(true);
+  });
+
   it.each(["no no", "no the contact", "saving the contact no"])(
     "stops the save for %j though the sentence itself begins with 'No'",
     (words) => {
@@ -472,12 +498,13 @@ describe("when the first words of a result arrive while the agent speaks", () =>
 });
 
 describe("when a phone number is corrected over the agent's voice", () => {
-  it.each(["+1 555 - 0199 please change it", "+1 555.0199 please change it"])(
-    "keeps the whole number of %j",
-    (correction) => {
-      const readBack = speaking("The phone is +1 555 0100, right?");
+  it.each([
+    "+1 555 - 0199 please change it",
+    "+1 555.0199 please change it",
+    "+1 555/0199 please change it",
+  ])("keeps the whole number of %j", (correction) => {
+    const readBack = speaking("The phone is +1 555 0100, right?");
 
-      expect(userWords(`the phone is ${correction}`, readBack)).toBe(correction);
-    },
-  );
+    expect(userWords(`the phone is ${correction}`, readBack)).toBe(correction);
+  });
 });

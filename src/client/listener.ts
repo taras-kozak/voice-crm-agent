@@ -162,7 +162,7 @@ export class Listener {
     const interim: string[] = [];
     let interimSince = now;
     /** The browser can end the first part of a result and move the rest to the next place. */
-    let movedFrom: number | undefined;
+    let moved: { rest: string; at: number } | undefined;
     for (const [index, result] of [...event.results].entries()) {
       const text = result[0]?.transcript.trim() ?? "";
       if (text === "") {
@@ -170,8 +170,10 @@ export class Listener {
         continue;
       }
       const before = this.firstHeard.get(index);
-      const heardAt = before?.at ?? movedFrom ?? now;
-      movedFrom = before !== undefined && before.text.length > text.length ? before.at : undefined;
+      const heardAt =
+        before?.at ?? (moved?.rest === wordAt(text, 0) ? moved?.at : undefined) ?? now;
+      const rest = before && wordAt(before.text, text.split(/\s+/).length);
+      moved = before !== undefined && rest !== undefined ? { rest, at: before.at } : undefined;
       this.firstHeard.set(index, { text, at: heardAt });
       if (!result.isFinal) {
         interim.push(text);
@@ -188,4 +190,8 @@ export class Listener {
     }
     this.events.interim(interim.join(" "), interimSince);
   }
+}
+
+function wordAt(text: string, index: number): string | undefined {
+  return text.toLowerCase().split(/\s+/)[index];
 }
