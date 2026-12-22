@@ -19,7 +19,7 @@ The page prefers a US English voice on the device, then any English voice on the
 
 Speech can fail (no voice, an engine error), and some voices never send the end event. Either would leave the agent waiting. A failed sentence, and one that has been "speaking" for longer than 4 seconds plus 200 milliseconds per character, counts as spoken: the transcript shows it in any case. The page cancels a sentence that ran out of that time, so the next one does not wait behind it in the browser and End call leaves nothing playing.
 
-This also holds for a read-back: with a broken voice, the details on the transcript count as heard and a "yes" can save them, as in a browser without speech. Reporting the failure as cut off instead would read as an interruption after every sentence, and a user without a working voice could never save.
+This also holds for a read-back: with a broken voice, the details on the transcript count as heard and a "yes" can save them, as in a browser without speech. Reporting the failure as cut off instead would read as an interruption after every reply and read-back, and a user without a working voice could never save.
 
 ### The interrupt goes before the reports
 
@@ -38,6 +38,6 @@ By hand, in Chrome 160 on macOS with the volume of each utterance set to zero: t
 
 ## Risks / Trade-offs
 
-- A long sentence can take longer to speak than the agent waits for its report (6 seconds, or 80 milliseconds per character when that is longer): the read-back of three fields took 8.6 seconds in Chrome. The agent then sends its next sentence while the read-back is still being spoken; the page queues it, so the user hears them in order, and the read-back still counts only once it was heard to its end.
+- A long sentence can take longer to speak than the agent waits for its report (6 seconds, or 80 milliseconds per character when that is longer): the read-back of three fields took 8.6 seconds in Chrome. The agent then sends its next sentence while the read-back is still being spoken; the page queues it, so the user hears them in order, and the read-back still counts only once the page reported it as complete.
 - The estimate for voices without boundary events is rough: speech rate differs between voices.
 - Not heard by a person yet: the hand run was silent. Task 5.7 (the reviewer scenarios by voice) covers that.

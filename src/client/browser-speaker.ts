@@ -94,26 +94,31 @@ export class BrowserSpeaker implements Speaker {
     };
     // A sentence the browser could not speak still stands in the transcript: the call goes on.
     const spoken = () => {
-      this.finish(sentence, { complete: true, spoken: next.text, approximate: false });
+      this.finish(sentence);
     };
     utterance.onend = spoken;
     utterance.onerror = spoken;
     sentence.watchdog = setTimeout(() => {
       // The browser may still hold this sentence: the next one would wait behind it, and with
       // none left the user could not stop it any more.
-      this.synthesis.cancel();
-      spoken();
+      this.finish(sentence, () => {
+        this.synthesis.cancel();
+      });
     }, longestSpeechMs(next.text));
     this.synthesis.speak(utterance);
   }
 
-  private finish(sentence: Sentence, result: SpeechResult): void {
+  /** Reports a sentence as spoken and starts the next one, after `release` freed the browser. */
+  private finish(sentence: Sentence, release?: () => void): void {
     if (this.current !== sentence) {
       return;
     }
     clearTimeout(sentence.watchdog);
+    // Cleared before the release: Safari sends the error event inside its `cancel()` and then
+    // forgets the utterance it holds, which must not be the next one yet.
     this.current = undefined;
-    sentence.done(result);
+    release?.();
+    sentence.done({ complete: true, spoken: sentence.text, approximate: false });
     this.speakNext();
   }
 }

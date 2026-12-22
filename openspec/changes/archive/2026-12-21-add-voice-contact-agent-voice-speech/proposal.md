@@ -8,7 +8,7 @@ Slice 7 of `add-voice-contact-agent`, the plan for the voice-driven agent that c
 - Each sentence is reported to the server when it ends. A sentence cut off by Interrupt, Escape, a typed line or the end of the call is reported with the part that was spoken: the words before the last boundary event, or, for a voice that sends none, an estimate from the time spoken, cut back to a whole word and marked approximate. Sentences still waiting are reported as not spoken.
 - A sentence the browser fails to speak, or one whose end event never comes, counts as spoken, so the call goes on; the sentence stands in the transcript either way.
 - In a browser without speech synthesis the page behaves as before: sentences are shown and reported as spoken.
-- The transcript keeps only the spoken part of a cut-off sentence and marks it.
+- The transcript keeps only the spoken part of a sentence the user interrupted and marks it. A sentence the end of the call cuts off stays whole.
 
 ## Capabilities
 

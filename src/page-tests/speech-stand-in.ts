@@ -75,6 +75,9 @@ export const SPEECH_STAND_IN = `
       current = undefined;
       queue = [];
       cut?.onerror?.({ error: "interrupted" });
+      // As in Safari: whatever the page asked for inside that event is forgotten too.
+      current = undefined;
+      queue = [];
     },
   };
   Object.defineProperty(window, "speechSynthesis", { value: synthesis, configurable: true });
