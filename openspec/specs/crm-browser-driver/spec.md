@@ -51,8 +51,8 @@ The driver SHALL provide these actions: open the Contacts list, start a new cont
 
 #### Scenario: Leaving a changed form
 
-- **WHEN** `openContacts` or `openRecord` is called while the form holds changes, and EspoCRM asks whether to leave it
-- **THEN** the question is answered yes, and the action reports the page it reached
+- **WHEN** `openContacts`, `cancel` or `openRecord` is called while the form holds changes, and EspoCRM asks whether to leave it
+- **THEN** the question is answered yes, and the action succeeds only once the Contacts list, or the record view with no form field left, is shown
 
 ### Requirement: Filling a field replaces its value
 
@@ -94,7 +94,7 @@ The driver SHALL link an account only by choosing an existing account from the E
 
 ### Requirement: Save and verify
 
-The driver SHALL save only through the form's Save button. It SHALL read the form just before the click, move the cursor to the button, check the abort signal once more, and only then click. After the click it SHALL wait for either the record view or an error shown by EspoCRM, SHALL read the stored record back through EspoCRM's REST API in the same browser session before reporting success, and SHALL compare each stored value with the value the form held.
+The driver SHALL save only through the form's Save button. It SHALL read the form just before the click, move the cursor to the button, check the abort signal once more, and only then click. After the click it SHALL wait for either the record view or an error shown by EspoCRM, SHALL read the stored record back through EspoCRM's REST API in the same browser session before reporting success, and SHALL compare each stored value with the value the form held. Once the click was made, a result that is not confirmed SHALL be `unknown`, never a success or a plain failure.
 
 #### Scenario: Saved
 
@@ -121,9 +121,14 @@ The driver SHALL save only through the form's Save button. It SHALL read the for
 - **WHEN** EspoCRM shows its duplicate dialog
 - **THEN** the dialog is closed without creating the record, and the result lists the existing contacts it named
 
+#### Scenario: Duplicate dialog does not close
+
+- **WHEN** EspoCRM shows its duplicate dialog and closing it fails
+- **THEN** the result is a plain failure that lists the existing contacts: the dialog stands before the record is created
+
 #### Scenario: No outcome in time
 
-- **WHEN** after the click neither the record view, a validation message nor the duplicate dialog shows within the action timeout, or the record view shows but reading the record back fails
+- **WHEN** after the click neither the record view, a validation message nor the duplicate dialog shows within the action timeout, reading what the page shows fails (the page stops answering, or the browser is closed), or the record view shows but reading the record back fails or finds no record
 - **THEN** the result is `unknown`: it says the contact may be stored, carries the record id when the browser showed one, and is never reported as a plain failure that invites a second save
 
 ### Requirement: Navigation stays inside the demo
@@ -147,7 +152,7 @@ The driver MUST accept a record id only when it matches the EspoCRM id format (l
 
 ### Requirement: Waits target page state
 
-The driver MUST wait for a locator, URL or network response to decide that the application is ready. Fixed delays SHALL be used only to pace the visible cursor and typing. A REST call the driver makes SHALL end at the action timeout, its body included.
+The driver MUST wait for a locator, URL or network response to decide that the application is ready. Fixed delays SHALL be used only to pace the visible cursor and typing. A REST call the driver makes SHALL end at the action timeout, its body included, and so SHALL reading the body of an answer the driver observes in the page.
 
 #### Scenario: Slow demo
 

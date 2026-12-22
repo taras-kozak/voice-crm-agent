@@ -1,6 +1,6 @@
 // Drives the EspoCRM contact pages. Each action checks which page it is on, acts through the
 // attributes EspoCRM puts on its own controls, and reports what the page shows afterwards.
-import { errors, type Locator, type Page } from "playwright";
+import { errors, type Locator, type Page, type Response } from "playwright";
 import { z } from "zod";
 
 import type { Config } from "../config.ts";
@@ -224,8 +224,28 @@ export function textProblem(value: string): string | undefined {
     : undefined;
 }
 
-function escapeRegExp(value: string): string {
-  return value.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/**
+ * The pause between key presses: 45 ms a key for short values and faster for longer ones, down
+ * to 5 ms a key, so `MAX_VALUE_LENGTH` characters stay within the action timeout.
+ */
+function typingDelay(value: string): number {
+  return Math.min(45, Math.max(5, Math.floor(FIELD_TYPING_MS / Math.max(1, value.length))));
+}
+
+/**
+ * Settles as `work` does, or fails once `ms` have passed. For reads Playwright runs without a
+ * timeout of its own, such as the body of a response it observed.
+ */
+export async function withDeadline<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} took longer than ${ms} ms`)), ms);
+  });
+  try {
+    return await Promise.race([work, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export class EspoDriver implements CrmDriver {
@@ -241,7 +261,7 @@ export class EspoDriver implements CrmDriver {
     return this.attempt("open the Contacts list", signal, async () => {
       if (this.hash() !== LIST_HASH) {
         await this.click(this.page.locator(NAVBAR_CONTACTS).first());
-        await this.leaveForm(LIST_HASH, this.page.locator(CREATE_BUTTON));
+        await this.leaveForm(LIST_HASH, () => this.listShown());
       }
       await this.page.locator(CREATE_BUTTON).waitFor({ state: "visible" });
       return { ok: true, page: this.describePage() };
@@ -337,10 +357,10 @@ export class EspoDriver implements CrmDriver {
           const url = new URL(answer.url());
           return url.pathname.endsWith("/api/v1/Account") && url.searchParams.get("q") === wanted;
         }),
-        input.pressSequentially(wanted, { delay: 45 }),
+        input.pressSequentially(wanted, { delay: typingDelay(wanted) }),
       ]);
       const offered = accountListSchema
-        .parse(await response.json())
+        .parse(await this.body(response))
         .list.map((item) => clean(item.name));
       const choice = chooseSuggestion(wanted, offered);
       if (choice < 0) {
@@ -351,7 +371,7 @@ export class EspoDriver implements CrmDriver {
         return { ok: true, linked: null, offered, accounts: await this.linkedAccounts() };
       }
       // Clicked by its exact name, so a list still showing an earlier prefix's entries is safe.
-      const exactly = new RegExp(`^\\s*${escapeRegExp(offered[choice] ?? wanted)}\\s*$`, "i");
+      const exactly = new RegExp(`^\\s*${RegExp.escape(offered[choice] ?? wanted)}\\s*$`, "i");
       await this.click(this.page.locator(SUGGESTIONS).filter({ hasText: exactly }).first());
       await this.linkRemover().nth(earlierLinks.length).waitFor({ state: "attached" });
       for (const id of earlierLinks) {
@@ -409,8 +429,8 @@ export class EspoDriver implements CrmDriver {
   /**
    * Saves through the form's own button. The signal is checked once more after the cursor has
    * reached the button: an interruption before the click cancels the save, one after it does
-   * not. Success is reported only after the stored record was read back and compared. When
-   * the click led nowhere visible in time, the result is `unknown`, never a plain failure: the
+   * not. Success is reported only after the stored record was read back and compared. Once the
+   * click is under way, a result that is not confirmed is `unknown`, never a plain failure: the
    * contact may be stored, and saving again could create it twice.
    */
   async save(signal: AbortSignal): Promise<SaveOutcome> {
@@ -418,39 +438,29 @@ export class EspoDriver implements CrmDriver {
     if (wrongPage !== undefined) {
       return { ok: false, reason: "error", error: wrongPage.error };
     }
+    const button = this.page.locator(SAVE_BUTTON);
+    let form: ContactSnapshot;
     try {
-      const form = await this.snapshot();
+      form = await this.snapshot();
       await this.page.evaluate(CLEAR_POPOVERS_SCRIPT);
-      const button = this.page.locator(SAVE_BUTTON);
       await this.point(button);
-      if (signal.aborted) {
-        return { ok: false, reason: "interrupted", error: "Not saved: the user interrupted." };
-      }
+    } catch (error) {
+      return { ok: false, reason: "error", error: `Not saved: ${firstLine(error)}` };
+    }
+    if (signal.aborted) {
+      return { ok: false, reason: "interrupted", error: "Not saved: the user interrupted." };
+    }
+    try {
       await button.click();
-      const outcome = await this.saveOutcome();
-      if (outcome === undefined) {
-        return {
-          ok: false,
-          reason: "unknown",
-          error:
-            "Save was clicked, but EspoCRM showed no outcome in time: the contact may be stored. " +
-            "Search for it before saving again.",
-        };
-      }
-      if (outcome.kind === "saved") {
-        return await this.verifySaved(outcome.id, form);
-      }
-      if (outcome.kind === "duplicate") {
-        return await this.dismissDuplicate(outcome.existing);
-      }
+      return await this.afterClick(form);
+    } catch (error) {
       return {
         ok: false,
-        reason: "validation",
-        error: `Not saved. EspoCRM says: "${outcome.message}".`,
-        fields: outcome.fields,
+        reason: "unknown",
+        error:
+          `Save was clicked, but what it led to could not be read: ${firstLine(error)}. ` +
+          "The contact may be stored: search for it before saving again.",
       };
-    } catch (error) {
-      return { ok: false, reason: "error", error: `The save did not finish: ${firstLine(error)}` };
     }
   }
 
@@ -461,9 +471,35 @@ export class EspoDriver implements CrmDriver {
         return wrongPage;
       }
       await this.click(this.page.locator(CANCEL_BUTTON));
-      await this.leaveForm(LIST_HASH, this.page.locator(CREATE_BUTTON));
+      await this.leaveForm(LIST_HASH, () => this.listShown());
       return { ok: true, page: this.describePage() };
     });
+  }
+
+  /** What the click on Save led to; a failure here leaves the save `unknown` (see `save`). */
+  private async afterClick(form: ContactSnapshot): Promise<SaveOutcome> {
+    const outcome = await this.saveOutcome();
+    if (outcome === undefined) {
+      return {
+        ok: false,
+        reason: "unknown",
+        error:
+          "Save was clicked, but EspoCRM showed no outcome in time: the contact may be stored. " +
+          "Search for it before saving again.",
+      };
+    }
+    if (outcome.kind === "saved") {
+      return await this.verifySaved(outcome.id, form);
+    }
+    if (outcome.kind === "duplicate") {
+      return await this.dismissDuplicate(outcome.existing);
+    }
+    return {
+      ok: false,
+      reason: "validation",
+      error: `Not saved. EspoCRM says: "${outcome.message}".`,
+      fields: outcome.fields,
+    };
   }
 
   /**
@@ -495,7 +531,7 @@ export class EspoDriver implements CrmDriver {
         }),
         filter.press("Enter"),
       ]);
-      const found = contactListSchema.parse(await answer.json());
+      const found = contactListSchema.parse(await this.body(answer));
       const contacts = found.list.slice(0, MAX_CONTACTS).map((item) => ({
         id: item.id,
         name: item.name,
@@ -528,7 +564,7 @@ export class EspoDriver implements CrmDriver {
           await this.page.evaluate(setHashScript(target));
         }
         // From a changed form EspoCRM first asks whether to drop the changes.
-        await this.leaveForm(target, this.page.locator(RECORD_TITLE));
+        await this.leaveForm(target, () => this.recordShown());
       }
       const title = this.page.locator(RECORD_TITLE);
       await title.waitFor({ state: "visible" });
@@ -663,17 +699,15 @@ export class EspoDriver implements CrmDriver {
 
   /**
    * Replaces a field's value: `pressSequentially` appends, so the field is emptied first.
-   * Typing is paced at 45 ms a key for short values and faster for longer ones, down to 5 ms a
-   * key; `MAX_VALUE_LENGTH` keeps the longest within the action timeout. Leaving the field
-   * makes EspoCRM take the value into its model.
+   * Typing is paced by `typingDelay`. Leaving the field makes EspoCRM take the value into its
+   * model.
    */
   private async typeInto(locator: Locator, value: string, leave = true): Promise<string> {
     await this.point(locator);
     await locator.click();
     await locator.fill("");
     if (value !== "") {
-      const delay = Math.min(45, Math.max(5, Math.floor(FIELD_TYPING_MS / value.length)));
-      await locator.pressSequentially(value, { delay });
+      await locator.pressSequentially(value, { delay: typingDelay(value) });
     }
     if (leave) {
       await locator.blur();
@@ -765,15 +799,15 @@ export class EspoDriver implements CrmDriver {
   }
 
   /**
-   * Waits until the browser shows `arrived` at `hash`. From a changed form EspoCRM moves the
-   * address first and then asks whether to leave, so the address alone does not tell; the
-   * question is answered with yes, since the caller asked to leave.
+   * Waits until the browser is at `hash` and `arrived` settles. From a changed form EspoCRM
+   * moves the address first and then asks whether to leave, so the address alone does not tell;
+   * the question is answered with yes, since the caller asked to leave.
    */
-  private async leaveForm(hash: string, arrived: Locator): Promise<void> {
+  private async leaveForm(hash: string, arrived: () => Promise<void>): Promise<void> {
     const confirm = this.page.locator('.modal-dialog button[data-name="confirm"]');
     const there = (async () => {
       await this.page.waitForURL((url) => url.hash === hash);
-      await arrived.waitFor({ state: "visible" });
+      await arrived();
       return false;
     })();
     // Handled here too: when the question comes first, `there` is awaited only after the click.
@@ -782,10 +816,26 @@ export class EspoDriver implements CrmDriver {
       () => true,
       () => false,
     );
+    // The race only tells whether EspoCRM asked; arriving is awaited either way.
     if (await Promise.race([there, asked])) {
       await this.click(confirm);
-      await there;
     }
+    await there;
+  }
+
+  private async listShown(): Promise<void> {
+    await this.page.locator(CREATE_BUTTON).waitFor({ state: "visible" });
+  }
+
+  /** The record view: its title, with no form field left (the form shows a title too). */
+  private async recordShown(): Promise<void> {
+    await this.page.locator(RECORD_TITLE).waitFor({ state: "visible" });
+    await this.page.locator(FIELD_INPUTS.lastName).first().waitFor({ state: "hidden" });
+  }
+
+  /** An observed response's JSON, read within the action timeout. */
+  private async body(response: Response): Promise<unknown> {
+    return withDeadline(response.json(), this.config.actionTimeoutMs, "reading the answer");
   }
 
   private async verifySaved(id: string, form: ContactSnapshot): Promise<SaveOutcome> {
@@ -803,17 +853,28 @@ export class EspoDriver implements CrmDriver {
     if (stored === undefined) {
       return {
         ok: false,
-        reason: "error",
-        error: `The browser shows a saved record, but the CRM does not return contact ${id}.`,
+        reason: "unknown",
+        id,
+        error: `The browser shows contact ${id} as saved, but the CRM does not return it.`,
       };
     }
     return { ok: true, id, stored, differences: compareSnapshots(form, stored) };
   }
 
+  /** The dialog stands before the record is created, so failing to close it is no `unknown`. */
   private async dismissDuplicate(existing: ContactSummary[]): Promise<SaveFailure> {
     const dismiss = this.page.locator('.modal-dialog button[data-name="cancel"]');
-    await this.click(dismiss);
-    await dismiss.waitFor({ state: "hidden" });
+    try {
+      await this.click(dismiss);
+      await dismiss.waitFor({ state: "hidden" });
+    } catch (error) {
+      return {
+        ok: false,
+        reason: "error",
+        error: `Not saved: EspoCRM says a contact like this may already exist, and its dialog did not close: ${firstLine(error)}`,
+        existing,
+      };
+    }
     return {
       ok: false,
       reason: "duplicate",

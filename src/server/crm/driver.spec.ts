@@ -8,6 +8,7 @@ import {
   MAX_VALUE_LENGTH,
   textProblem,
   valueProblem,
+  withDeadline,
 } from "./driver.ts";
 import { CONTACT_FIELDS, type ContactField, type ContactSnapshot } from "./types.ts";
 
@@ -174,4 +175,18 @@ describe("textProblem", () => {
       expect(textProblem(value)).toBeDefined();
     },
   );
+});
+
+describe("withDeadline", () => {
+  it("gives what the work gives when it settles in time", async () => {
+    const work = Promise.resolve({ list: [] });
+
+    await expect(withDeadline(work, 1000, "reading")).resolves.toEqual({ list: [] });
+  });
+
+  it("fails once the time has passed while the work still hangs", async () => {
+    const hanging = new Promise<never>(() => undefined);
+
+    await expect(withDeadline(hanging, 10, "reading")).rejects.toBeInstanceOf(Error);
+  });
 });
