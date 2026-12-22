@@ -32,12 +32,22 @@ Every tool input SHALL be described by one schema, from which both the definitio
 
 ### Requirement: Read-back comes from the form
 
-The sentence the user hears before a save SHALL be built by the server from the values read from the form, with empty fields left out, so the user hears what the form holds and not what the model remembers. The agent SHALL have a `read_back` tool that reads the current form through the driver and sends that sentence for speech, and the session SHALL record when the page reports the sentence as spoken to its end. A read-back the user interrupts while the form is still being read SHALL NOT be spoken or recorded.
+The sentence the user hears before a save SHALL be built by the server from the values read from the form, with empty fields left out, so the user hears what the form holds and not what the model remembers. The agent SHALL have a `read_back` tool that reads the current form through the driver and sends that sentence for speech, and, once the page reported it as spoken, SHALL send a sentence of its own that asks "Shall I save it?". The session SHALL record the read-back as heard only when the page reported both sentences as spoken to their end. When `read_back` is the last tool of a response, the agent SHALL wait for the user after that question and send the tools' results together with the user's answer, so no sentence of the model follows the question. A read-back the user interrupts while the form is still being read SHALL NOT be spoken or recorded, and one cut off while its values are spoken SHALL NOT be followed by the question. An empty form is said to be empty, and the user is not asked to save it.
 
 #### Scenario: Read-back after a correction
 
 - **WHEN** the model first filled "Anna", then replaced it with "Hanna", and calls `read_back`
 - **THEN** the spoken sentence says "Hanna" and not "Anna", and the `tool_result` holds the same values
+
+#### Scenario: The server asks the question
+
+- **WHEN** the page reports the form's values as spoken to their end
+- **THEN** the page receives "Shall I save it?" for speech, and no request goes to the model until the user answers
+
+#### Scenario: Read-back cut off without words
+
+- **WHEN** the values or the question are cut off and no `user_text` follows within the wait for words
+- **THEN** the agent sends its next request with the note that no words were recognized, and a later "Yes, save it" does not save
 
 #### Scenario: Read-back cut off
 

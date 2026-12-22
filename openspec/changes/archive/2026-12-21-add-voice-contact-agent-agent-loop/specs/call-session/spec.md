@@ -101,7 +101,7 @@ The server SHALL accept an optional Claude API key in `start_call` and SHALL use
 
 ### Requirement: Limits on sessions and cost
 
-The server SHALL cap concurrent calls, end a call after an idle period and after a maximum duration, cap the number of agent turns per call, and stop starting agent turns once the day's token budget is spent. When a limit ends a call, the agent SHALL say so and say whether the contact was saved, after waiting up to 5 seconds for a save that was already clicked; a save still running after that wait is told as one whose outcome could not be confirmed. The budget SHALL count every request made with the server's credential: one stopped by an interruption or failed counts with the tokens it used before it stopped, and one the server-side fallback served counts every model that ran. The server SHALL keep passing the page's speech reports and frame confirmations while the goodbye is spoken, and SHALL close the session once the goodbye was spoken or after 12 seconds.
+The server SHALL cap concurrent calls, end a call after an idle period and after a maximum duration, cap the number of agent turns per call, and stop starting agent turns on the server's credential once the day's token budget is spent. When a limit ends a call, the agent SHALL say so and say whether the contact was saved, after waiting up to 5 seconds for a save that was already clicked; a save still running after that wait is told as one whose outcome could not be confirmed. The budget SHALL count every request made with the server's credential: one stopped by an interruption or failed counts with the tokens it used before it stopped, and one the server-side fallback served counts every model that ran. The server SHALL keep passing the page's speech reports and frame confirmations while the goodbye is spoken, and SHALL close the session once the goodbye was spoken or after 12 seconds.
 
 #### Scenario: Capacity reached
 
@@ -146,7 +146,7 @@ The server SHALL cap concurrent calls, end a call after an idle period and after
 #### Scenario: Day's budget spent during a call
 
 - **WHEN** the tokens used since midnight UTC reach the configured budget while calls are open
-- **THEN** open calls end with a spoken message, and no request is sent with the server's credential until the next day or until the server restarts, since the count is kept in memory
+- **THEN** open calls on the server's credential end with a spoken message, calls on a visitor's key go on, and no request is sent with the server's credential until the next day or until the server restarts, since the count is kept in memory
 
 #### Scenario: Interrupted request on the server's credential
 

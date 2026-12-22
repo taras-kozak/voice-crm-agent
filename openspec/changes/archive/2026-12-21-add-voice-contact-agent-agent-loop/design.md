@@ -61,6 +61,12 @@ An API error is logged as its type and status only, because its text can quote t
 
 The loop sees a model as a function from the conversation to one reply that can be aborted. The real one wraps `client.beta.messages.stream`; the tests pass in a scripted one that records every request as it was sent. The speech wait (6 seconds, longer for a long sentence), the 5-second wait for words, the wait for an interrupted action and the closing sentence's waits are parameters, so the tests run them in milliseconds on real timers.
 
+### The server asks the save question
+
+The Save check accepts a bare "yes" only as the answer to one known question, so the server asks it: once the page reported the form's values as heard, the agent says "Shall I save it?" and waits. When `read_back` is the last tool of a reply, no request follows it; the tool results go to the model with the user's answer. The model therefore cannot put another question between the two, and the call saves one request. The question is a sentence of its own, so the echo guard compares a late echo with those words and not with the whole read-back. A cut-off question or read-back counts as an interruption, so a cough still ends in the agent asking whether to go on.
+Alternative: let the model ask, as before. Rejected: its sentence can ask something else, and then "yes" means something else.
+Cost: a user who answers over the question has not heard it to its end, so the save is refused and the form is read again.
+
 ### Testing
 
 `src/server/agent/agent.integration.spec.ts` drives the agent the way the page does: a real WebSocket to the real call server, with the scripted model and the in-memory CRM passed in at the edge. It asserts what the next request to the model holds, what the CRM holds, and what was sent for speech. Sentences the code writes are not matched; names and values from the test's own fixtures are.

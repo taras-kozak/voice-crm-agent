@@ -19,7 +19,7 @@ import {
   type ModelReply,
   type ModelRequest,
 } from "./model.ts";
-import { readBackSentence } from "./read-back.ts";
+import { isEmptyForm, readBackSentence, SAVE_QUESTION } from "./read-back.ts";
 import { checkSave, type SaveGateState } from "./save-gate.ts";
 import { SpeechTrack, type Sentence } from "./speech.ts";
 import {
@@ -117,6 +117,15 @@ interface FinalReply {
   sentence: Sentence | undefined;
 }
 
+/** The question that ends a read-back. */
+interface SaveQuestion {
+  sentence: Sentence;
+  /** The sentence before it, with the form's values. */
+  values: Sentence;
+  /** The form's version those values came from. */
+  formVersion: number;
+}
+
 interface ToolUse {
   id: string;
   name: string;
@@ -197,9 +206,15 @@ class ContactAgent implements CallAgent {
   private interruption: Interruption | undefined;
   private noWordsTimer: NodeJS.Timeout | undefined;
   private finalReply: FinalReply | undefined;
-  private readonly gate: SaveGateState = { formVersion: 0, readBack: undefined, userMessages: [] };
-  /** The sentence of each read-back, with the version of the form it described. */
-  private readonly readBacks = new Map<string, number>();
+  private readonly gate: SaveGateState = {
+    formVersion: 0,
+    readBack: undefined,
+    userMessages: [],
+    answersSaveQuestion: false,
+  };
+  /** The form's values while they are read aloud. Cut off, they count as an interruption. */
+  private reading: Sentence | undefined;
+  private saveQuestion: SaveQuestion | undefined;
   private savedName: string | undefined;
   private unsavedForm = false;
   /** A save in progress: past its click it finishes even when the call stops. */
@@ -234,6 +249,9 @@ class ContactAgent implements CallAgent {
       return;
     }
     this.gate.userMessages.push(text);
+    this.gate.answersSaveQuestion =
+      this.saveQuestion?.sentence.end?.complete === true &&
+      this.speech.lastSaid === this.saveQuestion.sentence;
     this.turn = { startedAt: Date.now(), requestAt: undefined, firstSentenceAt: undefined };
     if (this.phase === "tools") {
       // The action stops at its next safe point; the request follows its report.
@@ -246,13 +264,13 @@ class ContactAgent implements CallAgent {
       this.interrupted(undefined, false);
     }
     if (this.phase === "speaking") {
-      if (this.finalReply?.sentence === undefined) {
+      if (this.finalReply !== undefined && this.finalReply.sentence === undefined) {
         // The reply still waited for the previous sentence: the user never heard any of it.
         this.finalReply = undefined;
         this.phase = "idle";
         this.interrupted(undefined, false);
       } else {
-        // Typed over the reply without an interrupt: the reply counts as delivered.
+        // Typed over the reply or the save question without an interrupt: it counts as delivered.
         this.commitFinalReply();
       }
     }
@@ -293,11 +311,21 @@ class ContactAgent implements CallAgent {
     if (sentence === undefined) {
       return;
     }
-    const formVersion = this.readBacks.get(id);
-    if (formVersion !== undefined && complete) {
-      this.gate.readBack = { formVersion, userMessagesBefore: this.gate.userMessages.length };
+    const question = this.saveQuestion;
+    if (question?.sentence === sentence && complete && question.values.end?.complete === true) {
+      this.gate.readBack = {
+        formVersion: question.formVersion,
+        userMessagesBefore: this.gate.userMessages.length,
+      };
     }
-    if (this.phase === "speaking" && this.finalReply?.sentence === sentence) {
+    if (this.reading === sentence && !complete) {
+      this.interrupt(spoken, approximate);
+      return;
+    }
+    // While speaking without a final reply, the agent waits on its save question.
+    const awaited =
+      this.finalReply === undefined ? this.saveQuestion?.sentence : this.finalReply.sentence;
+    if (this.phase === "speaking" && awaited === sentence) {
       if (complete) {
         this.commitFinalReply();
       } else {
@@ -580,6 +608,7 @@ class ContactAgent implements CallAgent {
 
   private async runTools(uses: ToolUse[]): Promise<void> {
     this.phase = "tools";
+    const askedBefore = this.saveQuestion;
     const abort = new AbortController();
     this.toolAbort = abort;
     const results: ContentBlock[] = [];
@@ -594,6 +623,12 @@ class ContactAgent implements CallAgent {
     }
     this.pending.push(...(reported ? results : this.withUnreported(uses, results, started, ran)));
     if (this.interruption === undefined) {
+      if (this.saveQuestion !== askedBefore && uses.at(-1)?.name === "read_back") {
+        // The user has a question to answer: the results go to the model with that answer.
+        this.phase = "speaking";
+        this.logTurn();
+        return;
+      }
       await this.sendRequest();
       return;
     }
@@ -848,7 +883,10 @@ class ContactAgent implements CallAgent {
     }
   }
 
-  /** Reads the form and speaks it. The save check later asks whether this was heard. */
+  /**
+   * Reads the form, speaks its values and, once they were heard, asks whether to save. The
+   * save check later asks whether both were heard, and whether anything was said after them.
+   */
   private async readBack(signal: AbortSignal): Promise<ToolOutcome> {
     await this.previousSentenceEnded(signal);
     if (signal.aborted) {
@@ -861,10 +899,23 @@ class ContactAgent implements CallAgent {
     if (!read.ok) {
       return failed(read);
     }
-    const sentence = this.say(readBackSentence(read.form));
-    this.readBacks.set(sentence.id, this.gate.formVersion);
+    const { formVersion } = this.gate;
+    const values = this.say(readBackSentence(read.form));
+    if (isEmptyForm(read.form)) {
+      return { text: "The form is empty, and the user was told so. There is nothing to save yet." };
+    }
+    this.reading = values;
+    await this.previousSentenceEnded(signal);
+    this.reading = undefined;
+    if (signal.aborted) {
+      return describeForm(
+        "The user interrupted while the form was being read aloud, so they have not heard all of it and were not asked whether to save. The form holds:",
+        read.form,
+      );
+    }
+    this.saveQuestion = { sentence: this.say(SAVE_QUESTION), values, formVersion };
     return describeForm(
-      "The form is being read aloud to the user now, so do not repeat its values. Ask whether to save, and wait for the answer. The form holds:",
+      `The form was read aloud to the user, and then they were asked "${SAVE_QUESTION}". The form holds:`,
       read.form,
     );
   }

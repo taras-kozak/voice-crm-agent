@@ -9,7 +9,7 @@ Slice 5 of `add-voice-contact-agent`, the plan for the voice-driven agent that c
   - A tool's sentence is sent for speech when its action starts; the next action waits until the page reports the sentence as ended, or 6 seconds.
   - A reply is added to the history only once the user heard it to its end. An interrupted reply is dropped, and a note in the next user message says what the user heard.
   - Any user input during a turn is an interruption. A running action stops at its next safe point; tools not started report "Not executed". The next request waits for the user's words and the action's report, or 5 seconds without recognition activity.
-  - `read_back` speaks the form; `save_contact` runs only when the Save check allows it.
+  - `read_back` speaks the form, asks "Shall I save it?" and waits for the user; `save_contact` runs only when the Save check allows it.
   - A cap on requests per call, the day's token budget (counted on the server's credential only), a spoken ending that says whether the contact was saved, and a short sentence for API errors, whose details stay in the log as type and status.
   - Three timings logged per turn.
 - `src/server/agent/model.ts`: the edge to the Claude API: `client.beta.messages.stream` with adaptive thinking, the configured effort, the server-side refusal fallback and prompt caching.

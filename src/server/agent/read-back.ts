@@ -25,6 +25,15 @@ function item(label: string, value: string): string {
   return `${label}: ${value}${/[.!?…]$/u.test(value) ? "" : "."}`;
 }
 
+/** Asked by the server after every read-back, so a bare "yes" has one question to answer. */
+export const SAVE_QUESTION = "Shall I save it?";
+
+export function isEmptyForm(form: ContactSnapshot): boolean {
+  return (
+    form.accounts.length === 0 && CONTACT_FIELDS.every((field) => spoken(form.fields[field]) === "")
+  );
+}
+
 /** Empty fields are left out; an empty form is said to be empty. */
 export function readBackSentence(form: ContactSnapshot): string {
   const parts = CONTACT_FIELDS.filter((field) => spoken(form.fields[field]) !== "").map((field) =>

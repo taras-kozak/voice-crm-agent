@@ -170,12 +170,22 @@ Every tool input SHALL be described by one schema, from which both the definitio
 
 ### Requirement: Read-back comes from the form
 
-The sentence the user hears before a save SHALL be built by the server from the values read from the form, with empty fields left out, so the user hears what the form holds and not what the model remembers. The agent SHALL have a `read_back` tool that reads the current form through the driver and sends that sentence for speech, and the session SHALL record when the page reports the sentence as spoken to its end. A read-back the user interrupts while the form is still being read SHALL NOT be spoken or recorded.
+The sentence the user hears before a save SHALL be built by the server from the values read from the form, with empty fields left out, so the user hears what the form holds and not what the model remembers. The agent SHALL have a `read_back` tool that reads the current form through the driver and sends that sentence for speech, and, once the page reported it as spoken, SHALL send a sentence of its own that asks "Shall I save it?". The session SHALL record the read-back as heard only when the page reported both sentences as spoken to their end. When `read_back` is the last tool of a response, the agent SHALL wait for the user after that question and send the tools' results together with the user's answer, so no sentence of the model follows the question. A read-back the user interrupts while the form is still being read SHALL NOT be spoken or recorded, and one cut off while its values are spoken SHALL NOT be followed by the question. An empty form is said to be empty, and the user is not asked to save it.
 
 #### Scenario: Read-back after a correction
 
 - **WHEN** the model first filled "Anna", then replaced it with "Hanna", and calls `read_back`
 - **THEN** the spoken sentence says "Hanna" and not "Anna", and the `tool_result` holds the same values
+
+#### Scenario: The server asks the question
+
+- **WHEN** the page reports the form's values as spoken to their end
+- **THEN** the page receives "Shall I save it?" for speech, and no request goes to the model until the user answers
+
+#### Scenario: Read-back cut off without words
+
+- **WHEN** the values or the question are cut off and no `user_text` follows within the wait for words
+- **THEN** the agent sends its next request with the note that no words were recognized, and a later "Yes, save it" does not save
 
 #### Scenario: Read-back cut off
 
@@ -189,18 +199,29 @@ The sentence the user hears before a save SHALL be built by the server from the 
 
 ### Requirement: Save only after the user's confirmation
 
-The server SHALL decide in code whether a save may run, from the form's changes, the read-backs the user heard to their end, the user's messages and the quote the model gives. The `save_contact` tool SHALL require a `user_confirmation` field with that quote, and the agent SHALL run the save only when the decision allows it; otherwise the `tool_result` SHALL be the decision's message. The save is allowed only when all of these hold; otherwise the decision SHALL name the failed condition and tell the model what to do: read the details back when the user has not heard the current ones (no read-back heard, or the form changed since), and otherwise ask again without a second read-back:
+The server SHALL decide in code whether a save may run, from the form's changes, the read-backs the user heard to their end, what the agent said after them, the user's messages and the quote the model gives. The `save_contact` tool SHALL require a `user_confirmation` field with that quote, and the agent SHALL run the save only when the decision allows it; otherwise the `tool_result` SHALL be the decision's message. The save is allowed only when all of these hold; otherwise the decision SHALL name the failed condition and tell the model what to do: read the details back when the user has not heard the current ones (no read-back heard, or the form changed since), and otherwise ask again without a second read-back:
 
 1. A read-back was spoken to its end after the last change to the form. An action that can change the form (`start_new_contact`, `fill_form`, `select_account`, `clear_account`, `cancel_form`) counts as a change once it starts, even when it then fails.
 2. The quote appears (ignoring case and punctuation) in a user message received after that read-back ended.
 3. That message is the latest user message.
 4. That message is not a question: it holds no question mark, and it does not open with a word that asks ("is", "are", "am", "can", "could", "should", "would", "will", "do", "does", "did", "shall", "may", "must", "have", "has") unless it opens with a consent phrase.
 5. That message, and the quote too, gives plain permission: it holds a word of consent ("yes", "yeah", "yep", "yup", "sure", "okay", "ok", "alright", "correct", "right", "perfect", "absolutely", "fine", "good", "save", "confirm", "confirmed", "go ahead") or a consent phrase ("do it", "please do", "go for it"), and every other word is a short filler word such as "please", "it", "that's", "all", "sounds", "thanks". A word of refusal, delay, correction or question ("no", "don't", "later", "wait", "but", "change", "what's") is neither, so a message that holds one is refused.
+6. That message holds the word "save", or it answers the save question the read-back ends with: the agent sent no sentence for speech between that question and the message. A bare "yes" to anything else the agent asked is not permission to save.
 
 #### Scenario: Confirmed
 
 - **WHEN** the read-back was heard to its end, the user then said "Yes, save it", and the model calls `save_contact` with `user_confirmation: "Yes, save it"`
 - **THEN** the driver saves the contact
+
+#### Scenario: Bare yes to the save question
+
+- **WHEN** the read-back and its save question were heard to their end, the agent said nothing after them, and the user then said "Yes"
+- **THEN** the save is allowed
+
+#### Scenario: Bare yes to another question
+
+- **WHEN** the read-back was heard to its end, the agent then asked "Should I add a phone number?", and the user said "Yes"
+- **THEN** the save is refused because the message may not answer the save question, and the model is told to ask the user to say "save it", without a second read-back
 
 #### Scenario: Confirmation older than a correction
 
