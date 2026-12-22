@@ -12,7 +12,7 @@ import {
 } from "./speech-stand-in.ts";
 
 const SENTENCE = "The contact is Anna Kovalenko";
-const QUESTION = "Shall I save it?";
+const QUESTION = "Shall I create this contact?";
 const NEXT_SENTENCE = "I'm opening the record.";
 /** The page's class for a user line whose words may still change. */
 const HEARING = "hearing";
@@ -518,7 +518,7 @@ describe("Given a call in which the agent has just asked a question", () => {
       const { page, server: started } = await openPage();
       await agentSaid(started, "s1", QUESTION);
 
-      await hear(page, "shall I save it", "final");
+      await hear(page, "shall I create this contact", "final");
 
       await new Promise((resolve) => {
         setTimeout(resolve, AFTER_THE_TAIL_MS);
@@ -533,7 +533,7 @@ describe("Given a call in which the agent has just asked a question", () => {
       await agentSaid(started, "s1", SENTENCE);
       await agentSaid(started, "s2", QUESTION);
 
-      await hear(page, "the contact is Anna Kovalenko shall I save it", "final");
+      await hear(page, "the contact is Anna Kovalenko shall I create this contact", "final");
 
       await received(page, started);
       expect(userTexts(started)).toEqual(["marker"]);
@@ -546,10 +546,10 @@ describe("Given a call in which the agent has just asked a question", () => {
       it("then their line is removed and nothing is sent", async () => {
         const { page, server: started } = await openPage();
         await agentSaid(started, "s1", QUESTION);
-        await hear(page, "should we save it", "interim");
-        expect(await userWords(page)).toEqual(["should we save it"]);
+        await hear(page, "should we create this contact", "interim");
+        expect(await userWords(page)).toEqual(["should we create this contact"]);
 
-        await hear(page, "shall I save it", kind);
+        await hear(page, "shall I create this contact", kind);
 
         expect(await userWords(page)).toEqual([]);
         await received(page, started);
@@ -563,10 +563,12 @@ describe("Given a call in which the agent has just asked a question", () => {
       const { page, server: started } = await openPage();
       await agentSaid(started, "s1", QUESTION);
 
-      await hear(page, "save it", "final");
+      await hear(page, "create this contact", "final");
 
-      await until(() => started.agents[0]?.received.includes("user_text:save it") === true);
-      expect(await userWords(page)).toEqual(["save it"]);
+      await until(
+        () => started.agents[0]?.received.includes("user_text:create this contact") === true,
+      );
+      expect(await userWords(page)).toEqual(["create this contact"]);
     });
   });
 
@@ -578,9 +580,12 @@ describe("Given a call in which the agent has just asked a question", () => {
         setTimeout(resolve, AFTER_THE_TAIL_MS);
       });
 
-      await hear(page, "shall I save it", "final");
+      await hear(page, "shall I create this contact", "final");
 
-      await until(() => started.agents[0]?.received.includes("user_text:shall I save it") === true);
+      await until(
+        () =>
+          started.agents[0]?.received.includes("user_text:shall I create this contact") === true,
+      );
     });
   });
 });
@@ -626,9 +631,9 @@ describe("Given a browser with speech recognition and no speech output", () => {
       const { page, server: started } = await openPage(RECOGNITION_STAND_IN + NO_SPEECH_SYNTHESIS);
       await agentSaid(started, "s1", QUESTION);
 
-      await hear(page, "shall I save it", "final");
+      await hear(page, "shall I create this contact", "final");
 
-      await until(() => userTexts(started).includes("shall I save it"));
+      await until(() => userTexts(started).includes("shall I create this contact"));
     });
   });
 });

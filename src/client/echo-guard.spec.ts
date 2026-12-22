@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { readBackSentence } from "../server/agent/read-back.ts";
+import { readBackSentence, SAVE_QUESTION } from "../server/agent/read-back.ts";
 import { ECHO_SPAN_MS, ECHO_TAIL_MS, isEcho, type AgentSpeech } from "./echo-guard.ts";
 
 function speaking(sentence: string): AgentSpeech {
@@ -40,20 +40,20 @@ describe("while the agent speaks", () => {
   it("does not count a sentence that ended long ago", () => {
     const agent: AgentSpeech = {
       speaking: "Now I'm opening a new contact form.",
-      ended: [{ text: "Shall I save it?", agoMs: ECHO_TAIL_MS + 1 }],
+      ended: [{ text: SAVE_QUESTION, agoMs: ECHO_TAIL_MS + 1 }],
     };
 
-    expect(isEcho("save it", agent)).toBe(false);
+    expect(isEcho("create this contact", agent)).toBe(false);
   });
 });
 
 describe("right after a sentence ended", () => {
   it("takes the whole sentence for a late echo", () => {
-    expect(isEcho("shall I save it", ended("Shall I save it?", 500))).toBe(true);
+    expect(isEcho("shall I create this contact", ended(SAVE_QUESTION, 500))).toBe(true);
   });
 
   it("lets a short answer pass that is made of the sentence's last words", () => {
-    expect(isEcho("save it", ended("Shall I save it?", 500))).toBe(false);
+    expect(isEcho("create this contact", ended(SAVE_QUESTION, 500))).toBe(false);
   });
 
   it.each(["create a new one", "open the existing one"])(
@@ -66,7 +66,7 @@ describe("right after a sentence ended", () => {
   );
 
   it("lets an answer with other words pass", () => {
-    expect(isEcho("yes save it", ended("Shall I save it?", 500))).toBe(false);
+    expect(isEcho("yes create this contact", ended(SAVE_QUESTION, 500))).toBe(false);
   });
 
   it("takes the spoken part of a cut-off sentence for an echo", () => {
@@ -97,13 +97,13 @@ describe("when one result spans several sentences", () => {
     ended: [
       { text: "Okay.", agoMs: 6000 },
       { text: READ_BACK, agoMs: 2000 },
-      { text: "Shall I save it?", agoMs: 500 },
+      { text: SAVE_QUESTION, agoMs: 500 },
     ],
   };
 
   it.each([
-    "here is what the form holds first name Anna last name Kovalenko shall I save it",
-    "first name Anna last name Kovalenko shall I save it",
+    "here is what the form holds first name Anna last name Kovalenko shall I create this contact",
+    "first name Anna last name Kovalenko shall I create this contact",
     "first name Anna last name Kovalenko",
     "fist name Anna last name Kovalenko",
   ])("takes a read-back, however the recognizer split it, for a late echo: %j", (result) => {
@@ -112,23 +112,27 @@ describe("when one result spans several sentences", () => {
 
   it("takes the read-back with the start of the question for an echo while the question is spoken", () => {
     const asking: AgentSpeech = {
-      speaking: "Shall I save it?",
+      speaking: SAVE_QUESTION,
       ended: [{ text: READ_BACK, agoMs: ECHO_TAIL_MS + 1 }],
     };
 
-    expect(isEcho("name Anna last name Kovalenko shall I save it", asking)).toBe(true);
+    expect(isEcho("name Anna last name Kovalenko shall I create this contact", asking)).toBe(true);
   });
 
-  it.each(["save it", "okay", "okay save it", "first name Hanna last name Kovalenko", CORRECTION])(
-    "lets the answer %j pass",
-    (answer) => {
-      expect(isEcho(answer, agent)).toBe(false);
-    },
-  );
+  it.each([
+    "create this contact",
+    "save it",
+    "okay",
+    "okay save it",
+    "first name Hanna last name Kovalenko",
+    CORRECTION,
+  ])("lets the answer %j pass", (answer) => {
+    expect(isEcho(answer, agent)).toBe(false);
+  });
 
   it("lets a correction pass that repeats a piece of the read-back while the question is spoken", () => {
     const asking: AgentSpeech = {
-      speaking: "Shall I save it?",
+      speaking: SAVE_QUESTION,
       ended: [{ text: READ_BACK, agoMs: 2000 }],
     };
 
@@ -140,7 +144,7 @@ describe("when one result spans several sentences", () => {
       speaking: undefined,
       ended: [
         { text: READ_BACK, agoMs: 3000 },
-        { text: "Shall I save it?", agoMs: ECHO_TAIL_MS + 1 },
+        { text: SAVE_QUESTION, agoMs: ECHO_TAIL_MS + 1 },
       ],
     };
 
@@ -152,7 +156,7 @@ describe("when one result spans several sentences", () => {
       speaking: undefined,
       ended: [
         { text: READ_BACK, agoMs: ECHO_SPAN_MS + 1 },
-        { text: "Shall I save it?", agoMs: 500 },
+        { text: SAVE_QUESTION, agoMs: 500 },
       ],
     };
 
@@ -162,7 +166,9 @@ describe("when one result spans several sentences", () => {
 
 describe("once the tail has passed", () => {
   it("lets the same words pass: the user may repeat the agent", () => {
-    expect(isEcho("shall I save it", ended("Shall I save it?", ECHO_TAIL_MS + 1))).toBe(false);
+    expect(isEcho("shall I create this contact", ended(SAVE_QUESTION, ECHO_TAIL_MS + 1))).toBe(
+      false,
+    );
   });
 });
 

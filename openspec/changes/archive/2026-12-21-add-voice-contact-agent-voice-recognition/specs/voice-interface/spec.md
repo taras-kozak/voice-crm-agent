@@ -11,17 +11,17 @@ While the agent speaks, the page SHALL ignore recognition results, interim and f
 
 #### Scenario: Echo that arrives late
 
-- **WHEN** the agent finished saying "Shall I save it?" and half a second later the recognizer returns the final result "shall I save it"
+- **WHEN** the agent finished saying "Shall I create this contact?" and half a second later the recognizer returns the final result "shall I create this contact"
 - **THEN** no `user_text` is sent
 
 #### Scenario: Echo of a sentence and the question after it
 
-- **WHEN** the agent said "The contact is Anna Kovalenko" and "Shall I save it?", and half a second later the recognizer returns both as one final result
+- **WHEN** the agent said "The contact is Anna Kovalenko" and "Shall I create this contact?", and half a second later the recognizer returns both as one final result
 - **THEN** no `user_text` is sent
 
 #### Scenario: Echo of a part of a read-back
 
-- **WHEN** the agent said "Here is what the form holds. First name: Anna. Last name: Kovalenko." and "Shall I save it?", and half a second later the recognizer returns "first name Anna last name Kovalenko"
+- **WHEN** the agent said "Here is what the form holds. First name: Anna. Last name: Kovalenko." and "Shall I create this contact?", and half a second later the recognizer returns "first name Anna last name Kovalenko"
 - **THEN** no `user_text` is sent
 
 #### Scenario: Answer to a question with options
@@ -31,18 +31,18 @@ While the agent speaks, the page SHALL ignore recognition results, interim and f
 
 #### Scenario: Shown words turn out to be an echo
 
-- **WHEN** the agent finished saying "Shall I save it?", the recognizer returns the interim words "should we save it" and then changes them to "shall I save it"
+- **WHEN** the agent finished saying "Shall I create this contact?", the recognizer returns the interim words "should we create this contact" and then changes them to "shall I create this contact"
 - **THEN** the line with the interim words is removed, and no `user_text` is sent
 
 #### Scenario: Question that was only shown
 
-- **WHEN** the browser has no speech synthesis, the page showed "Shall I save it?", and the user says "shall I save it"
+- **WHEN** the browser has no speech synthesis, the page showed "Shall I create this contact?", and the user says "shall I create this contact"
 - **THEN** the server receives it as `user_text`
 
 #### Scenario: Short answer right after a question
 
-- **WHEN** the agent finished saying "Shall I save it?" and half a second later the recognizer returns the final result "save it"
-- **THEN** the result passes the guard and the server receives `user_text` "save it"
+- **WHEN** the agent finished saying "Shall I create this contact?" and half a second later the recognizer returns the final result "create this contact"
+- **THEN** the result passes the guard and the server receives `user_text` "create this contact"; it is no permission to save (`contact-agent`, "The agent's own words are no confirmation")
 
 #### Scenario: User repeats part of the agent's words
 

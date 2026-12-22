@@ -55,7 +55,7 @@ function repeatsPieceOf(sentence: string[], words: string[]): boolean {
  * While the agent speaks, a result made mostly of the sentence's words is an echo; the
  * sentence that ended just before counts too, since one result can span both. In the second
  * after a sentence, only a result that is mostly that sentence and holds most of it is an
- * echo: a late echo is the whole sentence, a short answer to it ("save it") is not.
+ * echo: a late echo is the whole sentence, its last words alone may be an answer.
  * In both cases a result can also reach further back, over a read-back and the question after
  * it: it is an echo when it is mostly the last sentences' words and repeats a piece of an
  * earlier one. A piece is enough: the recognizer can split a long read-back anywhere. A piece

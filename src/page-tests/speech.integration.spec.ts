@@ -12,11 +12,11 @@ import { buildPageAndBrowser, type BuiltPage } from "./page-harness.ts";
 import { NO_SPEECH_RECOGNITION, NO_SPEECH_SYNTHESIS, SPEECH_STAND_IN } from "./speech-stand-in.ts";
 
 const SENTENCE = "The contact is Anna Kovalenko";
-const NEXT_SENTENCE = "Shall I save it?";
+const NEXT_SENTENCE = "Shall I create this contact?";
 const LATER_SENTENCE = "What is the right name?";
 /** As long as a read-back: a voice needs about ten seconds for it. */
 const LONG =
-  "I have Anna Kovalenko from Northwind Trading, the email is anna at northwind dot example, and the phone number ends with four two seven. Shall I save it?";
+  "I have Anna Kovalenko from Northwind Trading, the email is anna at northwind dot example, and the phone number ends with four two seven. Shall I create this contact?";
 /** The page's class for an agent line that was cut off. */
 const INTERRUPTED = "interrupted";
 
