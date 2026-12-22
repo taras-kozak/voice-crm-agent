@@ -149,12 +149,11 @@ The reasoning behind each, with the alternatives that were rejected, is in
 - **Voice is meant for Chrome or Edge.** A browser without speech recognition falls back to
   typing, and one without speech synthesis shows the agent's sentences without speaking them.
   Safari has a recognition of its own, which was not tried.
-- **Headphones.** On speakers the echo guard does the work, with numbers that are defaults, not
-  measurements: nobody has yet run a call by ear, with a microphone.
-- **No run with the real model yet.** So far a scripted model has driven the agent, through the
-  real server and the real CRM. What the agent says in its own words is what its instructions ask
-  for, not something that was observed. `pnpm check:agent` is the check for that, on Claude
-  only. Gemini has met neither the real API nor that check.
+- **Headphones.** On speakers the echo guard does the work, tuned on the phrases of two calls by
+  one person.
+- **Few runs with a real model.** A contact was created and saved by voice on a Gemini key, in one
+  call. On Claude only a scripted model has driven the agent so far. `pnpm check:agent` checks the
+  agent's own words, on Claude only, and has not been run.
 - **A shared public demo.** It can reset its data, change its pages or be down. Invented details
   only. `pnpm check:live` tells in under a minute whether the driver still fits the demo.
 - **One workflow.** The agent creates a contact. It cannot edit one after Save: it says what was
