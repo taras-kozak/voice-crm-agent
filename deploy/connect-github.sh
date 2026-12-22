@@ -46,7 +46,7 @@ trap 'rm -rf "$work"' EXIT
 ssh-keygen -q -t ed25519 -N "" -C voice-crm-deploy -f "$work/key"
 public_key="$(cat "$work/key.pub")"
 
-echo "Preparing $address…"
+echo "Preparing ${address}…"
 host_key="$(
   tar --create --gzip --no-xattrs --directory "$here" setup-machine.sh remote-deploy.sh |
     ssh "$@" "$target" \
