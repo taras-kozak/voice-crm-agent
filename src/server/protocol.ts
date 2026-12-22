@@ -58,8 +58,10 @@ export type EndReason =
 export type ServerMessage =
   /** The call passed the checks; the CRM is still opening and nothing is routed yet. */
   | { type: "call_started" }
-  /** The CRM is open and the agent listens: from now on the page's text and interrupts count. */
-  /** With `transcribes`, the page may send speech and ask for its text. */
+  /**
+   * The CRM is open and the agent listens: from now on the page's text and interrupts count. With
+   * `transcribes`, the page may send speech and ask for its text.
+   */
   | { type: "call_open"; transcribes: boolean }
   /** The text of an utterance; none when it could not be written down. */
   | { type: "transcribed"; id: string; text?: string }

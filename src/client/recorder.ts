@@ -8,6 +8,8 @@ const TAP_ADDRESS = "/build/audio-tap.js";
 const SPEECH_TO_QUIET = 3;
 const LOWEST_SPEECH_LEVEL = 200;
 const HIGHEST_SPEECH_LEVEL = 600;
+/** A recording that began this much later than asked for lacks the first words. */
+const LATEST_START_MS = 1000;
 
 interface Piece {
   samples: Int16Array;
@@ -21,8 +23,13 @@ interface Piece {
  * microphone from each other, so only a desktop Chrome or Edge records.
  */
 export function canRecord(scope: Navigator): boolean {
-  const { userAgentData } = scope as { userAgentData?: { mobile: boolean } };
-  return userAgentData?.mobile === false && "mediaDevices" in scope;
+  const { userAgentData } = scope as { userAgentData?: { mobile: boolean; platform: string } };
+  // A tablet, or a phone that asks for desktop sites, does not call itself mobile.
+  return (
+    userAgentData?.mobile === false &&
+    userAgentData.platform !== "Android" &&
+    "mediaDevices" in scope
+  );
 }
 
 export class Recorder {
@@ -31,6 +38,7 @@ export class Recorder {
   private pieces: Piece[] = [];
   /** When the microphone last heard something as loud as speech. */
   private soundAt: number | undefined;
+  private startedAt: number | undefined;
   /** Counts starts and stops: a start that a stop overtook releases what it opened. */
   private run = 0;
 
@@ -77,6 +85,7 @@ export class Recorder {
     this.context = undefined;
     this.pieces = [];
     this.soundAt = undefined;
+    this.startedAt = undefined;
   }
 
   /** When the last sound as loud as speech ended; undefined when there was none. */
@@ -87,7 +96,8 @@ export class Recorder {
   /** What was heard since this moment, or undefined when there is none or it is too long. */
   since(from: number): Int16Array<ArrayBuffer> | undefined {
     const pieces = this.pieces.filter((piece) => piece.endedAt > from);
-    if (pieces.length === 0 || performance.now() - from > MAX_UTTERANCE_MS) {
+    const late = (this.startedAt ?? Infinity) - from > LATEST_START_MS;
+    if (pieces.length === 0 || late || performance.now() - from > MAX_UTTERANCE_MS) {
       return undefined;
     }
     const all = new Int16Array(pieces.reduce((sum, piece) => sum + piece.samples.length, 0));
@@ -102,6 +112,7 @@ export class Recorder {
   private keep(samples: Int16Array): void {
     const now = performance.now();
     const level = loudness(samples);
+    this.startedAt ??= now;
     this.pieces.push({ samples, endedAt: now, level });
     while ((this.pieces[0]?.endedAt ?? now) < now - MAX_UTTERANCE_MS) {
       this.pieces.shift();

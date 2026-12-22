@@ -82,9 +82,9 @@ The page SHALL turn the user's speech into text with the browser's speech recogn
 
 ### Requirement: Speech is written down by Gemini on a Gemini key
 
-When `call_open` says that the server writes speech down, a desktop Chrome or Edge SHALL also record the microphone, with echo cancellation, while recognition runs. The browser's recognition SHALL still decide when the user speaks, when the agent stops and when an utterance ends ("The user is heard to the end"). For each utterance the page SHALL send the recording of that utterance, already after 0.4 seconds of silence and again when the user goes on, show the browser's words as still being recognized, and send as `user_text` the text the server answers. It SHALL send the browser's words instead when there is no recording, the utterance is longer than 30 seconds, or no text comes within 7 seconds. An answer of one or two words, such as "yes" or "no", SHALL be sent at once as the browser heard it, without a recording.
+When `call_open` says that the server writes speech down, a desktop Chrome or Edge SHALL also record the microphone, with echo cancellation, while recognition runs. The browser's recognition SHALL still decide when the user speaks, when the agent stops and when an utterance ends ("The user is heard to the end"). For each utterance the page SHALL send the recording of that utterance, already after 0.4 seconds of silence and again when the user goes on, show the browser's words as still being recognized, and send as `user_text` the text the server answers. It SHALL send the browser's words instead when there is no recording, the utterance is longer than about 28 seconds, the recording began after the user did, no text comes within 7 seconds, or only the browser heard a refusal such as "no" or "don't". An answer of one or two words, such as "yes" or "no", SHALL be sent as the browser heard it, without a recording: at once, unless an earlier utterance still waits.
 
-The page SHALL send utterances in the order they were said, and SHALL report recognition activity while one waits for its text. The echo guard SHALL apply to the text of the recording too; the end of the agent's sentence at its start is cut off when the browser did not hear it from the user, and an utterance that held only the agent's voice is removed. The page SHALL keep at most the last 30 seconds of the microphone, in memory only, and SHALL release the microphone when recognition stops.
+The page SHALL send utterances in the order they were said, and SHALL report recognition activity while one waits for its text. When the user starts one, other than an answer of one or two words, the page SHALL interrupt the agent, so that a save on an earlier "yes" does not overtake a correction. Before the user's Interrupt, Escape or typed line it SHALL send what still waits as the browser heard it. The echo guard SHALL apply to the text of the recording too; the end of the agent's sentence at its start is cut off when the browser did not hear it from the user, and an utterance that held only the agent's voice is removed. The page SHALL keep at most the last 30 seconds of the microphone, in memory only, and SHALL release the microphone when recognition stops.
 
 #### Scenario: Name the browser mishears
 
@@ -100,6 +100,21 @@ The page SHALL send utterances in the order they were said, and SHALL report rec
 
 - **WHEN** the user says "yes" while the correction before it still waits for its text
 - **THEN** the server receives the correction first, then "yes", and no recording is sent for "yes"
+
+#### Scenario: Correction right after a yes
+
+- **WHEN** the user says "yes" and then "no wait, the last name is wrong", and the second still waits for its text
+- **THEN** the agent is interrupted at once and does not save
+
+#### Scenario: Escape after an unfinished yes
+
+- **WHEN** "Yes, save it" still waits for its text and the user presses Escape
+- **THEN** the server receives the words first and the interrupt after them
+
+#### Scenario: Refusal the recording lacks
+
+- **WHEN** the browser heard "don't save it" and the recording's text is "Save it."
+- **THEN** the server receives "don't save it"
 
 #### Scenario: Recording of the agent's voice
 

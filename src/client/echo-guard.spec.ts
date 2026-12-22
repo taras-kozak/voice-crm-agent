@@ -284,6 +284,12 @@ describe("when one result holds the agent's voice and the user's", () => {
     expect(userWords(result, speaking("The phone is +1 555 0100, right?"))).toBe(words);
   });
 
+  it("cuts off a number the agent said to its end, and keeps the one after it", () => {
+    const agent = ended("The phone is 1 555 0100.", 300);
+
+    expect(userWords("the phone is 1 555 0100 555 0199", agent)).toBe("555 0199");
+  });
+
   it("lets a correction pass that goes on where an early interruption cut the agent off", () => {
     const correction = "first name Hanna last name Testenko";
     const agent = cutOff("First name", "First name: Anna. Last name: Testenko.");
@@ -297,8 +303,17 @@ describe("when one result holds the agent's voice and the user's", () => {
     "cancel shall I create this contact okay",
     "never shall I create this contact yes save it",
     "shall I please not create this contact okay",
+    "never mind shall I create this contact okay",
+    // "Email" is in the read-back, but not before the question.
+    "email shall I create this contact yes",
   ])("never leaves permission to save of %j", (result) => {
-    const sent = userWords(result, ended(SAVE_QUESTION, 300));
+    const sent = userWords(result, {
+      speaking: undefined,
+      ended: [
+        { text: `${READ_BACK} Email: anna@example.com. Phone: 555 0100.`, agoMs: 2000 },
+        { text: SAVE_QUESTION, agoMs: 300 },
+      ],
+    });
     const decision = checkSave(
       {
         formVersion: 1,
@@ -388,6 +403,21 @@ describe("when the text comes from a recording", () => {
     );
   });
 
+  it.each([
+    ["don't save it", "Save it."],
+    ["no shall I create this contact okay", "Shall I create this contact? Okay."],
+  ])("keeps the browser's %j when the recording lost the refusal", (heard, recorded) => {
+    expect(userWordsRecorded(recorded, heard, ended(SAVE_QUESTION, 300))).toBe(heard);
+  });
+
+  it("cuts nothing for a sentence that ended before the recording", () => {
+    const agent = ended("First name: Anna. Last name: Testenko.", 8000);
+
+    expect(userWordsRecorded("First name Hanna.", "fist aim Hanna", agent)).toBe(
+      "First name Hanna.",
+    );
+  });
+
   it("finds nothing of the user's when it holds only the agent's voice", () => {
     expect(
       userWordsRecorded("Shall I create this contact?", "Charlotte", ended(SAVE_QUESTION, 300)),
@@ -396,11 +426,17 @@ describe("when the text comes from a recording", () => {
 });
 
 describe("when the user answers", () => {
-  it.each(["yes", "No.", "okay yes", "stop"])("takes %j for a short answer", (words) => {
-    expect(isShortAnswer(words)).toBe(true);
-  });
+  it.each(["yes", "No.", "okay yes", "yes please", "stop"])(
+    "takes %j for a short answer",
+    (words) => {
+      expect(isShortAnswer(words)).toBe(true);
+    },
+  );
 
-  it.each(["Anna", "no the email", "Kovalenko Hanna"])("does not take %j for one", (words) => {
-    expect(isShortAnswer(words)).toBe(false);
-  });
+  it.each(["Anna", "no the email", "no Testenko", "Kovalenko Hanna"])(
+    "does not take %j for one",
+    (words) => {
+      expect(isShortAnswer(words)).toBe(false);
+    },
+  );
 });

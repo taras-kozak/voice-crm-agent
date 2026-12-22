@@ -194,7 +194,6 @@ describe("Given a call with the microphone on", () => {
       const got = await received(page, started);
       expect(got.filter((entry) => entry.startsWith("user_text:"))).toEqual([`user_text:${said}`]);
       expect(got).toContain("activity");
-      expect(got.some((entry) => entry.startsWith("interrupt:"))).toBe(false);
     });
   });
 
@@ -214,7 +213,8 @@ describe("Given a call with the microphone on", () => {
       });
       await hear(page, "create a contact called Anna", "interim");
 
-      expect(await received(page, started)).toEqual(["activity", "activity"]);
+      const got = await received(page, started);
+      expect(got.filter((entry) => entry === "activity")).toHaveLength(2);
     });
   });
 
@@ -604,6 +604,21 @@ describe("Given a call in which the agent is speaking", () => {
     });
   });
 
+  describe("when the user interrupts and the voice got a word further than reported", () => {
+    it("then that word is still taken for the agent's", async () => {
+      const { page, server: started } = await openPage();
+      const sentence = "I am updating the last name.";
+      await agentSpeaks(page, started, "s1", sentence);
+      await page.evaluate(`window.speechStandIn.boundary(${sentence.indexOf("last")})`);
+      await page.locator(`#${ids.interrupt}`).click();
+
+      await hear(page, "I am updating the last name", "final");
+
+      await received(page, started);
+      expect(userTexts(started)).toEqual(["marker"]);
+    });
+  });
+
   describe("when the first interim word is one the sentence does not hold", () => {
     it("then the agent keeps speaking: it can be its own voice, misheard", async () => {
       const { page, server: started } = await openPage();
@@ -811,7 +826,7 @@ describe("Given a call in which the agent has just asked a question", () => {
 describe("Given a call in which the browser cannot voice the agent's question", () => {
   const answer = "shall I create this contact";
   /** What the server got for a question that was only shown, and then for the answer to it. */
-  const questionThenAnswer = ["speech_done:s1:true", `user_text:${answer}`];
+  const questionThenAnswer = ["speech_done:s1:true", "interrupt:", `user_text:${answer}`];
 
   describe("when the voice fails before it starts and the user answers with the question's words", () => {
     it("then the question still counts as spoken for the server, and the answer reaches it", async () => {
@@ -907,6 +922,7 @@ describe("Given a call in which the browser cannot voice the agent's question", 
       expect(await received(page, started)).toEqual([
         "speech_done:s1:true",
         "speech_done:s2:true",
+        "interrupt:",
         `user_text:${answer}`,
       ]);
     });
@@ -915,16 +931,19 @@ describe("Given a call in which the browser cannot voice the agent's question", 
 
 describe("Given a call in which the agent works in silence", () => {
   describe("when the user says a correction", () => {
-    it("then the server receives it as the user's words, with no interrupt before it", async () => {
+    it("then the agent is told to wait at the first words, once, and gets the words when the user is done", async () => {
       const { page, server: started } = await openPage();
 
+      await hear(page, "wait it's", "interim");
+      await until(() => started.agents[0]?.received.includes("interrupt:") === true);
+      expect(userTexts(started)).toEqual([]);
       await hear(page, "Wait, it's Hanna", "final");
 
       await until(
         () => started.agents[0]?.received.includes("user_text:Wait, it's Hanna") === true,
       );
       const got = await received(page, started);
-      expect(got.some((entry) => entry.startsWith("interrupt:"))).toBe(false);
+      expect(got.filter((entry) => entry.startsWith("interrupt:"))).toEqual(["interrupt:"]);
     });
   });
 });

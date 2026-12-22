@@ -140,8 +140,9 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   that the CRM holds.
 - **Browser speech, not a speech service.** No extra paid service and no extra key for whoever
   runs it. The browser mishears names and addresses, so on a visitor's Gemini key the final text
-  comes from Gemini, on the same key; the browser's words are the fallback. The cost is the limits below; a streaming speech-to-text service is the fallback if
-  browser speech cannot hold a call on speakers.
+  comes from Gemini, on the same key, and the browser's words are used when that fails. What
+  browser speech costs is under Limits; the next step, if it cannot hold a call on speakers, is a
+  streaming speech-to-text service.
 - **Local by default, and still guarded.** The server listens on `127.0.0.1`. Opening it to the
   network requires an access code. Either way it checks the `Origin` of every WebSocket, limits
   message sizes, starts a browser only on `start_call`, and caps calls: 2 at once, 2 minutes idle,

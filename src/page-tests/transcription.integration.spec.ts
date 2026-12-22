@@ -58,8 +58,17 @@ async function callWith(
   server = started;
   context = await built.browser.newContext({ permissions: microphone ? ["microphone"] : [] });
   await context.addInitScript(`${SPEECH_STAND_IN}${RECOGNITION_STAND_IN}
-    Object.defineProperty(navigator, "userAgentData", { value: { mobile: ${String(phone)} } });
     ${microphone ? MICROPHONE_STAND_IN : "navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error());"}
+    window.microphoneDelayMs = 0;
+    window.microphoneTracks = [];
+    const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (options) => {
+      await new Promise((resolve) => { setTimeout(resolve, window.microphoneDelayMs); });
+      const stream = await open(options);
+      window.microphoneTracks.push(...stream.getTracks());
+      return stream;
+    };
+    Object.defineProperty(navigator, "userAgentData", { value: { mobile: ${String(phone)} } });
   `);
   const page = await context.newPage();
   await page.goto(`${started.address}/`);
@@ -93,6 +102,30 @@ async function sound(page: Page, ms = 300): Promise<void> {
   await page.evaluate("window.userSound(true)");
   await wait(ms);
   await page.evaluate("window.userSound(false)");
+}
+
+/** Playwright's own wait needs `eval`, which the page's security policy forbids. */
+async function pageUntil(page: Page, expression: string): Promise<void> {
+  while ((await page.evaluate(expression)) !== true) {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+  }
+}
+
+/** The agent says a sentence that lasts until something stops it. */
+async function agentSpeaking(page: Page): Promise<void> {
+  await page.evaluate("window.speechStandIn.hold()");
+  server?.agents[0]?.context.port.say(`s${String(Math.random())}`, "I'm opening the form.");
+  await pageUntil(page, "window.speechStandIn.speaking() !== null");
+}
+
+async function untilTracks(page: Page, live: number): Promise<void> {
+  await pageUntil(
+    page,
+
+    `window.microphoneTracks.filter((track) => track.readyState === "live").length === ${String(live)}`,
+  );
 }
 
 function userLines(page: Page): Promise<string[]> {
@@ -221,6 +254,83 @@ describe("Given a call on a Gemini key in a desktop browser", () => {
     });
   });
 
+  describe("when the user corrects a yes and the correction is still being written down", () => {
+    it("then the agent is interrupted before the text comes", async () => {
+      const { page, asked } = await callWith(() => new Promise(() => undefined));
+
+      await hear(page, "yes");
+      await hear(page, "no wait the last name is wrong");
+      await until(() => asked.length === 1);
+
+      const received = () => server?.agents[0]?.received ?? [];
+      await until(() => received().some((entry) => entry.startsWith("interrupt:")));
+      expect(received().filter((entry) => entry !== "activity")).toEqual([
+        "user_text:yes",
+        "interrupt:",
+      ]);
+    });
+  });
+
+  describe("when the user presses Escape while 'save it' is still being written down", () => {
+    it("then the words arrive before the stop, once", async () => {
+      const writing = hold();
+      const { page, asked, texts } = await callWith(async () => {
+        await writing.wait;
+        return "Yes, save it.";
+      });
+      await agentSpeaking(page);
+      await hear(page, "yes save it");
+      await until(() => asked.length === 1);
+      await agentSpeaking(page);
+
+      await page.keyboard.press("Escape");
+
+      const received = () => server?.agents[0]?.received ?? [];
+      await until(() => received().includes("user_text:yes save it"));
+      await until(() => received().filter((entry) => entry.startsWith("interrupt:")).length === 2);
+      expect(received().findLastIndex((entry) => entry.startsWith("interrupt:"))).toBeGreaterThan(
+        received().indexOf("user_text:yes save it"),
+      );
+      writing.release();
+      await hear(page, "okay");
+      await until(() => texts().includes("okay"));
+      expect(texts()).toEqual(["yes save it", "okay"]);
+    });
+  });
+
+  describe("when the browser's recognition is refused", () => {
+    it("then the microphone is released", async () => {
+      const { page } = await callWith(async () => RECORDED);
+      await untilTracks(page, 1);
+
+      await page.evaluate("window.recognitionStandIn.fail('service-not-allowed')");
+
+      await untilTracks(page, 0);
+    });
+  });
+
+  describe("when the user turns the microphone off, on and speaks before it records", () => {
+    it("then the agent gets all the browser heard, and the old microphone is released", async () => {
+      const { page, asked, texts } = await callWith(async () => "Testenko.");
+      const button = page.locator(`#${ids.microphone}`);
+      await page.evaluate("window.microphoneDelayMs = 1200");
+      await button.click();
+      await untilTracks(page, 0);
+      await button.click();
+      await hear(page, "the last name", "interim");
+      await untilTracks(page, 1);
+      await new Promise((resolve) => {
+        setTimeout(resolve, 400);
+      });
+
+      await hear(page, "the last name is Testenko");
+
+      await until(() => texts().length === 1);
+      expect(texts()).toEqual(["the last name is Testenko"]);
+      expect(asked).toEqual([]);
+    });
+  });
+
   describe("when the recording held only the agent's voice", () => {
     it("then its line is removed and nothing is sent", async () => {
       const question = "Shall I create this contact?";
@@ -247,6 +357,7 @@ describe("Given a call on a Gemini key in a desktop browser", () => {
       await page.locator(`#${ids.startCall}:enabled`).waitFor();
       expect(await userLines(page)).toEqual([]);
       expect(texts()).toEqual([]);
+      await untilTracks(page, 0);
     });
   });
 });

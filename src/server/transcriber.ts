@@ -25,7 +25,11 @@ export interface TranscriberDeps {
 export class Transcriber {
   private readonly deps: TranscriberDeps;
   private readonly closing = new AbortController();
-  private chunks: Buffer[] = [];
+  /**
+   * The samples so far, copied into one buffer: a message kept as it came can hold on to a much
+   * larger piece of what the socket read.
+   */
+  private pcm: Buffer | undefined;
   private bytes = 0;
   private running = 0;
 
@@ -35,20 +39,26 @@ export class Transcriber {
 
   /** The next piece of the utterance. */
   audio(chunk: Buffer): void {
-    this.bytes += chunk.length;
-    if (this.bytes > MAX_UTTERANCE_BYTES) {
-      this.chunks = [];
+    if (chunk.length === 0) {
       return;
     }
-    this.chunks.push(chunk);
+    if (this.bytes + chunk.length > MAX_UTTERANCE_BYTES) {
+      // Too long: the rest is dropped too, and the utterance gets no text.
+      this.pcm = undefined;
+      this.bytes = Infinity;
+      return;
+    }
+    this.pcm ??= Buffer.alloc(MAX_UTTERANCE_BYTES);
+    chunk.copy(this.pcm, this.bytes);
+    this.bytes += chunk.length;
   }
 
   /** The utterance is complete: its text is answered under this id. */
   finish(id: string): void {
-    const pcm = Buffer.concat(this.chunks);
-    this.chunks = [];
+    const pcm = this.pcm?.subarray(0, this.bytes);
+    this.pcm = undefined;
     this.bytes = 0;
-    if (pcm.length === 0 || pcm.length % 2 !== 0 || this.running >= MAX_RUNNING) {
+    if (pcm === undefined || pcm.length % 2 !== 0 || this.running >= MAX_RUNNING) {
       this.deps.answer(id, undefined);
       return;
     }
@@ -65,7 +75,7 @@ export class Transcriber {
 
   close(): void {
     this.closing.abort();
-    this.chunks = [];
+    this.pcm = undefined;
   }
 
   private async request(pcm: Buffer): Promise<string | undefined> {
