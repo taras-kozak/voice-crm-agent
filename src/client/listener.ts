@@ -51,6 +51,8 @@ export class Listener {
   private failedRuns = 0;
   /** This run lost the recognition service, which can take longer than a quick end. */
   private lostService = false;
+  /** This run brought a result: however it ends, recognition works. */
+  private heard = false;
   private retry: ReturnType<typeof setTimeout> | undefined;
 
   constructor(Recognition: RecognitionConstructor, events: ListenerEvents) {
@@ -112,6 +114,7 @@ export class Listener {
     this.recognition = recognition;
     this.startedAt = performance.now();
     this.lostService = false;
+    this.heard = false;
     try {
       recognition.start();
     } catch {
@@ -130,7 +133,7 @@ export class Listener {
       this.run();
       return;
     }
-    this.failedRuns += 1;
+    this.failedRuns = this.heard ? 0 : this.failedRuns + 1;
     if (this.failedRuns >= MAX_FAILED_RUNS) {
       this.fail("failing");
       return;
@@ -150,8 +153,7 @@ export class Listener {
 
   /** `resultIndex` is the first result that changed: earlier ones may still be interim. */
   private results(event: SpeechRecognitionEvent): void {
-    // Recognition works: what ends this run later is not one of several failures in a row.
-    this.failedRuns = 0;
+    this.heard = true;
     const interim: string[] = [];
     for (const [index, result] of [...event.results].entries()) {
       const text = result[0]?.transcript.trim() ?? "";

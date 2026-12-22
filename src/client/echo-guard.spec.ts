@@ -56,6 +56,15 @@ describe("right after a sentence ended", () => {
     expect(isEcho("save it", ended("Shall I save it?", 500))).toBe(false);
   });
 
+  it.each(["create a new one", "open the existing one"])(
+    "lets %j pass as the answer to a question that offers it",
+    (answer) => {
+      const question = "Should I open the existing one or create a new one?";
+
+      expect(isEcho(answer, ended(question, 500))).toBe(false);
+    },
+  );
+
   it("lets an answer with other words pass", () => {
     expect(isEcho("yes save it", ended("Shall I save it?", 500))).toBe(false);
   });
@@ -94,6 +103,7 @@ describe("when one result spans several sentences", () => {
     "here is what the form holds first name Anna last name Kovalenko shall I save it",
     "first name Anna last name Kovalenko shall I save it",
     "first name Anna last name Kovalenko",
+    "fist name Anna last name Kovalenko",
   ])("takes a read-back, however the recognizer split it, for a late echo: %j", (result) => {
     expect(isEcho(result, agent)).toBe(true);
   });
@@ -107,12 +117,15 @@ describe("when one result spans several sentences", () => {
     expect(isEcho("name Anna last name Kovalenko shall I save it", asking)).toBe(true);
   });
 
-  it.each(["save it", "okay", "okay save it", "first name Hanna last name Kovalenko"])(
-    "lets the answer %j pass",
-    (answer) => {
-      expect(isEcho(answer, agent)).toBe(false);
-    },
-  );
+  it.each([
+    "save it",
+    "okay",
+    "okay save it",
+    "first name Hanna last name Kovalenko",
+    "no the last name Kovalenko is wrong it is Shevchenko",
+  ])("lets the answer %j pass", (answer) => {
+    expect(isEcho(answer, agent)).toBe(false);
+  });
 
   it("does not count a sentence that ended too long ago for one result", () => {
     const later: AgentSpeech = {

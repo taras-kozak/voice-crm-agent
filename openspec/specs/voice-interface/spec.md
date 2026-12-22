@@ -317,7 +317,7 @@ When the user starts speaking while the agent speaks, presses Interrupt or the E
 
 ### Requirement: Echo guard
 
-While the agent speaks, the page SHALL ignore recognition results, interim and final, whose words are mostly in the sentence being spoken, so the agent's own voice from the speakers does not count as the user; the sentence that ended less than a second before counts as part of it, since one result can span both. For one second after a sentence ends, it SHALL ignore only results whose words are mostly in that sentence and that also hold most of the sentence's words, so a short answer to the sentence still reaches the server. In both cases it SHALL also ignore a result that spans several sentences: one whose words are mostly in the sentences of the last ten seconds and that repeats at least four words in a row of one of them. A sentence that was only shown, in a browser without speech synthesis, has no echo and SHALL NOT make the page ignore a result. When a later version of words already shown is ignored, the page SHALL remove their line.
+While the agent speaks, the page SHALL ignore recognition results, interim and final, whose words are mostly in the sentence being spoken, so the agent's own voice from the speakers does not count as the user; the sentence that ended less than a second before counts as part of it, since one result can span both. For one second after a sentence ends, it SHALL ignore only results whose words are mostly in that sentence and that also hold most of the sentence's words, so a short answer to the sentence still reaches the server. In both cases it SHALL also ignore a result that spans several sentences: one whose words are mostly in the sentences of the last ten seconds and that repeats at least four words in a row of one of them; after a sentence has ended, only the sentences before it count for those four words. A sentence that was only shown, in a browser without speech synthesis, has no echo and SHALL NOT make the page ignore a result. When a later version of words already shown is ignored, the page SHALL remove their line.
 
 #### Scenario: Agent heard through the speakers
 
@@ -338,6 +338,11 @@ While the agent speaks, the page SHALL ignore recognition results, interim and f
 
 - **WHEN** the agent said "Here is what the form holds. First name: Anna. Last name: Kovalenko." and "Shall I save it?", and half a second later the recognizer returns "first name Anna last name Kovalenko"
 - **THEN** no `user_text` is sent
+
+#### Scenario: Answer to a question with options
+
+- **WHEN** the agent finished saying "Should I open the existing one or create a new one?" and half a second later the recognizer returns the final result "create a new one"
+- **THEN** the server receives it as `user_text`
 
 #### Scenario: Shown words turn out to be an echo
 

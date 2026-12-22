@@ -57,30 +57,31 @@ function repeatsPieceOf(sentence: string[], words: string[]): boolean {
  * after a sentence, only a result that is mostly that sentence and holds most of it is an
  * echo: a late echo is the whole sentence, a short answer to it ("save it") is not.
  * In both cases a result can also reach further back, over a read-back and the question after
- * it: it is an echo when it is mostly the last sentences' words and repeats a piece of one of
- * them. A piece is enough: the recognizer can split a long read-back anywhere.
+ * it: it is an echo when it is mostly the last sentences' words and repeats a piece of an
+ * earlier one. A piece is enough: the recognizer can split a long read-back anywhere. A piece
+ * of the sentence that has just ended is not: it can be the answer to a question with options.
  */
 export function isEcho(result: string, agent: AgentSpeech): boolean {
   const words = wordsOf(result);
-  const current = agent.speaking === undefined ? [] : wordsOf(agent.speaking);
-  const last = agent.ended.at(-1);
-  const recent = last !== undefined && last.agoMs <= ECHO_TAIL_MS ? wordsOf(last.text) : [];
-  if (agent.speaking !== undefined && mostlyIn(words, [...current, ...recent])) {
-    return true;
-  }
-  if (agent.speaking === undefined) {
-    if (recent.length === 0) {
-      return false;
-    }
-    if (mostlyIn(words, recent) && mostlyIn(recent, words)) {
-      return true;
-    }
-  }
   const spanned = agent.ended
     .filter((sentence) => sentence.agoMs <= ECHO_SPAN_MS)
     .map((sentence) => wordsOf(sentence.text));
+  const last = agent.ended.at(-1);
+  const recent = last !== undefined && last.agoMs <= ECHO_TAIL_MS ? wordsOf(last.text) : undefined;
+  if (agent.speaking !== undefined) {
+    const current = wordsOf(agent.speaking);
+    return (
+      mostlyIn(words, [...current, ...(recent ?? [])]) ||
+      (mostlyIn(words, [...current, ...spanned.flat()]) &&
+        spanned.some((sentence) => repeatsPieceOf(sentence, words)))
+    );
+  }
+  if (recent === undefined) {
+    return false;
+  }
   return (
-    mostlyIn(words, [...current, ...spanned.flat()]) &&
-    spanned.some((sentence) => repeatsPieceOf(sentence, words))
+    (mostlyIn(words, recent) && mostlyIn(recent, words)) ||
+    (mostlyIn(words, spanned.flat()) &&
+      spanned.slice(0, -1).some((sentence) => repeatsPieceOf(sentence, words)))
   );
 }

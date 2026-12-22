@@ -306,9 +306,11 @@ describe("Given a call with the microphone on", () => {
       await pageUntil(page, "window.recognitionStandIn.state.starts === 5");
       // A run that heard the user before it failed.
       await hear(page, "Create a contact", "final");
-      await page.evaluate('window.recognitionStandIn.fail("network")');
+      for (const next of [6, 7, 8]) {
+        await page.evaluate('window.recognitionStandIn.fail("network")');
+        await pageUntil(page, `window.recognitionStandIn.state.starts === ${next}`);
+      }
 
-      await pageUntil(page, "window.recognitionStandIn.state.starts === 6");
       expect((await recognizer(page)).running).toBe(true);
       expect(await microphone(page).getAttribute("aria-pressed")).toBe("true");
     });
