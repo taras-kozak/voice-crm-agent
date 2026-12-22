@@ -3,7 +3,8 @@
 A voice-driven agent that creates a contact in [EspoCRM's public demo](https://demo.us.espocrm.com/),
 in a real browser that you watch while it speaks. You tell it who the contact is; it opens the
 form, fills it in, reads the details back, and saves only after you say yes. You can talk over
-it at any moment: it stops, takes the correction, and tells you what it has and has not done.
+it, or type, at any moment: it stops, takes the correction, and tells you what it has and has not
+done.
 
 One workflow, end to end: **create a contact**.
 
@@ -12,24 +13,27 @@ One workflow, end to end: **create a contact**.
 ### The hosted demo
 
 The link comes with the submission and carries an access code: `https://<host>/#code=<code>`.
-Without the code the server starts nothing.
+Without the code the server starts nothing. The page takes the code out of the address bar, so open
+the full link again after a reload.
 
-1. Open the link in **Chrome or Edge** (other browsers have no speech recognition; typing still
-   works there). Headphones help: on speakers the microphone hears the agent too.
+1. Open the link in **Chrome or Edge**. Other browsers may have no speech recognition, or one this
+   page was not tried with; typing always works. Headphones help: on speakers the microphone hears
+   the agent too.
 2. Press **Start call** and allow the microphone.
 3. Say who the contact is. Use **invented details only**: the CRM is a public demo that anyone
-   can read, and speech recognition sends your audio to the browser's vendor.
+   can read, speech recognition sends your audio to the browser's vendor, and your words and the
+   CRM text the agent reads go to the Claude API.
 
 If the server has no Claude credential of its own, or its daily budget is spent, the page asks
-for **your own Claude API key**. That key is sent once, over HTTPS, used for that one call, kept
-in memory until the call ends, and never written to a log, a file or the page. Make a key for
-this trial, give it a spending limit, and revoke it afterwards. When the daily
-budget is spent, the page also links a recorded video of the scenarios below, if the server has
-one configured (`VIDEO_URL`).
+for **your own Claude API key**; **Use my own Claude key** lets you give one at any time. That key
+is sent once, over HTTPS, used for that one call, kept in the server's memory until the call ends,
+and never written to a log or a file or sent back to the page. Make a key for this trial, give it a
+spending limit, and revoke it afterwards. When the daily budget is spent, the page also links a
+recorded video of the scenarios below, if the server has one configured (`VIDEO_URL`).
 
 ### On your machine
 
-Needs Node 26.15.1 and pnpm 12.29.0.
+Needs Node 26.15.1 and pnpm 12.29.0, or newer.
 
 ```sh
 pnpm install
@@ -43,6 +47,16 @@ or a key typed into the page. Everything else has a default; `.env.example` list
 Run it as a normal user, not as root: Chromium's sandbox stays on, and on Linux Chromium refuses to
 start as root with it, so no call would open.
 
+Recent Ubuntu versions forbid the user namespaces that sandbox is made of, and then the page opens
+but no call does. These two commands install Chromium's libraries and lift the limit until the next
+restart. The second one loosens a protection of the whole machine, so set it back to `1` when you
+are done.
+
+```sh
+pnpm exec playwright install --with-deps chromium
+sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+```
+
 ### What to try
 
 - **Watch it work.** "Create a contact: Anna Kovalenko, anna@example.com, she works at …" The
@@ -51,7 +65,7 @@ start as root with it, so no call would open.
   reports what EspoCRM returned: the driver reads the record back through the REST API and
   compares it with the form, field by field.
 - **Interrupt it.** Correct a name while it reads the details back, or ask a question halfway.
-  Interrupt by voice, with the Interrupt button, or with Escape.
+  Interrupt by voice, by typing, with the Interrupt button, or with Escape.
 
 ### What a call costs
 
@@ -76,41 +90,45 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
 - **The server** (`src/server/`, Node running TypeScript directly) opens one Chromium context
   per call, logs in to the demo, and streams the browser's screen to the page as JPEG frames
   over the same WebSocket that carries the conversation.
-- **The driver** (`src/server/crm/`) is one function per CRM action. Each checks the page it is
-  on, acts through EspoCRM's own attributes, and reports what the page shows afterwards. Save
+- **The driver** (`src/server/crm/`) is one function per CRM action. An action that needs a
+  certain page checks it first, and each reports what the CRM shows afterwards. Save
   reads the stored record back through EspoCRM's REST API and compares it with the form.
 - **The agent** (`src/server/agent/`) is a streaming tool loop on the Claude Messages API
-  (`claude-opus-5-5`, effort `low`). Its tools are the driver's actions.
+  (`claude-opus-5-5`, effort `low`). Its tools are the driver's actions and the read-back.
 
 ## Decisions
 
-- **The voice narrates the screen.** Every action tool carries a `say` sentence. The sentence is
-  spoken when the action starts, and the next action waits for it, so what you hear is what you
-  see. Text a model writes between tool calls cannot be used for this: on this model it comes
+- **The voice narrates the screen.** Every tool that changes the screen carries a `say` sentence.
+  The sentence is spoken when the action starts, and the next action waits for it, for a limited
+  time, so what you hear is what you see. Text a model writes between tool calls cannot be used for this: on this model it comes
   back as thinking, not as text.
 - **Save is decided in code, not by the model.** `save_contact` runs only if the user heard a
   read-back built from the form as it is now, and then agreed, in their latest message, with a
-  plain yes that is not a question and holds no correction. The server itself asks "Shall I save
-  it?" after the read-back, and a bare "yes" counts only as the answer to that question; after
-  anything else the agent asked, the user has to say "save it". A refusal goes back to the model
-  as an error, and the agent asks again. A refused save is cheap; a wrong one is not.
+  plain yes that is not a question and holds no correction. The server itself asks "Shall I create
+  this contact?" after the read-back, and a bare "yes" counts only as the answer to that question,
+  not after anything else was said. One yes allows one try. A refusal goes back to the model as an
+  error, and the agent asks again through a new read-back. A refused save is cheap; a wrong one is
+  not.
 - **An interruption is honest.** The page stops the voice at once and reports how much of the
-  sentence was spoken. The agent's history only grows: a note records what the user actually
-  heard and which actions ran, so the next turn does not assume a question that never left the
-  speakers.
+  sentence was spoken. The agent's history only grows: a note records what the user heard of its
+  answer, and the tool results say which actions ran, so the next turn does not assume a question
+  that never left the speakers.
 - **The agent's own voice is not the user.** Browser speech recognition has no echo
   cancellation. A result made mostly of the words the agent is speaking is dropped, and for one
-  second after a sentence a result counts as an echo only if it repeats most of that sentence.
+  second after a sentence a result counts as an echo only if it repeats most of that sentence. A
+  short piece can still pass, so the Save check does not rely on this: it refuses a yes made of
+  words the agent said itself since the read-back began, and the save question holds none.
 - **CRM text is data.** The demo is shared, and its records are written by strangers. Text read
-  from the CRM reaches the model inside a marked data block, cut to length, with a fixed tool
-  list and navigation limited to records the driver has seen.
+  from the CRM reaches the model inside a marked data block, cut to length. The tool list is
+  fixed, the browser cannot navigate outside the CRM, and a record opens only by a well-formed id
+  that the CRM holds.
 - **Browser speech, not a speech service.** No extra paid service and no extra key for whoever
   runs it. The cost is the limits below; a streaming speech-to-text service is the fallback if
   browser speech cannot hold a call on speakers.
 - **Local by default, and still guarded.** The server listens on `127.0.0.1`. Opening it to the
   network requires an access code. Either way it checks the `Origin` of every WebSocket, limits
   message sizes, starts a browser only on `start_call`, and caps calls: 2 at once, 2 minutes
-  idle, 10 minutes and 40 turns per call, 2 million tokens a day on the server's credential.
+  idle, 10 minutes and 40 model requests per call, 2 million tokens a day on the server's credential.
 - **The sandbox stays on.** Chromium runs as an unprivileged user with its sandbox, in the
   container too, with Playwright's seccomp profile instead of `--no-sandbox`.
 
@@ -119,10 +137,14 @@ The reasoning behind each, with the alternatives that were rejected, is in
 
 ## Limits
 
-- **Voice needs Chrome or Edge.** Elsewhere the page falls back to typing, and to showing the
-  agent's sentences without speaking them where there is no speech synthesis.
+- **Voice is meant for Chrome or Edge.** A browser without speech recognition falls back to typing,
+  and one without speech synthesis shows the agent's sentences without speaking them. Safari has a
+  recognition of its own, which was not tried.
 - **Headphones.** On speakers the echo guard does the work, with numbers that are defaults, not
   measurements: nobody has yet run a call by ear, with a microphone.
+- **No run with the real model yet.** So far a scripted model has driven the agent, through the
+  real server and the real CRM. What the agent says in its own words is what its instructions ask
+  for, not something that was observed. `pnpm check:agent` is the check for that.
 - **A shared public demo.** It can reset its data, change its pages or be down. Invented details
   only. `pnpm check:live` tells in under a minute whether the driver still fits the demo.
 - **One workflow.** The agent creates a contact. It cannot edit one after Save: it says what was
@@ -130,23 +152,23 @@ The reasoning behind each, with the alternatives that were rejected, is in
 - **English only**, for recognition, speech and the Save check's words.
 - **Response time is not measured yet.** The target is a first spoken sentence within 2 seconds
   of the user's last word; `pnpm check:agent` measures only the server's part of that, from
-  the text it receives to the sentence it sends, and has not yet run with a real credential: so
-  far the agent has been driven by a scripted model only. The whole time, from the last word to
+  the text it receives to the sentence it sends. The whole time, from the last word to
   audible speech, has to be measured in a call by voice.
 - **The daily budget is counted in memory**, so a restart resets it. The Claude key's own
   spending limit is the cap that does not depend on this server.
 
 ## Checks
 
-| Command            | What it does                                                                                                              |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm test`        | Unit and integration tests; the model and the CRM are faked at the edge                                                   |
-| `pnpm check:live`  | Drives the real demo without the model: create, verify, delete                                                            |
-| `pnpm check:agent` | Three typed conversations with the real model, two in the real CRM and one in an in-memory CRM; server timings and tokens |
-| `pnpm typecheck`   | TypeScript, server and page                                                                                               |
-| `pnpm lint`        | oxlint, type-aware                                                                                                        |
-| `pnpm deps:check`  | Exact dependency versions, and no unused code or dependency (knip)                                                        |
-| `pnpm format`      | oxfmt                                                                                                                     |
+| Command             | What it does                                                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm test`         | Unit and integration tests; the model and the CRM are faked at the edge                                                   |
+| `pnpm check:live`   | Drives the real demo without the model: create, verify, delete                                                            |
+| `pnpm check:agent`  | Three typed conversations with the real model, two in the real CRM and one in an in-memory CRM; server timings and tokens |
+| `pnpm typecheck`    | TypeScript, server and page                                                                                               |
+| `pnpm lint`         | oxlint, type-aware                                                                                                        |
+| `pnpm deps:check`   | Exact dependency versions, and no unused code or dependency (knip)                                                        |
+| `pnpm format:check` | Formatting (oxfmt); `pnpm format` rewrites the files                                                                      |
+| `pnpm build:client` | Bundles the page                                                                                                          |
 
 The integration tests drive the server through a real WebSocket and the built page in Chromium,
 the way their real callers do. [docs/testing.md](docs/testing.md) says how tests are chosen here.

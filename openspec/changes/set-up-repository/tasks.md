@@ -21,4 +21,4 @@ The workflow, the Dependabot config and the alert settings (4.1 to 4.6) are done
 - [ ] 5.3 Add `LICENSE` once the maintainer picks the license, and set `package.json` `license` to match (`MIT` or `UNLICENSED`)
 - [ ] 5.4 Add `CLAUDE.md`: commands, supply-chain rules (including direct dependencies only from the registry), commit and pull request conventions, `.env.example` and live-check rules, end-of-work checks
 - [ ] 5.5 Add `docs/definition-of-done.md`: checks, tests for new behaviour, updated documents and `.env.example`, how to record an exception
-- [ ] 5.6 Add the `README.md` skeleton: purpose, prerequisites, setup and run commands, configuration through `.env`, checks, and placeholder sections for architecture, decisions and limitations
+- [x] 5.6 Add the `README.md` skeleton: purpose, prerequisites, setup and run commands, configuration through `.env`, checks, and placeholder sections for architecture, decisions and limitations
