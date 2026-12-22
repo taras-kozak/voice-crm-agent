@@ -5,12 +5,14 @@
 /**
  * A synthesizer that "speaks" one utterance at a time. A sentence ends at once unless the
  * test called `speechStandIn.hold()`; then it lasts until `finish()` or a cancel.
+ * After `loseVoice(how)` no sentence starts: each one "fails" at once, or "hangs" with no event.
  * In the page: `window.speechStandIn`.
  */
 export const SPEECH_STAND_IN = `
 (() => {
   const state = {
     held: false,
+    lostVoice: null,
     started: [],
     cancels: 0,
     voices: [
@@ -42,6 +44,12 @@ export const SPEECH_STAND_IN = `
       if (current !== utterance) {
         return;
       }
+      if (state.lostVoice !== null) {
+        if (state.lostVoice === "fails") {
+          fail();
+        }
+        return;
+      }
       state.started.push({ text: utterance.text, voice: utterance.voice?.name ?? null });
       utterance.onstart?.({});
       if (!state.held) {
@@ -56,6 +64,12 @@ export const SPEECH_STAND_IN = `
     }
     current = undefined;
     utterance.onend?.({});
+    pump();
+  };
+  const fail = () => {
+    const failed = current;
+    current = undefined;
+    failed?.onerror?.({ error: "synthesis-failed" });
     pump();
   };
   const synthesis = {
@@ -92,11 +106,9 @@ export const SPEECH_STAND_IN = `
       current?.onboundary?.({ name, charIndex });
     },
     /** The engine gives up on the sentence being spoken. */
-    fail: () => {
-      const failed = current;
-      current = undefined;
-      failed?.onerror?.({ error: "synthesis-failed" });
-      pump();
+    fail,
+    loseVoice: (how) => {
+      state.lostVoice = how;
     },
     finish,
     speaking: () => current?.text ?? null,

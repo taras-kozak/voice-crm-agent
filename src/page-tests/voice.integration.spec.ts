@@ -708,6 +708,80 @@ describe("Given a call in which the agent has just asked a question", () => {
   });
 });
 
+describe("Given a call in which the browser cannot voice the agent's question", () => {
+  const answer = "shall I create this contact";
+  /** What the server got for a question that was only shown, and then for the answer to it. */
+  const questionThenAnswer = ["speech_done:s1:true", `user_text:${answer}`];
+
+  describe("when the voice fails before it starts and the user answers with the question's words", () => {
+    it("then the question still counts as spoken for the server, and the answer reaches it", async () => {
+      const { page, server: started } = await openPage();
+      await page.evaluate('window.speechStandIn.loseVoice("fails")');
+      await agentSaid(started, "s1", QUESTION);
+      expect(started.agents[0]?.speechReports).toEqual([
+        { id: "s1", complete: true, spoken: QUESTION, approximate: false },
+      ]);
+
+      await hear(page, answer, "final");
+
+      expect(await received(page, started)).toEqual(questionThenAnswer);
+    });
+  });
+
+  describe("when the voice never starts, the page gives up on it, and the user answers with the question's words", () => {
+    it("then the answer reaches the server", async () => {
+      const { page, server: started } = await openPage();
+      await page.clock.install();
+      await page.evaluate('window.speechStandIn.loseVoice("hangs")');
+      started.agents[0]?.context.port.say("s1", QUESTION);
+      await pageUntil(page, "window.speechStandIn.speaking() !== null");
+      // Longer than the page waits for a sentence of this length.
+      await page.clock.fastForward(20_000);
+      await until(() => started.agents[0]?.received.includes("speech_done:s1:true") === true);
+
+      await hear(page, answer, "final");
+
+      expect(await received(page, started)).toEqual(questionThenAnswer);
+    });
+  });
+
+  describe("when the voice fails in the middle of the question and the recognizer returns the question", () => {
+    it("then it is taken for the agent's echo: nothing is sent", async () => {
+      const { page, server: started } = await openPage();
+      await agentSpeaks(page, started, "s1", QUESTION);
+      await page.evaluate("window.speechStandIn.fail()");
+      await until(() => started.agents[0]?.received.includes("speech_done:s1:true") === true);
+
+      await hear(page, answer, "final");
+
+      expect(await received(page, started)).toEqual(["speech_done:s1:true"]);
+    });
+  });
+
+  describe("when the voice fails for a question that waited behind a spoken sentence", () => {
+    it("then the late echo of the spoken sentence is still dropped, and the answer still passes", async () => {
+      const { page, server: started } = await openPage();
+      // Too short to be known as an echo by a piece of it: only as the last sentence spoken.
+      const spoken = "One moment please.";
+      await agentSpeaks(page, started, "s1", spoken);
+      started.agents[0]?.context.port.say("s2", QUESTION);
+      await page.locator(`#${ids.transcript} li`).filter({ hasText: QUESTION }).waitFor();
+      await page.evaluate('window.speechStandIn.loseVoice("fails")');
+      await page.evaluate("window.speechStandIn.finish()");
+      await until(() => started.agents[0]?.received.includes("speech_done:s2:true") === true);
+
+      await hear(page, "one moment please", "final");
+      await hear(page, answer, "final");
+
+      expect(await received(page, started)).toEqual([
+        "speech_done:s1:true",
+        "speech_done:s2:true",
+        `user_text:${answer}`,
+      ]);
+    });
+  });
+});
+
 describe("Given a call in which the agent works in silence", () => {
   describe("when the user says a correction", () => {
     it("then the server receives it as the user's words, with no interrupt before it", async () => {

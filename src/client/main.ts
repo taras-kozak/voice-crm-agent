@@ -229,8 +229,8 @@ function refuse(type: keyof typeof REFUSALS, videoUrl?: string): void {
 
 function sayAloud(id: string, text: string): void {
   const line = transcript.add("agent", text);
-  speaker.say(text, (result) => {
-    if (speaker.audible) {
+  speaker.say(text, (result, aloud) => {
+    if (aloud) {
       voice.sentenceEnded(result.spoken);
     }
     // Only an interruption shortens the line. A sentence the end of the call cut off stays whole:
