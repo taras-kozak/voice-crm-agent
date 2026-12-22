@@ -1,0 +1,503 @@
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { loadConfig } from "../src/server/config.ts";
+
+// Runs the deploy scripts themselves. Only the programs that reach another system or change this
+// one are stand-ins: docker, ssh, gh and sudo. So is flock, which macOS does not have. ssh-keygen
+// is the real one behind a stand-in that writes down where the key goes.
+
+const repository = fileURLToPath(new URL("..", import.meta.url));
+const FIRST = "1".repeat(40);
+const SECOND = "2".repeat(40);
+const THIRD = "3".repeat(40);
+const SETTINGS = { ACCESS_CODE: "a-code-of-twenty-characters", DEMO_HOST: "demo.example" };
+
+// Writes down each request. `compose run` does what the container would do with the server's
+// settings: runs the given code on this repository's sources, with the values of `.env`.
+const DOCKER = `#!/usr/bin/env bash
+echo "$*" >>"$HOME/docker.log"
+if [[ "$1 $2" == "compose up" ]]; then
+  cp .env "$HOME/started.env"
+  exit "\${UP_EXIT:-0}"
+fi
+if [[ "$1 $2" == "compose run" ]]; then
+  set -a; . ./.env; HOST=0.0.0.0; set +a
+  code="\${@: -1}"
+  exec node --input-type=module -e "\${code//\\/app\\//$REPOSITORY}"
+fi
+`;
+
+let home: string;
+let bin: string;
+
+function run(script: string, args: string[], env: Record<string, string>, input?: Buffer | string) {
+  const { status, stdout, stderr } = spawnSync(join(repository, "deploy", script), args, {
+    env: {
+      PATH: `${bin}:${process.env["PATH"] ?? ""}`,
+      HOME: home,
+      REPOSITORY: repository,
+      ...env,
+    },
+    input: input ?? "",
+    encoding: "utf8",
+  });
+  return { status, stdout, stderr };
+}
+
+async function standIn(name: string, source: string): Promise<void> {
+  await writeFile(join(bin, name), source);
+  await chmod(join(bin, name), 0o755);
+}
+
+async function fileInHome(path: string): Promise<string | undefined> {
+  return readFile(join(home, path), "utf8").catch(() => undefined);
+}
+
+beforeEach(async () => {
+  home = await mkdtemp(join(tmpdir(), "deploy-"));
+  bin = join(home, "bin");
+  await mkdir(bin);
+});
+
+afterEach(async () => {
+  await rm(home, { recursive: true, force: true });
+});
+
+describe("Given the machine's deploy program", () => {
+  beforeEach(async () => {
+    await standIn("docker", DOCKER);
+    await standIn("flock", '#!/usr/bin/env bash\nexit "${FLOCK_EXIT:-0}"\n');
+  });
+
+  function request(command: string, input?: Buffer | string, env: Record<string, string> = {}) {
+    return run("remote-deploy.sh", [], { SSH_ORIGINAL_COMMAND: command, ...env }, input);
+  }
+
+  function archive(): Buffer {
+    return spawnSync("tar", ["-czf", "-", "-C", repository, "compose.yaml"]).stdout;
+  }
+
+  function sendSources(commit: string) {
+    return request(`source ${commit}`, archive());
+  }
+
+  function settings(values: Record<string, string>) {
+    return run("settings.sh", [], values);
+  }
+
+  function deploy(commit: string, values: Record<string, string>, env?: Record<string, string>) {
+    sendSources(commit);
+    return request(`start ${commit}`, settings(values).stdout, env);
+  }
+
+  async function started(): Promise<boolean> {
+    return ((await fileInHome("docker.log")) ?? "").includes("compose up");
+  }
+
+  describe("when a commit and its settings arrive", () => {
+    it("then the server starts with every value as it was set", async () => {
+      const values = { ...SETTINGS, ANTHROPIC_API_KEY: 'k$HOME "x"', DAILY_TOKEN_BUDGET: "0" };
+
+      expect(deploy(FIRST, values).status).toBe(0);
+
+      const env = (await fileInHome("started.env")) ?? "";
+      expect(env).toContain(`ANTHROPIC_API_KEY='k$HOME "x"'\n`);
+      expect(env).toContain("DAILY_TOKEN_BUDGET='0'\n");
+      expect(env).toContain(`DEMO_HOST='${SETTINGS.DEMO_HOST}'\n`);
+      expect(env).not.toContain("VIDEO_URL");
+      expect(await fileInHome("voice-crm-agent/DEPLOYED_COMMIT")).toBe(`${FIRST}\n`);
+      // They hold the access code and the Claude key: no other user of the machine may read them.
+      expect((await stat(join(home, "voice-crm-agent/.env"))).mode & 0o777).toBe(0o600);
+    });
+  });
+
+  describe("when a setting cannot be used", () => {
+    it.each([
+      ["VIDEO_URL", "https://video.example/it's"],
+      ["VIDEO_URL", "https://video.example/\nHOST=x"],
+      ["VIDEO_URL", "https://video.example/\\"],
+      ["DEMO_HOST", "Demo.Example"],
+      ["DEMO_HOST", "https://demo.example"],
+      ["DEMO_HOST", ""],
+    ])("then the workflow has nothing to send: %s=%j", (name, value) => {
+      const refused = settings({ ...SETTINGS, [name]: value });
+
+      expect(refused.status).not.toBe(0);
+      expect(refused.stderr).toContain(name);
+    });
+  });
+
+  describe("when the new version replaces the running one", () => {
+    // Without the build, Compose would start the image of the version before and report success.
+    it("then it was built, then read its settings, and has to become healthy", async () => {
+      deploy(FIRST, SETTINGS);
+
+      const calls = ((await fileInHome("docker.log")) ?? "").split("\n");
+      expect(calls[0]).toMatch(/^compose build/);
+      expect(calls[1]).toMatch(/^compose run/);
+      expect(calls[2]).toMatch(/^compose up .*--wait( |$)/);
+    });
+  });
+
+  describe("when another deploy is still running on the machine", () => {
+    it("then this one changes nothing", async () => {
+      sendSources(FIRST);
+
+      const second = request(`start ${FIRST}`, settings(SETTINGS).stdout, { FLOCK_EXIT: "1" });
+
+      expect(second.status).not.toBe(0);
+      expect(await fileInHome("docker.log")).toBeUndefined();
+      expect(await fileInHome("voice-crm-agent.next/.env")).toBeUndefined();
+    });
+
+    it("then the sources it is building from are not replaced", async () => {
+      sendSources(FIRST);
+
+      const second = request(`source ${SECOND}`, archive(), { FLOCK_EXIT: "1" });
+
+      expect(second.status).not.toBe(0);
+      expect(await fileInHome("voice-crm-agent.next/DEPLOYED_COMMIT")).toBe(`${FIRST}\n`);
+    });
+  });
+
+  describe("when a connection stalls before everything arrived", () => {
+    // Stands for the stall: what the program has not read when it asks for the lock is what it
+    // would wait for while it holds up every other deploy.
+    beforeEach(async () => {
+      await standIn("flock", '#!/usr/bin/env bash\nwc -c >"$HOME/unread"\n');
+    });
+
+    it("then sources on their way do not hold up other deploys", async () => {
+      sendSources(FIRST);
+
+      expect(Number(await fileInHome("unread"))).toBe(0);
+    });
+
+    it("then settings on their way do not hold up other deploys", async () => {
+      sendSources(FIRST);
+      await rm(join(home, "unread"));
+
+      request(`start ${FIRST}`, settings(SETTINGS).stdout);
+
+      expect(Number(await fileInHome("unread"))).toBe(0);
+    });
+  });
+
+  describe("when the connection breaks between two settings", () => {
+    it("then nothing starts", async () => {
+      sendSources(FIRST);
+
+      const cut = request(`start ${FIRST}`, "ACCESS_CODE='a-code-of-twenty-characters'\n");
+
+      expect(cut.status).not.toBe(0);
+      expect(await started()).toBe(false);
+      expect(await fileInHome("voice-crm-agent.next/.env")).toBeUndefined();
+    });
+  });
+
+  describe("when the server cannot read a setting", () => {
+    it("then the running containers are not replaced", async () => {
+      const refused = deploy(FIRST, { ...SETTINGS, DAILY_TOKEN_BUDGET: "2M" });
+
+      expect(refused.status).not.toBe(0);
+      expect(refused.stderr).toContain("DAILY_TOKEN_BUDGET");
+      expect(await started()).toBe(false);
+    });
+  });
+
+  describe("when a new version does not become healthy", () => {
+    it("then the last healthy one stays the current one", async () => {
+      deploy(FIRST, SETTINGS);
+
+      expect(deploy(SECOND, SETTINGS, { UP_EXIT: "1" }).status).not.toBe(0);
+
+      expect(await fileInHome("voice-crm-agent/DEPLOYED_COMMIT")).toBe(`${FIRST}\n`);
+    });
+
+    it("then the version after it can still be deployed", async () => {
+      deploy(FIRST, SETTINGS, { UP_EXIT: "1" });
+
+      expect(deploy(SECOND, SETTINGS).status).toBe(0);
+
+      expect(await fileInHome("voice-crm-agent/DEPLOYED_COMMIT")).toBe(`${SECOND}\n`);
+    });
+  });
+
+  describe("when a second version replaces the first", () => {
+    it("then the first is kept without its secrets", async () => {
+      deploy(FIRST, { ...SETTINGS, ANTHROPIC_API_KEY: "a-key" });
+      deploy(SECOND, SETTINGS);
+
+      expect(await fileInHome("voice-crm-agent/DEPLOYED_COMMIT")).toBe(`${SECOND}\n`);
+      expect(await fileInHome("voice-crm-agent.previous/DEPLOYED_COMMIT")).toBe(`${FIRST}\n`);
+      expect(await fileInHome("voice-crm-agent.previous/.env")).toBeUndefined();
+    });
+  });
+
+  describe("when a third version replaces the second", () => {
+    it("then only the second is kept, without its secrets", async () => {
+      for (const commit of [FIRST, SECOND, THIRD]) {
+        deploy(commit, SETTINGS);
+      }
+
+      expect(await fileInHome("voice-crm-agent.previous/DEPLOYED_COMMIT")).toBe(`${SECOND}\n`);
+      const kept = await readdir(join(home, "voice-crm-agent.previous"), { recursive: true });
+      expect(kept.filter((path) => basename(path) === ".env")).toEqual([]);
+    });
+  });
+
+  describe("when a start names another commit than the one unpacked", () => {
+    it("then nothing starts", async () => {
+      sendSources(FIRST);
+
+      expect(request(`start ${SECOND}`, settings(SETTINGS).stdout).status).not.toBe(0);
+      expect(await started()).toBe(false);
+    });
+  });
+
+  describe("when an archive is cut short", () => {
+    it("then nothing of it stays on the machine", async () => {
+      expect(request(`source ${FIRST}`, archive().subarray(0, 200)).status).not.toBe(0);
+
+      expect(
+        (await readdir(home)).filter((name) => /^(release|voice-crm-agent)/.test(name)),
+      ).toEqual([]);
+    });
+  });
+
+  describe("when the key asks for anything else", () => {
+    it.each(["", "bash", "start", "source abc", `start; id ${FIRST}`, `source ${FIRST}x`])(
+      "then %j is refused",
+      (command) => {
+        // With sources that would unpack, so that only the request itself can be refused.
+        expect(request(command, archive()).status).toBe(2);
+      },
+    );
+  });
+});
+
+describe("Given the script that prepares a machine", () => {
+  const DEPLOY_KEY = "ssh-ed25519 AAAA deploy";
+
+  beforeEach(async () => {
+    // `tee` really runs, with its own flags, but on a file in this test's home.
+    await standIn(
+      "sudo",
+      `#!/usr/bin/env bash
+echo "$*" >>"$HOME/sudo.log"
+if [[ "$1" == "tee" ]]; then "\${@/#\\/*/$HOME/authorized_keys}"; fi
+`,
+    );
+  });
+
+  // What the last requests to sudo that name an owner or a mode for this path leave it with.
+  function rightsOn(path: string, calls: string) {
+    const about = calls.split("\n").filter((call) => {
+      const target = call.split(" ").at(-1) ?? "";
+      return (
+        target === path || (/ (?:-R|--recursive) /.test(call) && path.startsWith(`${target}/`))
+      );
+    });
+    const last = (pattern: RegExp) =>
+      about.flatMap((call) => pattern.exec(call)?.[1] ?? []).at(-1) ?? "";
+    return {
+      owner: last(/(?:--owner |^chown (?:-\S+ )*)(\w+)/),
+      // Only a number that says so rules it out: not a missing mode, nor one such as "g+w".
+      othersMayWrite: !/^[0-7]?[0-7][0145][0145]$/.test(last(/(?:--mode |^chmod (?:-\S+ )*)(\S+)/)),
+    };
+  }
+
+  describe("when a deploy key is allowed", () => {
+    it("then that key can run only the deploy program", async () => {
+      // No exit status here: the script ends by reading the host key of a machine with sshd.
+      run("setup-machine.sh", [DEPLOY_KEY], {});
+
+      const calls = (await fileInHome("sudo.log")) ?? "";
+      const program = /^install .*remote-deploy\.sh (\S+)$/m.exec(calls)?.[1];
+      const allowed = (await fileInHome("authorized_keys")) ?? "";
+      expect(allowed.endsWith(` ${DEPLOY_KEY}\n`)).toBe(true);
+      expect(allowed.replace(` ${DEPLOY_KEY}\n`, "").split(",").toSorted()).toEqual([
+        `command="${program}"`,
+        "restrict",
+      ]);
+    });
+
+    // Whoever can change one of these gets past the forced command, and so gets the machine.
+    it("then the program and the key list belong to root, and nobody else can write to them", async () => {
+      run("setup-machine.sh", [DEPLOY_KEY], {});
+
+      const calls = (await fileInHome("sudo.log")) ?? "";
+      const program = /^install .*remote-deploy\.sh (\S+)$/m.exec(calls)?.[1] ?? "";
+      const keyList = /^tee (\S+)$/m.exec(calls)?.[1] ?? "";
+      for (const path of [program, keyList, dirname(keyList)]) {
+        expect({ path, ...rightsOn(path, calls) }).toEqual({
+          path,
+          owner: "root",
+          othersMayWrite: false,
+        });
+      }
+    });
+  });
+
+  describe("when another deploy key is allowed later", () => {
+    it("then the old key no longer works", async () => {
+      run("setup-machine.sh", [DEPLOY_KEY], {});
+      run("setup-machine.sh", ["ssh-ed25519 BBBB deploy"], {});
+
+      const allowed = (await fileInHome("authorized_keys")) ?? "";
+      expect(allowed).toContain("ssh-ed25519 BBBB deploy\n");
+      expect(allowed).not.toContain(DEPLOY_KEY);
+    });
+  });
+
+  describe("when a second key hides behind a line break", () => {
+    it("then the machine is left as it was", async () => {
+      const refused = run("setup-machine.sh", [`${DEPLOY_KEY}\nssh-ed25519 BBBB`], {});
+
+      expect(refused.status).not.toBe(0);
+      expect(await fileInHome("sudo.log")).toBeUndefined();
+    });
+  });
+});
+
+describe("Given the script that connects a machine to GitHub", () => {
+  const HOST_KEY = "ssh-ed25519 AAAA";
+
+  function connect(
+    env: Record<string, string>,
+    demoHost = SETTINGS.DEMO_HOST,
+    sshOptions: string[] = [],
+  ) {
+    return run("connect-github.sh", ["admin@machine", demoHost, ...sshOptions], env);
+  }
+
+  function publicKeyIn(text: string | undefined): string | undefined {
+    return /ssh-ed25519 [A-Za-z0-9+/=]+/.exec(text ?? "")?.[0];
+  }
+
+  beforeEach(async () => {
+    // With ADMIN_KEY, the machine lets in only who offers that key.
+    await standIn(
+      "ssh",
+      `#!/usr/bin/env bash
+if [[ "$1" == "-G" ]]; then
+  if [[ "$*" =~ -p\\ ([0-9]+) ]]; then port="\${BASH_REMATCH[1]}"; fi
+  printf 'hostname 203.0.113.7\\nport %s\\n' "\${port:-22}"
+  exit
+fi
+cat >/dev/null
+if [[ -n "\${ADMIN_KEY:-}" && "$*" != *"-i $ADMIN_KEY "* ]]; then exit 255; fi
+echo reached >>"$HOME/machine.log"
+printf '%s' "\${@: -1}" >"$HOME/machine.command"
+echo "Ready."
+echo "${HOST_KEY}"
+`,
+    );
+    await standIn(
+      "ssh-keygen",
+      `#!/usr/bin/env bash
+if [[ "$*" =~ -f\\ ([^ ]+) ]]; then printf '%s' "\${BASH_REMATCH[1]}" >"$HOME/key.path"; fi
+PATH="\${PATH#*:}"
+exec ssh-keygen "$@"
+`,
+    );
+    // Keeps each value as `github/<secret|variable>/<name>`, private as ssh-keygen wants a key.
+    // Refuses one that is not for the `demo` environment of this repository. GH_EXIT is about that
+    // environment alone: the repository's own secrets can still be listed.
+    await standIn(
+      "gh",
+      `#!/usr/bin/env bash
+if [[ "$1 $2" == "repo view" ]]; then echo owner/demo; exit; fi
+if [[ "$1 $2" == "secret list" ]]; then
+  if [[ "$*" == *"--env demo"* ]]; then exit "\${GH_EXIT:-0}"; fi
+  exit
+fi
+kind="$1"; name="$3"; shift 3
+while (($#)); do declare "\${1#--}=$2"; shift 2 || exit 1; done
+if [[ "$env $repo" != "demo owner/demo" ]]; then exit 1; fi
+umask 077
+mkdir -p "$HOME/github/$kind"
+if [[ -n "\${body+set}" ]]; then printf '%s' "$body"; else cat; fi >"$HOME/github/$kind/$name"
+`,
+    );
+  });
+
+  describe("when both the machine and GitHub can be reached", () => {
+    it("then GitHub gets the address that ssh used", async () => {
+      expect(connect({}).status).toBe(0);
+
+      expect(await fileInHome("github/variable/DEPLOY_HOST")).toBe("203.0.113.7");
+    });
+
+    it("then GitHub and the machine hold keys that fit each other", async () => {
+      connect({});
+
+      const held = spawnSync(
+        "ssh-keygen",
+        ["-y", "-P", "", "-f", join(home, "github/secret/DEPLOY_SSH_KEY")],
+        {
+          encoding: "utf8",
+        },
+      );
+      expect(held.status).toBe(0);
+      expect(publicKeyIn(held.stdout)).toBe(publicKeyIn(await fileInHome("machine.command")));
+      expect(await fileInHome("github/secret/DEPLOY_HOST_KEY")).toBe(HOST_KEY);
+    });
+
+    it("then the private key does not stay on the maintainer's computer", async () => {
+      expect(connect({}).status).toBe(0);
+
+      const key = (await fileInHome("key.path")) ?? "";
+      expect(key).not.toBe("");
+      expect(existsSync(key)).toBe(false);
+    });
+
+    // The link is shown only once: with another code in it, reviewers stay out of a green deploy.
+    it("then the printed link opens the demo that GitHub will deploy", async () => {
+      const [, origin, code] = /(\S+)\/#code=(\S+)/.exec(connect({}).stdout) ?? [];
+
+      expect(origin).toBe(`https://${SETTINGS.DEMO_HOST}`);
+      expect(await fileInHome("github/secret/ACCESS_CODE")).toBe(code);
+      expect(loadConfig({ HOST: "0.0.0.0", ACCESS_CODE: code }).accessCode).toBe(code);
+      expect(await fileInHome("github/variable/DEMO_HOST")).toBe(SETTINGS.DEMO_HOST);
+    });
+  });
+
+  describe("when the machine lets the maintainer in only with a key they name", () => {
+    it("then it is prepared with that key", async () => {
+      const options = ["-i", "/keys/machine"];
+
+      expect(connect({ ADMIN_KEY: "/keys/machine" }, SETTINGS.DEMO_HOST, options).status).toBe(0);
+
+      expect(publicKeyIn(await fileInHome("machine.command"))).toBeDefined();
+    });
+  });
+
+  describe("when the public host name is not one a browser would send", () => {
+    it("then the machine is left as it was", async () => {
+      expect(connect({}, "Demo.Example").status).not.toBe(0);
+      expect(await fileInHome("machine.log")).toBeUndefined();
+    });
+  });
+
+  describe("when the machine answers on a port the workflow does not use", () => {
+    it("then the machine is left as it was", async () => {
+      expect(connect({}, SETTINGS.DEMO_HOST, ["-p", "2222"]).status).not.toBe(0);
+      expect(await fileInHome("machine.log")).toBeUndefined();
+    });
+  });
+
+  describe("when GitHub's environment cannot be opened", () => {
+    it("then the machine keeps its old deploy key", async () => {
+      expect(connect({ GH_EXIT: "1" }).status).not.toBe(0);
+      expect(await fileInHome("machine.log")).toBeUndefined();
+    });
+  });
+});

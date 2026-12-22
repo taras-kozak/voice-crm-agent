@@ -1,0 +1,109 @@
+# Deploys the demo to its machine on every push to main: sends the sources and the server's
+# .env over SSH, lets the machine build and start the containers, then asks the public health
+# address whether the server answers.
+#
+# Everything it needs is in the `demo` environment, which only the main branch may deploy to
+# (docs/deploy.md says how to fill it):
+#   secrets    DEPLOY_SSH_KEY      the deploy key's private half
+#              DEPLOY_HOST_KEY     the machine's host key ("ssh-ed25519 AAAA…")
+#              ACCESS_CODE         20 or more random characters; the reviewers' link carries it
+#              ANTHROPIC_API_KEY   optional: without it every call needs the visitor's own key
+#   variables  DEPLOY_HOST         the machine's address
+#              DEMO_HOST           the public host name, for example 203-0-113-7.sslip.io
+#              VIDEO_URL           optional: the recorded demo, shown when the budget is spent
+#              DAILY_TOKEN_BUDGET  optional: tokens per day on the server's key
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: demo
+    timeout-minutes: 30
+    env:
+      DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+      DEMO_HOST: ${{ vars.DEMO_HOST }}
+    steps:
+      - name: Check the settings
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+          ACCESS_CODE: ${{ secrets.ACCESS_CODE }}
+        run: |
+          set -euo pipefail
+          for name in DEPLOY_HOST DEMO_HOST DEPLOY_SSH_KEY DEPLOY_HOST_KEY ACCESS_CODE; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set in the demo environment."
+              exit 1
+            fi
+          done
+
+      - name: Check out the pushed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up SSH with the pinned host key
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/ssh"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/ssh/key"
+          printf '%s %s\n' "$DEPLOY_HOST" "$DEPLOY_HOST_KEY" > "$RUNNER_TEMP/ssh/known_hosts"
+          # An unknown or changed host key ends the run: nothing is ever accepted on first sight.
+          cat > "$RUNNER_TEMP/ssh/config" <<CONFIG
+          Host machine
+            HostName $DEPLOY_HOST
+            User deploy
+            IdentityFile $RUNNER_TEMP/ssh/key
+            IdentitiesOnly yes
+            BatchMode yes
+            ServerAliveInterval 30
+            StrictHostKeyChecking yes
+            UserKnownHostsFile $RUNNER_TEMP/ssh/known_hosts
+          CONFIG
+
+      - name: Send the sources
+        run: |
+          set -euo pipefail
+          git archive --format=tar.gz HEAD |
+            ssh -F "$RUNNER_TEMP/ssh/config" machine "source $GITHUB_SHA"
+
+      - name: Send the settings and start
+        env:
+          ACCESS_CODE: ${{ secrets.ACCESS_CODE }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          VIDEO_URL: ${{ vars.VIDEO_URL }}
+          DAILY_TOKEN_BUDGET: ${{ vars.DAILY_TOKEN_BUDGET }}
+        run: |
+          set -euo pipefail
+          # The values travel on the connection's input: never as an argument, never in a log.
+          # Collected before the connection opens, so a refused value starts nothing.
+          settings="$(deploy/settings.sh)"
+          printf '%s\n' "$settings" |
+            ssh -F "$RUNNER_TEMP/ssh/config" machine "start $GITHUB_SHA"
+
+      - name: Ask the public health address
+        run: |
+          curl --fail --silent --show-error --max-time 10 \
+            --retry 12 --retry-delay 5 --retry-all-errors \
+            "https://$DEMO_HOST/healthz"
+
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/ssh"

@@ -1,0 +1,7 @@
+# HTTPS for the demo. Caddy gets and renews the certificate by itself; browsers give the
+# microphone only to a page served over HTTPS. WebSocket traffic passes through as it is.
+{$DEMO_HOST} {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy app:3000
+}

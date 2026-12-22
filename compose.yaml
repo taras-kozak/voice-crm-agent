@@ -1,0 +1,50 @@
+# The demo on one machine: the server, and Caddy in front of it for HTTPS. The folder's `.env`
+# (written by the deploy workflow) holds ACCESS_CODE and DEMO_HOST, and may hold
+# ANTHROPIC_API_KEY, VIDEO_URL and DAILY_TOKEN_BUDGET. See docs/deploy.md.
+name: voice-crm-agent
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    # Reaps the processes Chromium leaves behind.
+    init: true
+    # Chromium keeps page memory in /dev/shm; Docker's default of 64 MB crashes tabs.
+    shm_size: 1gb
+    security_opt:
+      # Chromium's sandbox makes user namespaces, which Docker's default profile forbids. This
+      # is Playwright's profile: Docker's default plus those system calls. The other way,
+      # `--no-sandbox`, is what this project refuses.
+      - seccomp=./deploy/seccomp_profile.json
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3000"
+      ALLOWED_ORIGINS: https://${DEMO_HOST:?Set DEMO_HOST in .env to the public host name}
+    # No published port: only Caddy reaches the server.
+    expose:
+      - "3000"
+
+  caddy:
+    build: deploy/caddy
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DEMO_HOST: ${DEMO_HOST:?Set DEMO_HOST in .env to the public host name}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  # Made once by deploy/setup-machine.sh and never by Compose, so `docker compose down -v`
+  # cannot delete the certificate: the certificate authority limits how often it issues one.
+  caddy_data:
+    external: true
+  caddy_config:
+    external: true

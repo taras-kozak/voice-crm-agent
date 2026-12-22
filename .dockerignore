@@ -1,0 +1,20 @@
+# Everything the image does not need, and everything that must never be in it.
+.git
+.github
+.claude
+.codegraph
+.env
+.env.*
+!.env.example
+node_modules
+public/build
+tmp
+docs
+openspec
+coverage
+test-results
+playwright-report
+*.log
+Dockerfile
+compose.yaml
+deploy

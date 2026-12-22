@@ -1,0 +1,142 @@
+# Deploying the demo
+
+The demo runs on one machine: the server in a container, and Caddy in front of it for HTTPS.
+A push to `main` deploys it through `.github/workflows/deploy.yml`.
+
+```
+push to main ─▶ GitHub Actions ──SSH (deploy key, pinned host key)──▶ machine
+                  sources as a tar.gz, then the .env                    │
+                                                                        ▼
+                                              docker compose build, then up --wait
+browser ──HTTPS / WSS──▶ caddy :443 ──▶ app :3000 ──▶ Chromium ──▶ the CRM
+```
+
+## What is in the repository
+
+| File                           | What it is                                                                                 |
+| ------------------------------ | ------------------------------------------------------------------------------------------ |
+| `Dockerfile`                   | The server's image: the Playwright image (Chromium and its libraries) with the pinned Node |
+| `compose.yaml`                 | The two containers; only Caddy has published ports                                         |
+| `deploy/caddy/`                | Caddy's image: automatic HTTPS for `DEMO_HOST`, everything passed to the server            |
+| `deploy/seccomp_profile.json`  | Playwright's seccomp profile, so Chromium's sandbox works in the container                 |
+| `deploy/setup-machine.sh`      | Run on a machine once: the `deploy` user and what its key may do                           |
+| `deploy/remote-deploy.sh`      | The one program the deploy key may run on the machine                                      |
+| `deploy/settings.sh`           | Prints the server's `.env` from the GitHub environment, for the workflow to send           |
+| `deploy/connect-github.sh`     | Run by the maintainer once per machine: the deploy key and the GitHub environment          |
+| `.github/workflows/deploy.yml` | The deploy                                                                                 |
+
+## The sandbox stays on
+
+Chromium renders pages that hold text written by strangers, so it runs with its sandbox, as a
+user who is not root (`pwuser`), and without `--no-sandbox`. The sandbox makes user namespaces,
+which Docker's default seccomp profile forbids. `deploy/seccomp_profile.json` is Playwright's
+profile (`utils/docker/seccomp_profile.json` in `microsoft/playwright`): Docker's default plus
+`clone`, `setns` and `unshare`. To update it, copy the file again from the Playwright version in
+`package.json`.
+
+To see that the browser works in the image, on any machine with Docker:
+
+```sh
+docker build -t voice-crm-agent .
+docker run --rm --init --shm-size=1g --security-opt seccomp=deploy/seccomp_profile.json \
+  -e HOST=127.0.0.1 voice-crm-agent node scripts/check-live.ts
+```
+
+`check-live.ts` creates a contact in the public CRM demo, checks the stored record and deletes
+it. The image listens on the network, which needs an access code; the check opens no port, so
+it runs with a local `HOST`. A Chromium without a working sandbox does not start, and the check
+fails at its first line.
+
+## Connecting a machine
+
+The machine needs Docker with the Compose plugin, ports 80 and 443 open, and a host name that
+points at it (`<address with dashes>.sslip.io` needs no account). SSH must answer on port 22 at
+an address GitHub can reach. The repository needs a `demo` environment that accepts deploys from
+`main` only (Settings, Environments, "Deployment branches and tags"): the script fills it, and
+neither creates it nor checks that rule. Then, in your own terminal:
+
+```sh
+deploy/connect-github.sh opc@203.0.113.7 203-0-113-7.sslip.io -i ~/.config/voice-crm-agent/oci_ed25519
+```
+
+It asks nothing. It makes a deploy key, prepares the machine and fills the `demo` environment
+of the repository on GitHub:
+
+| Name              | Kind     | Value                                                            |
+| ----------------- | -------- | ---------------------------------------------------------------- |
+| `DEPLOY_SSH_KEY`  | secret   | the deploy key's private half; it exists nowhere else afterwards |
+| `DEPLOY_HOST_KEY` | secret   | the machine's host key, read on the machine itself               |
+| `ACCESS_CODE`     | secret   | 32 random characters                                             |
+| `DEPLOY_HOST`     | variable | the machine's address                                            |
+| `DEMO_HOST`       | variable | the public host name                                             |
+
+The last lines it prints are the reviewers' link, `https://<host>/#code=<code>`. The code is
+shown only there: keep the link. To change the code, set the secret again and deploy:
+
+```sh
+code="$(openssl rand -hex 16)"; printf '%s' "$code" | gh secret set ACCESS_CODE --env demo
+echo "https://<host>/#code=$code"
+```
+
+Optional settings, set by hand:
+
+```sh
+gh secret set ANTHROPIC_API_KEY --env demo          # asks for the value
+gh variable set VIDEO_URL --env demo --body "https://…"
+gh variable set DAILY_TOKEN_BUDGET --env demo --body 2000000
+```
+
+Without `ANTHROPIC_API_KEY` the server starts with no credential of its own, and every call
+needs the visitor's own Claude key, entered on the page. With it, make the key for this demo
+alone and give it a spending limit at the provider.
+
+Because the environment accepts deploys from `main` only, a workflow on another branch cannot
+read its secrets.
+
+## What the deploy key can do
+
+The `deploy` user is in the `docker` group, which is as good as root on the machine. So its key
+is held to one program: in `authorized_keys` the key has a forced command and `restrict`, which
+means no shell, no forwarding, and whatever the client asks for arrives as text for
+`remote-deploy.sh` to read. That program knows two requests: unpack a source archive, and write
+the `.env` and start the containers.
+
+This narrows what the key does by accident; it does not contain a stolen one. A deploy brings its
+own `compose.yaml`, so whoever holds the key can start a container that mounts the machine's
+disk, and is root from there. Treat the key as root's. If it leaks, a new key is not enough:
+rebuild the machine, connect it again, and replace the access code and the Claude key.
+
+The workflow accepts the machine only by the host key in `DEPLOY_HOST_KEY`. If the machine is
+replaced, run `connect-github.sh` for the new one; it replaces every value.
+
+A push does not update `remote-deploy.sh` on the machine: that copy belongs to root, and only
+`setup-machine.sh` installs it. After a change to that file, run `connect-github.sh` again before the next
+deploy. It also makes a new access code, so the reviewers' link changes.
+
+## Deploying
+
+Push to `main`, or run the workflow by hand from the Actions tab. It:
+
+1. checks that the environment is filled;
+2. sends the pushed commit as an archive; the machine unpacks it next to the running version;
+3. sends the `.env` on the connection's input. The machine checks that it arrived whole, builds
+   the images and has the new server read its settings; until then the running version stays up.
+   Then `docker compose up --wait` replaces the containers, and fails when the server does not
+   become healthy;
+4. asks `https://<host>/healthz`, from outside.
+
+In the deploy user's home, `voice-crm-agent` is the last version that became healthy,
+`voice-crm-agent.previous` the one before it (without its `.env`), and `voice-crm-agent.next` one
+that is still being deployed or that failed. A version that fails only after its containers
+started leaves the demo down. To go back, revert the commit on `main`.
+
+## On the machine
+
+```sh
+sudo -u deploy cat /home/deploy/voice-crm-agent/DEPLOYED_COMMIT
+docker ps
+docker logs --tail 100 voice-crm-agent-app-1
+docker exec voice-crm-agent-app-1 node scripts/check-live.ts
+```
+
+The server writes one JSON line per event.
