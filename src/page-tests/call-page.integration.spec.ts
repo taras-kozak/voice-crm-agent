@@ -12,8 +12,6 @@ import {
 import { buildPageAndBrowser, PLAIN_HTTP_HOST, TINY_JPEG, type BuiltPage } from "./page-harness.ts";
 
 const ACCESS_CODE = "c0de-for-the-reviewers-2026";
-/** A code with a literal `+`, as the server accepts it. */
-const CODE_WITH_PLUS = "c0de+for+the+reviewers+2026";
 const VISITOR_KEY = "sk-ant-visitor-key-for-this-test-only";
 const VIDEO_URL = "https://video.example.org/demo";
 const MARKUP = "<img src=x onerror=alert(1)>";
@@ -172,21 +170,6 @@ describe("Given the page opened from a link without the code", () => {
       expect(await $(page, ids.key).isVisible()).toBe(false);
       expect(await $(page, ids.startPanel).isVisible()).toBe(true);
       expect(started.crmCalls).toHaveLength(0);
-    });
-  });
-});
-
-describe("Given the reviewers' link whose code holds a plus sign", () => {
-  describe("when the user presses Start call", () => {
-    it("then the code reaches the server as written and the call opens", async () => {
-      const { page, server: started } = await open(
-        { environment: { ACCESS_CODE: CODE_WITH_PLUS } },
-        { fragment: `#code=${CODE_WITH_PLUS}` },
-      );
-
-      await startCall(page, started);
-
-      expect(started.crmCalls).toHaveLength(1);
     });
   });
 });

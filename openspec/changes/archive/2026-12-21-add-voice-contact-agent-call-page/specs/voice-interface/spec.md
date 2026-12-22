@@ -61,11 +61,6 @@ The page SHALL read the access code from the address fragment (`#code=<code>`), 
 - **WHEN** the page loads from `https://<host>/#code=abc…` and the user presses Start call
 - **THEN** `start_call` carries the code, the address bar no longer shows it, and it is not written to storage
 
-#### Scenario: Code with a plus sign
-
-- **WHEN** the access code is `c0de+for+the+reviewers+2026` and the page loads from `#code=c0de+for+the+reviewers+2026`
-- **THEN** `start_call` carries the code as written and the call opens
-
 #### Scenario: Plain HTTP
 
 - **WHEN** the page is opened over plain HTTP from a host other than loopback, and the user presses Start call

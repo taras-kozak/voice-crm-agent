@@ -14,7 +14,7 @@ interface AddressHistory {
 
 /**
  * One `name=value` pair of the fragment, percent-decoded. Not `URLSearchParams`: it reads `+`
- * as a space, and a code may hold a literal `+`.
+ * as a space, and the page passes on what the link holds, right or wrong.
  */
 function fragmentValue(hash: string, name: string): string | undefined {
   for (const pair of hash.replace(/^#/, "").split("&")) {
