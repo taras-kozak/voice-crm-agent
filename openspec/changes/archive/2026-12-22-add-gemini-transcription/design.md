@@ -24,5 +24,5 @@ On phones the recognizer and a recording take the microphone from each other.
 
 - [The agent answers later by the time of one request] → measured per utterance in the log (`speech_transcribed`).
 - [The free tier's limits for this model are not published] → a refused request falls back to the browser's words.
-- [An echo the browser mishears right after a "yes" holds the save too, and uses the "yes" up] → the agent asks again; a save that overtakes a correction would be worse.
+- [An echo the browser mishears within 90 seconds of a "yes", with no other message since, stops what the agent is doing, and uses the "yes" up] → the agent asks again; a save that overtakes a correction would be worse.
 - [A "yes, save it" with one more word that only the browser heard ("so yes save it") is sent as the browser heard it, and the save is refused] → the agent asks again; the extra word could have been a refusal.
