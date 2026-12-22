@@ -280,6 +280,8 @@ describe("when one result holds the agent's voice and the user's", () => {
   it.each([
     ["the phone is 1-555-0199 please change it", "1-555-0199 please change it"],
     ["the phone is +1 555 0199 please change it", "+1 555 0199 please change it"],
+    ["the phone is +1 555 0199, please change it", "+1 555 0199, please change it"],
+    ["The phone is +1 555 0199. Please change it.", "+1 555 0199. Please change it."],
   ])("does not split the number in %j", (result, words) => {
     expect(userWords(result, speaking("The phone is +1 555 0100, right?"))).toBe(words);
   });
@@ -334,6 +336,28 @@ describe("when one result holds the agent's voice and the user's", () => {
     expect(userWords(result, ended(SAVE_QUESTION, 300))).toBe(result);
   });
 
+  it.each(["no shall I create this contact okay", "no shall I create this contact"])(
+    "keeps the user's 'no' in %j though the read-back holds one too",
+    (result) => {
+      const agent: AgentSpeech = {
+        speaking: undefined,
+        ended: [
+          { text: "Here is what the form holds. There is no phone number.", agoMs: 2000 },
+          { text: SAVE_QUESTION, agoMs: 300 },
+        ],
+      };
+
+      expect(userWords(result, agent)).toBe(result);
+    },
+  );
+
+  it.each([
+    ["There is no phone number. Shall I create this contact?", "there is no phone number shall I"],
+    ["Okay. Shall I create this contact?", "okay shall I create this contact"],
+  ])("still drops the agent's own answer word in the echo of %j", (sentence, echo) => {
+    expect(userWords(echo, speaking(sentence))).toBe("");
+  });
+
   it("still leaves the 'okay' after a question heard as the agent said it", () => {
     expect(userWords("shall I create this contact okay", ended(SAVE_QUESTION, 300))).toBe("okay");
   });
@@ -374,6 +398,16 @@ describe("when the first words of a result arrive while the agent speaks", () =>
 
   it.each(["no", "stop", "wait", "cancel", "add a phone"])("stops the agent for %j", (words) => {
     expect(interruptsAgent(words, agent)).toBe(true);
+  });
+
+  it("stops the save for a 'stop' though an earlier sentence held the word", () => {
+    const saving: AgentSpeech = {
+      speaking: "I'm saving the contact now.",
+      ended: [{ text: "The company is Quick Stop Foods.", agoMs: 4000 }],
+    };
+
+    expect(interruptsAgent("stop", saving)).toBe(true);
+    expect(userWords("stop", saving)).toBe("stop");
   });
 });
 
