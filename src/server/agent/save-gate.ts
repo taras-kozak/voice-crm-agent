@@ -2,6 +2,8 @@
 // prompt, decides. It errs towards refusing: a refused save costs one more sentence, a wrong
 // save cannot be undone in this demo.
 
+import { SAVE_QUESTION } from "./read-back.ts";
+
 export interface SaveGateState {
   /** Grows with every change to the form. */
   formVersion: number;
@@ -85,9 +87,16 @@ const REQUESTS = [
   "go ahead and save",
   "go ahead and save it",
   "go ahead and save the contact",
+  "create it",
+  "go ahead and create it",
+  "go ahead and create the contact",
+  "go ahead and create this contact",
 ];
-/** Requests that count only beside a phrase above: some are words of the read-back's question. */
-const WEAK_REQUESTS = ["go on", "create it", "create the contact", "create this contact"];
+/**
+ * Requests that count only beside a phrase above: "create this contact" is the end of the
+ * read-back's question, and "create the contact" is how the recognizer may mishear it.
+ */
+const WEAK_REQUESTS = ["go on", "create the contact", "create this contact"];
 const THANKS = ["thanks", "thank you"];
 /** The word that asks for the save itself, whatever the agent said last. */
 const SAVE_WORD = "save";
@@ -164,18 +173,27 @@ function permits(text: string): boolean {
 }
 
 /**
- * True when the agent said one of the message's words of consent itself. The microphone can
- * return the agent's voice, and the page's echo guard lets a short piece of a sentence pass.
+ * The words of consent in a message that must be the user's own. The microphone can return the
+ * agent's voice, and the page's echo guard lets a short piece of a sentence pass, so a phrase
+ * does not count when the agent said it, or a listed phrase inside it.
  */
-function repeatsAgent(message: string, agentSentences: readonly string[]): boolean {
+function ownConsent(message: string, agentSentences: readonly string[]): string[] {
   const said = plainWords(message);
   const spoken = agentSentences.map(plainWords);
-  return [...ANSWERS, ...REQUESTS].some((phrase) => {
-    const words = plainWords(phrase);
-    return (
-      containsSequence(said, words) && spoken.some((sentence) => containsSequence(sentence, words))
-    );
-  });
+  const phrases = [...ANSWERS, ...REQUESTS].filter((phrase) =>
+    containsSequence(said, plainWords(phrase)),
+  );
+  const agents = phrases.filter((phrase) =>
+    spoken.some((sentence) => containsSequence(sentence, plainWords(phrase))),
+  );
+  return phrases.filter(
+    (phrase) => !agents.some((other) => containsSequence(plainWords(phrase), plainWords(other))),
+  );
+}
+
+/** A piece of the save question that came back through the microphone: it answers nothing. */
+function isPieceOfQuestion(message: string): boolean {
+  return containsSequence(plainWords(SAVE_QUESTION), plainWords(message));
 }
 
 function refuse(reason: RefusalReason): SaveDecision {
@@ -190,9 +208,10 @@ function refuse(reason: RefusalReason): SaveDecision {
  * 4. it holds no question mark and no symbol such as an emoji;
  * 5. it is plain permission: answers, requests and courtesy from the lists, in that order, and
  *    nothing else; the quote is too;
- * 6. the agent said none of its words of consent since that read-back began;
- * 7. it asks for the save itself ("save"), or it answers the read-back's save question: the
- *    agent said nothing after that question, and every user message since is plain permission.
+ * 6. some of its consent is not in anything the agent said since that read-back began;
+ * 7. that consent asks for the save itself ("save"), or it answers the read-back's save question: the
+ *    agent said nothing after that question, and every user message since is plain permission
+ *    or a piece of the question, returned by the microphone.
  *    A bare "yes" to another question, or an "okay" after a "no", is not permission to save.
  */
 export function checkSave(state: SaveGateState, quote: string): SaveDecision {
@@ -216,16 +235,23 @@ export function checkSave(state: SaveGateState, quote: string): SaveDecision {
   if (!permits(latestMessage) || !permits(quote)) {
     return refuse("not_a_confirmation");
   }
-  if (repeatsAgent(latestMessage, state.agentSentences.slice(readBack.agentSentencesBefore))) {
+  const consent = ownConsent(
+    latestMessage,
+    state.agentSentences.slice(readBack.agentSentencesBefore),
+  );
+  if (consent.length === 0) {
     return refuse("own_words");
   }
-  if (wordsOf(latestMessage).includes(SAVE_WORD)) {
+  if (consent.some((phrase) => plainWords(phrase).includes(SAVE_WORD))) {
     return { allowed: true };
   }
   if (!state.answersSaveQuestion) {
     return refuse("other_question");
   }
-  if (!userMessages.slice(readBack.userMessagesBefore).every(permits)) {
+  const answers = userMessages
+    .slice(readBack.userMessagesBefore)
+    .filter((message) => !isPieceOfQuestion(message));
+  if (!answers.every(permits)) {
     return refuse("mixed_answers");
   }
   return { allowed: true };

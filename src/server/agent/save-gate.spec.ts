@@ -146,13 +146,12 @@ describe("checkSave", () => {
     "Mm",
     "It looks fine to me",
     "Thanks",
-    "Create it",
     "Right, so",
     "Right, now",
     "Okay, now",
     "Yes 👎",
     "Create this contact",
-    "Create it now",
+    "Create the contact",
     "Right, the contact",
     "Так, зберігай",
   ])("refuses %j, which is not a whole consent the check knows", (said) => {
@@ -178,6 +177,11 @@ describe("checkSave", () => {
     "Save it",
     "Go ahead",
     "Go ahead and save it",
+    "Create it",
+    "Create it now",
+    "Go ahead and create it",
+    "Yes, go ahead and create the contact",
+    "Go ahead and create this contact",
     "Yes, create it",
     "I confirm",
     "Do it",
@@ -285,11 +289,17 @@ describe("checkSave", () => {
 
     it.each([
       ["save it", "Say save it when you are ready."],
-      ["Yes, save it", "Say save it when you are ready."],
       ["save", "Tell me to save the contact."],
-      ["OK, save", "Okay, take your time."],
     ])("refuses %j after the agent said %j", (said, sentence) => {
       expect(reasonFor(afterAgentSaid(VALUES, [sentence], said), said)).toBe("own_words");
+    });
+
+    it("does not let the agent's own 'save it' turn a yes to another question into a save", () => {
+      const said = "Yes, save it";
+
+      expect(
+        reasonFor(afterAgentSaid(VALUES, ["Say save it, or is there a phone?"], said), said),
+      ).toBe("other_question");
     });
 
     it.each([
@@ -299,6 +309,23 @@ describe("checkSave", () => {
     ])("refuses %j when the read-back holds %j", (said, value) => {
       expect(reasonFor(afterAgentSaid(`${VALUES} ${value}`, [], said), said)).toBe("own_words");
     });
+
+    it.each([
+      ["Yes, save it", "Description: Save the date for May."],
+      ["Yes, that's right", "Street: 5 Right Lane."],
+    ])("allows %j when only a part of it is in the read-back's %j", (said, value) => {
+      expect(reasonFor(afterAgentSaid(`${VALUES} ${value}`, [], said), said)).toBe("allowed");
+    });
+
+    it.each(["this contact", "contact", "create this contact"])(
+      "allows a yes after %j, a piece of the question that came back first",
+      (echo) => {
+        const state = { ...afterAgentSaid(VALUES, [], "Yes") };
+        state.userMessages = ["Create a contact called Anna Kovalenko", echo, "Yes"];
+
+        expect(reasonFor(state, "Yes")).toBe("allowed");
+      },
+    );
 
     it("allows a word the agent said only before the read-back", () => {
       expect(reasonFor(afterAgentSaid(VALUES, [], "Okay"), "Okay")).toBe("allowed");

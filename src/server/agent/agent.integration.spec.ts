@@ -1006,6 +1006,30 @@ describe("Given a form that was read back to the user", () => {
     });
   });
 
+  describe("when the agent said 'okay' before the read-back and the user answers 'Okay'", () => {
+    it("then the contact is saved", async () => {
+      const model = new ScriptedModel(
+        replies("Okay, anything else?"),
+        calls(toolUse("read_back", {})),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Okay" })),
+        replies("Saved."),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      say("Her name is Anna Kovalenko");
+      await page.sentence(2);
+      await wait(10);
+      say("That's everything");
+      await page.sentence(4);
+      await wait(10);
+
+      say("Okay");
+      await requestNumber(4);
+
+      expect(crm.saved).toHaveLength(1);
+    });
+  });
+
   describe("when a value of the form is a word of consent and the page hears it read aloud", () => {
     it("then it does not save", async () => {
       const model = new ScriptedModel(
@@ -1167,6 +1191,10 @@ describe("Given a form that was read back to the user", () => {
       await requestNumber(4);
 
       expect(crm.actions).not.toContain("save");
+      // Words of consent in the refusal would be spoken by the agent before the user says them.
+      const [refusal] = resultsOf(lastMessage(model.requests[3]));
+      expect(String(refusal?.["content"])).toContain("read_back");
+      expect(String(refusal?.["content"])).not.toMatch(/save it/i);
     });
   });
 
