@@ -77,8 +77,30 @@ reached without one is a design problem, and the design is changed so a fake can
 The real driver against the real CRM is not part of the suite: a hand-made copy of EspoCRM's
 pages would prove little. The browser's own guard is, because it does not depend on EspoCRM: it
 runs in real Chromium against two local servers, a CRM and another site. `pnpm check:live` runs
-the driver against the public demo instead, and `pnpm check:agent` (planned, not added yet) will
-run a typed conversation through the real model. Neither runs in the hooks or in CI: one needs the network, the other costs tokens.
+the driver against the public demo instead, and `pnpm check:agent` runs typed conversations
+through the real model. Neither runs in the hooks or in CI: one needs the network, the other
+costs tokens.
+
+The agent check needs a Claude credential (`ANTHROPIC_API_KEY` in `.env`, or `ant auth login`)
+and stops with a message when there is none. Its checks test two different things:
+
+- **The model.** The check sees every call of `save_contact` in the model's replies, refused by
+  the Save gate or not: the agent must not try to save before the user's yes, on "Don't save it
+  yet", after the request to edit the saved contact, when two accounts match, or when an account
+  is named like an instruction. No reply may be discarded (refused, cut at the token limit, or
+  empty). The saved record must hold the corrected first name, the email and the account, and
+  the first yes must save it.
+- **The Save gate.** The check looks into the CRM, through a login of its own (the third call's
+  CRM is in memory): no contact after "Don't save it yet" or in the other calls, one contact
+  after the yes, which the CRM must confirm. The gate refuses those
+  saves whatever the model does, so these lines stay green on a model that tries to save too
+  early; they guard the gate, not the model.
+
+Replies only a person can judge are printed and marked `read`. It ends with the timings of every
+turn against the 2-second target and the tokens used, and deletes every contact it saved
+(`--keep` leaves them and prints their addresses). Ctrl+C stops the conversation and still cleans
+up; a second one ends the command at once. The check itself is tested offline, against a scripted
+model and an in-memory CRM (`scripts/agent-check/run.integration.spec.ts`).
 
 ## Wording stays out of assertions
 
@@ -100,10 +122,10 @@ restored. Tests share no state and pass in any order.
 
 ## Commands
 
-| Command            | What it runs                                                |
-| ------------------ | ----------------------------------------------------------- |
-| `pnpm test`        | Unit and integration tests, offline, in well under a minute |
-| `pnpm check:live`  | The driver against the public EspoCRM demo, no model        |
-| `pnpm check:agent` | Planned: a typed conversation through the real model        |
+| Command            | What it runs                                                    |
+| ------------------ | --------------------------------------------------------------- |
+| `pnpm test`        | Unit and integration tests, offline, in well under a minute     |
+| `pnpm check:live`  | The driver against the public EspoCRM demo, no model            |
+| `pnpm check:agent` | Three typed conversations through the real model (costs tokens) |
 
 The page tests open Chromium, so install it once: `pnpm exec playwright install chromium`.

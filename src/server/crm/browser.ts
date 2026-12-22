@@ -18,12 +18,29 @@ interface CrmSession {
 
 export type LoginResult = { ok: true; session: CrmSession } | { ok: false; error: string };
 
+export interface LaunchOptions {
+  /**
+   * Playwright's default: SIGINT, SIGTERM and SIGHUP close the browser. False for a caller
+   * that still needs the browser after the signal, to clean up.
+   */
+  closeOnSignals?: boolean;
+}
+
 /**
  * Chromium keeps its sandbox: the pages it renders hold text written by strangers, so
  * `--no-sandbox` is never passed, in a container either.
  */
-export async function launchBrowser(config: Config): Promise<Browser> {
-  return chromium.launch({ headless: config.headless, chromiumSandbox: true });
+export async function launchBrowser(
+  config: Config,
+  { closeOnSignals = true }: LaunchOptions = {},
+): Promise<Browser> {
+  return chromium.launch({
+    headless: config.headless,
+    chromiumSandbox: true,
+    handleSIGINT: closeOnSignals,
+    handleSIGTERM: closeOnSignals,
+    handleSIGHUP: closeOnSignals,
+  });
 }
 
 /** True for an address inside the configured CRM, and for nothing else. */

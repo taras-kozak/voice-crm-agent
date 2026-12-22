@@ -601,7 +601,7 @@ export class EspoDriver implements CrmDriver {
     });
   }
 
-  /** For the live check only: removes the record it created, so the shared demo stays clean. */
+  /** For the live and agent checks only: removes a record they created from the shared demo. */
   async deleteContact(id: string): Promise<ActionResult<{ deleted: true }>> {
     if (!isRecordId(id)) {
       return fail("Not a record id.");
@@ -625,9 +625,9 @@ export class EspoDriver implements CrmDriver {
   }
 
   /**
-   * For the live check only: the ids of the contacts with exactly this last name, through the
-   * REST API. Each row's last name is checked here too, so a filter the CRM ignored can never
-   * hand the cleanup somebody else's contact.
+   * For the live and agent checks only: the ids of the contacts with exactly this last name,
+   * through the REST API. Each row's last name is checked here too, so a filter the CRM ignored
+   * can never hand the cleanup somebody else's contact.
    */
   async contactsNamed(lastName: string): Promise<ActionResult<{ ids: string[] }>> {
     try {

@@ -998,10 +998,15 @@ class ContactAgent implements CallAgent {
     const outcome = await saving;
     this.saving = undefined;
     if (outcome.ok) {
+      this.deps.log("contact_saved", { session: this.context.sessionId, id: outcome.id });
       this.savedName = contactName(outcome.stored) || "you gave me";
       this.formChanged(false);
     } else if (outcome.reason === "unknown") {
       this.saveUnconfirmed = true;
+      this.deps.log("save_unconfirmed", {
+        session: this.context.sessionId,
+        ...(outcome.id === undefined ? {} : { id: outcome.id }),
+      });
     }
     return describeSave(outcome);
   }
