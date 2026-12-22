@@ -2,7 +2,7 @@
 
 ### Requirement: One isolated browser per call
 
-The server SHALL start a new browser context and driver for a WebSocket connection when that connection sends `start_call`, not when it opens, and SHALL close the context when the connection closes, when the call ends, or when the session fails. A connection that sends no `start_call` within 10 seconds SHALL be closed.
+The server SHALL start a new browser context and driver for a WebSocket connection when that connection sends `start_call`, not when it opens, and SHALL close the context when the connection closes, when the call ends, or when the session fails. The one exception is a save whose button was already clicked: the context SHALL then close once that save has reported its outcome or the action timeout has passed. A connection that sends no `start_call` within 10 seconds SHALL be closed.
 
 #### Scenario: Two calls at once
 
@@ -16,7 +16,7 @@ The server SHALL start a new browser context and driver for a WebSocket connecti
 
 #### Scenario: Page closed mid-call
 
-- **WHEN** the WebSocket closes while an action is running
+- **WHEN** the WebSocket closes while an action other than a clicked save is running
 - **THEN** the running action is aborted and the browser context is closed, which the server log records with the session id
 
 ### Requirement: Live screen stream

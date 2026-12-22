@@ -71,7 +71,8 @@ The `save_contact` tool SHALL require a `user_confirmation` field quoting the us
 4. That message holds no word of refusal or delay: "no", "not", "don't", "do not", "wait", "stop", "hold", "cancel", "change", "myself".
 5. That message, without case and punctuation, is made only of these words and phrases, with at least one of them, plus the optional "please", "thanks", "create it" and "create the contact", and it holds no question mark anywhere: "yes", "yeah", "yep", "sure", "okay", "ok", "correct", "right", "that's right", "looks good", "go ahead", "confirm", "save", "save it", "save the contact".
 6. That message holds a request to save ("save", "save it", "save the contact"), or the agent sent no sentence for speech between the read-back, which ends with the save question, and that message.
-7. None of the confirmation words in that message is in the last sentence the agent sent for speech before it.
+7. None of the confirmation words in that message is in a sentence the agent sent for speech from that read-back on, the read-back included.
+8. No earlier save of this form ended as `unknown`. Only opening a new form clears this. The error for this condition SHALL tell the model not to save again and to look for the contact instead.
 
 #### Scenario: Confirmed
 
@@ -97,6 +98,16 @@ The `save_contact` tool SHALL require a `user_confirmation` field quoting the us
 
 - **WHEN** the read-back was heard to its end, the agent then said "Say save it when you are ready", the page sends `user_text` "save it", and the model calls `save_contact` with `user_confirmation: "save it"`
 - **THEN** the save does not run, and the `tool_result` says the message repeats the agent's own words and needs a new read-back
+
+#### Scenario: A value in the read-back comes back as a confirmation
+
+- **WHEN** the form's description holds "save it", the read-back and its question were heard to their end, the page then sends `user_text` "save it", and the model calls `save_contact` with that quote
+- **THEN** the save does not run, and the `tool_result` says the message repeats the agent's own words and needs a new read-back
+
+#### Scenario: Second save after an unknown outcome
+
+- **WHEN** a confirmed save ended as `unknown`, the form did not change, and the model calls `save_contact` again with the same quote
+- **THEN** Save is not clicked, and the `tool_result` says the contact may already be stored and tells the model to look for it
 
 #### Scenario: Form changed while it is read back
 

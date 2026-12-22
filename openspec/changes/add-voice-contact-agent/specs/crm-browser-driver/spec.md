@@ -134,7 +134,7 @@ The driver SHALL show a cursor overlay inside the page that moves to each elemen
 
 ### Requirement: Live check leaves the demo clean
 
-The live check SHALL create its contact under a name that is unique to the run, and SHALL delete every contact under that name through EspoCRM's REST API at the end of the run, whether the run passed or failed, unless it is asked to keep the record. When the cleanup fails, the check SHALL fail and name what is left, or the name to search for.
+The live check SHALL create its contact under a name that is unique to the run, and SHALL delete every contact under that name through EspoCRM's REST API at the end of the run, whether the run passed or failed, unless it is asked to keep the record. After a save that ended as `unknown`, the check SHALL repeat the search until it finds the contact or the action timeout has passed, and SHALL NOT take an empty search as proof that nothing was stored. When the cleanup fails or stays unproven, the check SHALL fail and name what is left, or the name to search for.
 
 #### Scenario: Three runs in a row
 
@@ -145,6 +145,16 @@ The live check SHALL create its contact under a name that is unique to the run, 
 
 - **WHEN** the contact is stored and the check then fails before verifying it
 - **THEN** the cleanup finds the contact by the run's name and deletes it, and the check still reports its first failure
+
+#### Scenario: Save finishes after the first search
+
+- **WHEN** the save ended as `unknown`, the first search finds nothing, and EspoCRM stores the contact a moment later
+- **THEN** a repeated search finds the contact and deletes it
+
+#### Scenario: Unknown save and nothing found
+
+- **WHEN** the save ended as `unknown` and no search finds the contact before the action timeout passes
+- **THEN** the check fails and prints the run's name to look for
 
 #### Scenario: Delete fails
 
