@@ -5,12 +5,14 @@
 /**
  * A synthesizer that "speaks" one utterance at a time. A sentence ends at once unless the
  * test called `speechStandIn.hold()`; then it lasts until `finish()` or a cancel.
+ * After `loseVoice(how)` no sentence starts: each one "fails" at once, or "hangs" with no event.
  * In the page: `window.speechStandIn`.
  */
 export const SPEECH_STAND_IN = `
 (() => {
   const state = {
     held: false,
+    lostVoice: null,
     started: [],
     cancels: 0,
     voices: [
@@ -42,6 +44,12 @@ export const SPEECH_STAND_IN = `
       if (current !== utterance) {
         return;
       }
+      if (state.lostVoice !== null) {
+        if (state.lostVoice === "fails") {
+          fail();
+        }
+        return;
+      }
       state.started.push({ text: utterance.text, voice: utterance.voice?.name ?? null });
       utterance.onstart?.({});
       if (!state.held) {
@@ -56,6 +64,12 @@ export const SPEECH_STAND_IN = `
     }
     current = undefined;
     utterance.onend?.({});
+    pump();
+  };
+  const fail = () => {
+    const failed = current;
+    current = undefined;
+    failed?.onerror?.({ error: "synthesis-failed" });
     pump();
   };
   const synthesis = {
@@ -92,11 +106,9 @@ export const SPEECH_STAND_IN = `
       current?.onboundary?.({ name, charIndex });
     },
     /** The engine gives up on the sentence being spoken. */
-    fail: () => {
-      const failed = current;
-      current = undefined;
-      failed?.onerror?.({ error: "synthesis-failed" });
-      pump();
+    fail,
+    loseVoice: (how) => {
+      state.lostVoice = how;
     },
     finish,
     speaking: () => current?.text ?? null,
@@ -108,4 +120,100 @@ export const SPEECH_STAND_IN = `
 export const NO_SPEECH_SYNTHESIS = `
   delete window.speechSynthesis;
   delete window.SpeechSynthesisUtterance;
+`;
+
+/**
+ * A recognizer that hears what the test tells it to. In the page: `window.recognitionStandIn`.
+ * `hear(text, isFinal)` delivers a result: as in the browser, a run's results stay in the list
+ * and the words that were not final are replaced. `hearAll(parts, changedFrom)` replaces them
+ * with several interim results and names the first that changed. `end()` ends the run as the browser does after a
+ * silence, `fail(error)` ends it with an error, `block()` makes every start fail as it does
+ * when the user refuses the microphone.
+ * Only the prefixed name exists: the bundled Chromium has both, some browsers just that one.
+ */
+export const RECOGNITION_STAND_IN = `
+(() => {
+  const state = { starts: 0, running: false, blocked: false, settings: null };
+  let active;
+  let results = [];
+  const resultOf = (text, isFinal) =>
+    Object.assign([{ transcript: text, confidence: 1 }], { isFinal });
+  const stop = (recognition) => {
+    if (active === recognition) {
+      active = undefined;
+      state.running = false;
+    }
+  };
+  class Recognition {
+    constructor() {
+      this.continuous = false;
+      this.interimResults = false;
+      this.lang = "";
+      this.onresult = null;
+      this.onerror = null;
+      this.onend = null;
+    }
+    start() {
+      results = [];
+      state.starts += 1;
+      if (state.blocked) {
+        setTimeout(() => {
+          this.onerror?.({ error: "not-allowed" });
+          this.onend?.();
+        }, 0);
+        return;
+      }
+      active = this;
+      state.running = true;
+      state.settings = {
+        continuous: this.continuous,
+        interimResults: this.interimResults,
+        lang: this.lang,
+      };
+    }
+    abort() {
+      stop(this);
+      setTimeout(() => this.onend?.(), 0);
+    }
+  }
+  delete window.SpeechRecognition;
+  Object.defineProperty(window, "webkitSpeechRecognition", {
+    value: Recognition,
+    configurable: true,
+  });
+  window.recognitionStandIn = {
+    state,
+    block: () => {
+      state.blocked = true;
+    },
+    hear: (text, isFinal) => {
+      results = results.filter((result) => result.isFinal);
+      results.push(resultOf(text, isFinal));
+      active?.onresult?.({ resultIndex: results.length - 1, results });
+    },
+    hearAll: (parts, changedFrom) => {
+      results = results.filter((result) => result.isFinal);
+      const resultIndex = results.length + changedFrom;
+      results.push(...parts.map((text) => resultOf(text, false)));
+      active?.onresult?.({ resultIndex, results });
+    },
+    end: () => {
+      const ended = active;
+      stop(ended);
+      ended?.onend?.();
+    },
+    fail: (error) => {
+      const failed = active;
+      failed?.onerror?.({ error });
+      stop(failed);
+      failed?.onend?.();
+    },
+  };
+})();
+`;
+
+/** A browser that has no speech recognition at all. */
+export const NO_SPEECH_RECOGNITION = `
+  delete window.SpeechRecognition;
+  delete window.webkitSpeechRecognition;
 `;

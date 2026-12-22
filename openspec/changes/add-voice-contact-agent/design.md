@@ -67,8 +67,7 @@ Done and archived as `2026-12-21-add-voice-contact-agent-agent-loop`: the histor
 
 ### Voice in the browser
 
-Web Speech API `SpeechRecognition` (continuous, interim results) and `speechSynthesis`. Barge-in triggers on an interim result that passes the echo guard; speech is cancelled on the page before the interrupt reaches the server. The echo guard ignores results, interim and final, whose words are mostly contained in the sentence being spoken, and keeps doing so for one second after the sentence ends, because the final result of an echo arrives late. In that second a result is ignored only if it also holds most of the sentence's words: a late echo is the whole sentence, while a short answer to it ("save it" after "Shall I create this contact?") passes. A late echo of a part of the sentence passes too and reaches the server as text; the Save gate does not take it for a confirmation. A result with words the sentence does not hold ("no, Hanna Kovalenko" over "The contact is Anna Kovalenko") passes. Recognition is restarted when the browser ends it after a silence. The page recommends headphones and offers the Interrupt button and Escape.
-Alternative: Deepgram streaming STT and a TTS API. Rejected for now: two more paid services, and two more keys for anyone who runs the demo. It is the fallback only if the voice spike shows browser speech cannot hold a call on laptop speakers: `getUserMedia` audio has echo cancellation, which browser speech recognition does not offer as a setting. Alternative: a speech-to-speech model. Rejected: it would replace the Claude tool loop the task is about.
+Done and archived as `2026-12-21-add-voice-contact-agent-voice-speech` and `2026-12-21-add-voice-contact-agent-voice-recognition`: the browser's speech recognition and synthesis, barge-in on a result that passes the echo guard, the guard's one-second tail, and its look back over ten seconds for a result that spans several sentences. Deepgram streaming speech-to-text stays the fallback if the voice spike shows browser speech cannot hold a call on laptop speakers.
 
 ### A link for the reviewers
 
@@ -157,7 +156,7 @@ Alternative: unit tests per module with its neighbours mocked. Rejected: they pi
 
 - [The shared demo changes markup, resets data, or is down] → `data-name` locators, a clear "demo unreachable" message, and the live check to detect drift before a review.
 - [Someone else uses the demo at the same time and creates a similar contact] → the duplicate dialog is handled and reported, not ignored.
-- [Echo from speakers causes false interruptions] → echo guard with a one-second tail, headphones advice, Interrupt button, and the 5-second recovery when an interruption brings no words; checked first, in the voice spike.
+- [Echo from speakers causes false interruptions] → echo guard with a one-second tail that also knows the sentences of the last ten seconds, headphones advice, Interrupt button, and the 5-second recovery when an interruption brings no words; checked first, in the voice spike.
 - [Web Speech recognition is Chrome and Edge only and sends audio to the browser vendor] → text input fallback; the README states the limit.
 - [Latency: model turn plus browser actions] → effort `low`, short tool results, speech starts with the first action instead of after the plan.
 - [A loop or a forgotten tab spends the credential's quota] → caps per call and a daily token budget that reconnecting cannot reset.

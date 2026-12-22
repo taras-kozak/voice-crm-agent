@@ -12,7 +12,7 @@ import {
   type TestServerOptions,
 } from "../server/testing/harness.ts";
 import { buildPageAndBrowser, PLAIN_HTTP_HOST, TINY_JPEG, type BuiltPage } from "./page-harness.ts";
-import { SPEECH_STAND_IN } from "./speech-stand-in.ts";
+import { NO_SPEECH_RECOGNITION, SPEECH_STAND_IN } from "./speech-stand-in.ts";
 
 const ACCESS_CODE = "c0de-for-the-reviewers-2026";
 const VISITOR_KEY = "sk-ant-visitor-key-for-this-test-only";
@@ -74,7 +74,8 @@ async function open(
   const started = await startTestServer({ ...options, publicDir: built.publicDir });
   server = started;
   context = await built.browser.newContext({ viewport });
-  await context.addInitScript(SPEECH_STAND_IN);
+  // These tests are about the page without a microphone; `voice.integration.spec.ts` has one.
+  await context.addInitScript(SPEECH_STAND_IN + NO_SPEECH_RECOGNITION);
   if (initScript !== undefined) {
     await context.addInitScript(initScript);
   }

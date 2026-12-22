@@ -1,14 +1,12 @@
 // Speaks the agent's sentences with the browser's speech synthesis, one after another, and
 // keeps track of how far each one got.
-import type { Speaker, SpeechResult } from "./speaker.ts";
+import type { Speaker, SpeechDone, SpeechResult } from "./speaker.ts";
 import { estimateSpoken, pickVoice, spokenBefore } from "./speech-progress.ts";
-
-type Done = (result: SpeechResult) => void;
 
 interface Sentence {
   text: string;
-  done: Done;
-  /** When the voice started, or undefined while the browser has not started it yet. */
+  done: SpeechDone;
+  /** When the voice was first heard of: its start event, or a boundary from one that sends none. */
   startedAt: number | undefined;
   /** The position of the last boundary event, when the voice sends them. */
   boundary: number | undefined;
@@ -25,8 +23,8 @@ function longestSpeechMs(text: string): number {
 
 export class BrowserSpeaker implements Speaker {
   private readonly synthesis: SpeechSynthesis;
-  private readonly queue: { text: string; done: Done }[] = [];
-  private current: Sentence | undefined;
+  private readonly queue: { text: string; done: SpeechDone }[] = [];
+  private sentence: Sentence | undefined;
 
   constructor(synthesis: SpeechSynthesis) {
     this.synthesis = synthesis;
@@ -34,36 +32,40 @@ export class BrowserSpeaker implements Speaker {
     synthesis.getVoices();
   }
 
-  get speaking(): boolean {
-    return this.current !== undefined || this.queue.length > 0;
+  get current(): string | undefined {
+    return this.sentence?.text;
   }
 
-  say(text: string, done: Done): void {
+  get speaking(): boolean {
+    return this.sentence !== undefined || this.queue.length > 0;
+  }
+
+  say(text: string, done: SpeechDone): void {
     this.queue.push({ text, done });
     this.speakNext();
   }
 
   cancel(stopped?: (heard: SpeechResult | undefined) => void): void {
-    const current = this.current;
+    const current = this.sentence;
     const waiting = this.queue.splice(0);
     if (current === undefined) {
       stopped?.(undefined);
       return;
     }
     // Cleared first: the browser's own events for the cancelled sentence find nothing to end.
-    this.current = undefined;
+    this.sentence = undefined;
     clearTimeout(current.watchdog);
     this.synthesis.cancel();
     const heard = heardOf(current);
     stopped?.(heard);
-    current.done(heard);
+    current.done(heard, voiceStarted(current));
     for (const sentence of waiting) {
-      sentence.done({ complete: false, spoken: "", approximate: false });
+      sentence.done({ complete: false, spoken: "", approximate: false }, false);
     }
   }
 
   private speakNext(): void {
-    if (this.current !== undefined) {
+    if (this.sentence !== undefined) {
       return;
     }
     const next = this.queue.shift();
@@ -76,7 +78,7 @@ export class BrowserSpeaker implements Speaker {
       boundary: undefined,
       watchdog: undefined,
     };
-    this.current = sentence;
+    this.sentence = sentence;
     const utterance = new SpeechSynthesisUtterance(next.text);
     utterance.lang = "en-US";
     const voice = pickVoice(this.synthesis.getVoices());
@@ -87,21 +89,23 @@ export class BrowserSpeaker implements Speaker {
       sentence.startedAt = performance.now();
     };
     utterance.onboundary = (event) => {
+      sentence.startedAt ??= performance.now();
       // A voice may also mark where a sentence starts, which says nothing about the words.
       if (event.name === "word") {
         sentence.boundary = Math.max(sentence.boundary ?? 0, event.charIndex);
       }
     };
-    // A sentence the browser could not speak still stands in the transcript: the call goes on.
-    const spoken = () => {
-      this.finish(sentence);
+    utterance.onend = () => {
+      this.finish(sentence, true);
     };
-    utterance.onend = spoken;
-    utterance.onerror = spoken;
+    // A sentence the browser could not speak still stands in the transcript: the call goes on.
+    utterance.onerror = () => {
+      this.finish(sentence, voiceStarted(sentence));
+    };
     sentence.watchdog = setTimeout(() => {
       // The browser may still hold this sentence: the next one would wait behind it, and with
       // none left the user could not stop it any more.
-      this.finish(sentence, () => {
+      this.finish(sentence, voiceStarted(sentence), () => {
         this.synthesis.cancel();
       });
     }, longestSpeechMs(next.text));
@@ -109,18 +113,23 @@ export class BrowserSpeaker implements Speaker {
   }
 
   /** Reports a sentence as spoken and starts the next one, after `release` freed the browser. */
-  private finish(sentence: Sentence, release?: () => void): void {
-    if (this.current !== sentence) {
+  private finish(sentence: Sentence, aloud: boolean, release?: () => void): void {
+    if (this.sentence !== sentence) {
       return;
     }
     clearTimeout(sentence.watchdog);
     // Cleared before the release: Safari sends the error event inside its `cancel()` and then
     // forgets the utterance it holds, which must not be the next one yet.
-    this.current = undefined;
+    this.sentence = undefined;
     release?.();
-    sentence.done({ complete: true, spoken: sentence.text, approximate: false });
+    sentence.done({ complete: true, spoken: sentence.text, approximate: false }, aloud);
     this.speakNext();
   }
+}
+
+/** Whether the browser has spoken any of this sentence yet. */
+function voiceStarted(sentence: Sentence): boolean {
+  return sentence.startedAt !== undefined;
 }
 
 /** What the user heard of a sentence that is cut off now. */

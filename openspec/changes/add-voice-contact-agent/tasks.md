@@ -15,7 +15,7 @@ Each PR archives the requirements its group completes, so the specs in `main` gr
 - [x] 1.1 Add a throwaway page under `scripts/voice-spike/`: it speaks a sentence, listens at the same time, and shows interim and final results, boundary events, the voice in use (`localService` or not) and every recognition `end` and `error`
 - [ ] 1.2 Run it in Chrome on laptop speakers and on headphones: record how often the agent's own speech comes back as a result, how late its final result arrives, and whether talking over the agent is recognized; on speakers, speak "Shall I create this contact?" in silence several times and record whether an echo final comes back split into its last words ("create this contact"), since such an echo passes the echo guard's tail and reaches the agent as text; the Save gate refuses it whatever the result
 - [ ] 1.3 Record which voices send boundary events, and after how long recognition ends by itself
-- [ ] 1.4 Write the findings in the PR and decide with the maintainer: browser speech as designed, or the Deepgram upgrade; set the echo guard's tail length and its "mostly" threshold from the measured delays and overlaps; if split echoes occurred, decide whether the tail rule must drop them too, since each costs a turn; update `design.md` and the voice-interface spec where the findings change them
+- [ ] 1.4 Write the findings in the PR and decide with the maintainer: browser speech as designed, or the Deepgram upgrade; set the echo guard's tail length, its "mostly" threshold, and for a result that spans several sentences the ten seconds it looks back and the four words in a row, from the measured delays and overlaps; if split echoes occurred, decide whether the tail rule must drop them too, since each costs a turn; decide also whether a correction made mostly of the agent's words, which the guard drops now while the agent speaks ("the contact is Hanna Kovalenko" over "The contact is Anna Kovalenko"; an interim "no, Hanna" in one result with the echo before it), must pass; update `design.md` and the voice-interface spec where the findings change them
 
 ## 2. Browser driver and live check
 
@@ -35,12 +35,8 @@ The agent check (`pnpm check:agent`) is archived as `2026-12-21-add-voice-contac
 
 ## 5. Voice
 
-Speech output (the speech queue, the spoken part of a cut-off sentence, the transcript's cut-off lines, speech stopped when the call ends) is done and archived as `2026-12-21-add-voice-contact-agent-voice-speech`.
+Done and archived in two slices. `2026-12-21-add-voice-contact-agent-voice-speech`: speech output. `2026-12-21-add-voice-contact-agent-voice-recognition`: speech recognition, barge-in by voice, the echo guard and the microphone control. The echo guard's share of words that counts as "mostly" (0.7) is the spike page's default and its one-second tail a choice of that slice; neither they nor the two numbers for results that span several sentences (ten seconds, four words in a row) are measured until task 1.4 sets them.
 
-- [ ] 5.1 Add speech recognition with interim results, final results sent as `user_text`, recognition activity reported while the user speaks, restart when the browser ends recognition, and the disabled microphone state with a reason where unsupported
-- [ ] 5.3 Add barge-in by voice: cancel speech locally on a guarded interim result, then send `interrupt` with the spoken prefix, on the path the Interrupt button and Escape already use
-- [ ] 5.4 Add the echo guard for interim and final results with its one-second tail, and unit-test it with sentences that should and should not pass ("shall I save it" after the agent said it; "save it" half a second after "Shall I save it?"; "no, Hanna Kovalenko" over "The contact is Anna Kovalenko")
-- [ ] 5.6 Release the microphone on End call and on disconnect
 - [ ] 5.7 Run the reviewer scenarios by voice in Chrome, on speakers and on headphones (create and open the record, correct a name before Save, correct it while the agent types in silence, say "wait" as the cursor reaches Save, ask a question halfway, cough over the agent) and attach a recording to the PR
 
 ## 6. Documents, packaging and the reviewers' link

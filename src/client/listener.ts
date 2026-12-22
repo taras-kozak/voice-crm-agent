@@ -1,0 +1,171 @@
+// The browser's speech recognition, kept running for the length of a call. The browser ends
+// a run after a silence; the listener starts the next one.
+
+/** The part of the browser's recognizer this page uses. The DOM typings do not have it yet. */
+interface Recognition {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: SpeechRecognitionEvent) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEvent) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  abort(): void;
+}
+
+type RecognitionConstructor = new () => Recognition;
+
+/** Why recognition is off and will not come back by itself. */
+export type ListenerFailure = "blocked" | "no_microphone" | "failing";
+
+export interface ListenerEvents {
+  /** Comes with every result: all the words that may still change, or "" when none are left. */
+  interim(text: string): void;
+  final(text: string): void;
+  /** A run ended: words that were shown and never became final are gone. */
+  runEnded(): void;
+  failed(reason: ListenerFailure): void;
+}
+
+/** A run that ends this soon after its start did not listen at all. */
+const QUICK_END_MS = 1000;
+/** After this many runs in a row that failed and heard nothing the listener gives up. */
+const MAX_FAILED_RUNS = 3;
+const RETRY_AFTER_MS = 300;
+
+/** Chrome and Edge still name it with a prefix. Undefined in a browser without recognition. */
+export function recognitionOf(scope: object): RecognitionConstructor | undefined {
+  const holder = scope as {
+    SpeechRecognition?: RecognitionConstructor;
+    webkitSpeechRecognition?: RecognitionConstructor;
+  };
+  return holder.SpeechRecognition ?? holder.webkitSpeechRecognition;
+}
+
+export class Listener {
+  private readonly Recognition: RecognitionConstructor;
+  private readonly events: ListenerEvents;
+  private recognition: Recognition | undefined;
+  private wanted = false;
+  private startedAt = 0;
+  private failedRuns = 0;
+  /** This run lost the recognition service, which can take longer than a quick end. */
+  private lostService = false;
+  /** This run brought a result: however it ends, recognition works. */
+  private heard = false;
+  private retry: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(Recognition: RecognitionConstructor, events: ListenerEvents) {
+    this.Recognition = Recognition;
+    this.events = events;
+  }
+
+  /** True from `start` until `stop` or a failure. */
+  get on(): boolean {
+    return this.wanted;
+  }
+
+  start(): void {
+    if (this.wanted) {
+      return;
+    }
+    this.wanted = true;
+    this.failedRuns = 0;
+    this.run();
+  }
+
+  /** Stops listening and releases the microphone. */
+  stop(): void {
+    this.wanted = false;
+    clearTimeout(this.retry);
+    const recognition = this.recognition;
+    this.recognition = undefined;
+    recognition?.abort();
+  }
+
+  private run(): void {
+    const recognition = new this.Recognition();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = "en-US";
+    recognition.onresult = (event) => {
+      if (this.recognition === recognition) {
+        this.results(event);
+      }
+    };
+    recognition.onerror = (event) => {
+      if (this.recognition !== recognition) {
+        return;
+      }
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        this.fail("blocked");
+      } else if (event.error === "audio-capture") {
+        this.fail("no_microphone");
+      } else if (event.error === "network") {
+        this.lostService = true;
+      }
+      // Anything else ("no-speech", "aborted") ends the run; `onend` decides.
+    };
+    recognition.onend = () => {
+      if (this.recognition === recognition) {
+        this.ended();
+      }
+    };
+    this.recognition = recognition;
+    this.startedAt = performance.now();
+    this.lostService = false;
+    this.heard = false;
+    try {
+      recognition.start();
+    } catch {
+      this.fail("failing");
+    }
+  }
+
+  private ended(): void {
+    this.recognition = undefined;
+    this.events.runEnded();
+    if (!this.wanted) {
+      return;
+    }
+    if (!this.lostService && performance.now() - this.startedAt >= QUICK_END_MS) {
+      this.failedRuns = 0;
+      this.run();
+      return;
+    }
+    this.failedRuns = this.heard ? 0 : this.failedRuns + 1;
+    if (this.failedRuns >= MAX_FAILED_RUNS) {
+      this.fail("failing");
+      return;
+    }
+    this.retry = setTimeout(() => {
+      if (this.wanted) {
+        this.run();
+      }
+    }, RETRY_AFTER_MS);
+  }
+
+  private fail(reason: ListenerFailure): void {
+    this.stop();
+    this.events.runEnded();
+    this.events.failed(reason);
+  }
+
+  /** `resultIndex` is the first result that changed: earlier ones may still be interim. */
+  private results(event: SpeechRecognitionEvent): void {
+    this.heard = true;
+    const interim: string[] = [];
+    for (const [index, result] of [...event.results].entries()) {
+      const text = result[0]?.transcript.trim() ?? "";
+      if (text === "") {
+        continue;
+      }
+      if (!result.isFinal) {
+        interim.push(text);
+      } else if (index >= event.resultIndex) {
+        this.events.final(text);
+      }
+    }
+    this.events.interim(interim.join(" "));
+  }
+}
