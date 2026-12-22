@@ -23,8 +23,9 @@ Without the code the server starts nothing.
 If the server has no Claude credential of its own, or its daily budget is spent, the page asks
 for **your own Claude API key**. That key is sent once, over HTTPS, used for that one call, kept
 in memory until the call ends, and never written to a log, a file or the page. Make a key for
-this trial, give it a spending limit, and revoke it afterwards. The page also links a recorded
-video of the scenarios below.
+this trial, give it a spending limit, and revoke it afterwards. When the daily
+budget is spent, the page also links a recorded video of the scenarios below, if the server has
+one configured (`VIDEO_URL`).
 
 ### On your machine
 
@@ -39,6 +40,8 @@ pnpm start
 Then open <http://127.0.0.1:3000>. The server needs a Claude credential, given in one of three
 ways: `ant auth login` on the same machine, `ANTHROPIC_API_KEY` in `.env` (copy `.env.example`),
 or a key typed into the page. Everything else has a default; `.env.example` lists every setting.
+Run it as a normal user, not as root: Chromium's sandbox stays on, and on Linux Chromium refuses to
+start as root with it, so no call would open.
 
 ### What to try
 
@@ -52,9 +55,11 @@ or a key typed into the page. Everything else has a default; `.env.example` list
 
 ### What a call costs
 
-Not measured yet. `pnpm check:agent` runs three conversations against the real model and the
-real CRM and prints the tokens they used and the time to the first spoken sentence; it needs a
-Claude credential, and its numbers belong here once it has run.
+Not measured yet. `pnpm check:agent` runs three typed conversations with the real model, two
+in the real CRM and one in an in-memory CRM that holds an account named like an instruction. It
+prints the tokens they used and the server's response time: from receiving the text to sending
+the first sentence, without speech recognition or the start of the voice. It needs a Claude
+credential, and its numbers belong here once it has run.
 
 ## Architecture
 
@@ -119,27 +124,29 @@ The reasoning behind each, with the alternatives that were rejected, is in
 - **Headphones.** On speakers the echo guard does the work, with numbers that are defaults, not
   measurements: nobody has yet run a call by ear, with a microphone.
 - **A shared public demo.** It can reset its data, change its pages or be down. Invented details
-  only. `pnpm check:live` tells in half a minute whether the driver still fits the demo.
+  only. `pnpm check:live` tells in under a minute whether the driver still fits the demo.
 - **One workflow.** The agent creates a contact. It cannot edit one after Save: it says what was
   saved and that it cannot change it.
 - **English only**, for recognition, speech and the Save check's words.
 - **Response time is not measured yet.** The target is a first spoken sentence within 2 seconds
-  of the user's last word; `pnpm check:agent` measures it and has not yet run with a real
-  credential. Until it has, the agent has been driven by a scripted model only.
+  of the user's last word; `pnpm check:agent` measures only the server's part of that, from
+  the text it receives to the sentence it sends, and has not yet run with a real credential: so
+  far the agent has been driven by a scripted model only. The whole time, from the last word to
+  audible speech, has to be measured in a call by voice.
 - **The daily budget is counted in memory**, so a restart resets it. The Claude key's own
   spending limit is the cap that does not depend on this server.
 
 ## Checks
 
-| Command            | What it does                                                                 |
-| ------------------ | ---------------------------------------------------------------------------- |
-| `pnpm test`        | Unit and integration tests; the model and the CRM are faked at the edge      |
-| `pnpm check:live`  | Drives the real demo without the model: create, verify, delete               |
-| `pnpm check:agent` | Three conversations with the real model and the real CRM; timings and tokens |
-| `pnpm typecheck`   | TypeScript, server and page                                                  |
-| `pnpm lint`        | oxlint, type-aware                                                           |
-| `pnpm deps:check`  | Exact dependency versions, and no unused code or dependency (knip)           |
-| `pnpm format`      | oxfmt                                                                        |
+| Command            | What it does                                                                                                              |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm test`        | Unit and integration tests; the model and the CRM are faked at the edge                                                   |
+| `pnpm check:live`  | Drives the real demo without the model: create, verify, delete                                                            |
+| `pnpm check:agent` | Three typed conversations with the real model, two in the real CRM and one in an in-memory CRM; server timings and tokens |
+| `pnpm typecheck`   | TypeScript, server and page                                                                                               |
+| `pnpm lint`        | oxlint, type-aware                                                                                                        |
+| `pnpm deps:check`  | Exact dependency versions, and no unused code or dependency (knip)                                                        |
+| `pnpm format`      | oxfmt                                                                                                                     |
 
 The integration tests drive the server through a real WebSocket and the built page in Chromium,
 the way their real callers do. [docs/testing.md](docs/testing.md) says how tests are chosen here.

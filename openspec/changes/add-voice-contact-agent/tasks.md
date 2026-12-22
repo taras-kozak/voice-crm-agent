@@ -37,7 +37,7 @@ The agent check (`pnpm check:agent`) is archived as `2026-12-21-add-voice-contac
 
 Done and archived in two slices. `2026-12-21-add-voice-contact-agent-voice-speech`: speech output. `2026-12-21-add-voice-contact-agent-voice-recognition`: speech recognition, barge-in by voice, the echo guard and the microphone control. The echo guard's share of words that counts as "mostly" (0.7) is the spike page's default and its one-second tail a choice of that slice; neither they nor the two numbers for results that span several sentences (ten seconds, four words in a row) are measured until task 1.4 sets them.
 
-- [ ] 5.7 Run the reviewer scenarios by voice in Chrome, on speakers and on headphones (create and open the record, correct a name before Save, correct it while the agent types in silence, say "wait" as the cursor reaches Save, ask a question halfway, cough over the agent) and attach a recording to the PR
+- [ ] 5.7 Run the reviewer scenarios by voice in Chrome, on speakers and on headphones (create and open the record, correct a name before Save, correct it while the agent types in silence, say "wait" as the cursor reaches Save, ask a question halfway, cough over the agent), measure the time from the user's last word to audible speech, and attach a recording to the PR
 
 ## 6. Documents, packaging and the reviewers' link
 
@@ -49,7 +49,7 @@ Done and archived as `2026-12-21-add-voice-contact-agent-deploy`: the Dockerfile
 - [ ] 6.6 Set the daily budget from the tokens one call costs in `check:agent`; the maintainer creates a Claude key for the demo alone, sets its spending limit at the provider where the account allows one, and adds it as the `ANTHROPIC_API_KEY` secret of the deploy environment
 - [ ] 6.7 The maintainer runs `deploy/connect-github.sh` and the first deploy from `main`; then, from another network, confirm that the link with the code opens a call by voice and that a spent budget shows the video; then delete the `ANTHROPIC_API_KEY` secret, deploy again before the link goes to the reviewers, and confirm a call without a visitor's key gets `key_required` (already confirmed on 2026-12-22: the image builds and starts on the machine, Chromium runs with its sandbox, and a call without the code gets `denied`)
 - [x] 6.8 Write the README's "Try it" section: the reviewers' link and how to use one's own Claude key on it, the local run in three commands with both ways to provide a Claude credential, and what a call costs in tokens
-- [ ] 6.9 After `check:agent` has run with a credential (4.11): put the measured response time and the tokens one call costs into the README's "What a call costs" and "Limits" sections, in place of "not measured yet"; after the runs by voice (5.7), the same for the headphones limit
+- [ ] 6.9 After `check:agent` has run with a credential (4.11): put the server's response time (from receiving the text to sending the first sentence) and the tokens one call costs into the README's "What a call costs" and "Limits" sections, in place of "not measured yet"; after the runs by voice (5.7), the same for the headphones limit and for the time from the user's last word to audible speech, which is what the 2-second target is about
 
 ## 7. Save rules the plan gained while the agent was built
 
