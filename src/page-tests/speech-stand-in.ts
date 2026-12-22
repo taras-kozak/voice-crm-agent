@@ -117,6 +117,7 @@ export const NO_SPEECH_SYNTHESIS = `
  * with several interim results and names the first that changed. `end()` ends the run as the browser does after a
  * silence, `fail(error)` ends it with an error, `block()` makes every start fail as it does
  * when the user refuses the microphone.
+ * Only the prefixed name exists: the bundled Chromium has both, some browsers just that one.
  */
 export const RECOGNITION_STAND_IN = `
 (() => {
@@ -163,9 +164,11 @@ export const RECOGNITION_STAND_IN = `
       setTimeout(() => this.onend?.(), 0);
     }
   }
-  for (const name of ["SpeechRecognition", "webkitSpeechRecognition"]) {
-    Object.defineProperty(window, name, { value: Recognition, configurable: true });
-  }
+  delete window.SpeechRecognition;
+  Object.defineProperty(window, "webkitSpeechRecognition", {
+    value: Recognition,
+    configurable: true,
+  });
   window.recognitionStandIn = {
     state,
     block: () => {

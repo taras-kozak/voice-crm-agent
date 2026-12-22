@@ -2,6 +2,7 @@ import type { BrowserContext, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { pageLocators as ids } from "../client/locators.ts";
+import { MICROPHONE } from "../client/messages.ts";
 import { startTestServer, until, type TestServer } from "../server/testing/harness.ts";
 import { buildPageAndBrowser, type BuiltPage } from "./page-harness.ts";
 import {
@@ -12,12 +13,33 @@ import {
 } from "./speech-stand-in.ts";
 
 const SENTENCE = "The contact is Anna Kovalenko";
+/** The same sentence as the recognizer writes it. */
+const ECHO = "the contact is Anna Kovalenko";
 const QUESTION = "Shall I create this contact?";
 const NEXT_SENTENCE = "I'm opening the record.";
 /** The page's class for a user line whose words may still change. */
 const HEARING = "hearing";
 /** Longer than the echo guard looks back after a sentence. */
 const AFTER_THE_TAIL_MS = 1200;
+/** For a test that waits for several runs of the recognizer: a busy machine needs the room. */
+const SLOW_TEST_MS = 15_000;
+
+/**
+ * A recognizer whose every run ends right after its start, by this call of the stand-in. The page
+ * ends the runs itself: a command from the test can come too late for a run to count as quick.
+ */
+function endingAtOnce(ending: string): string {
+  return `${RECOGNITION_STAND_IN}
+    (() => {
+      const { prototype } = window.webkitSpeechRecognition;
+      const { start } = prototype;
+      prototype.start = function () {
+        start.call(this);
+        setTimeout(() => window.recognitionStandIn.${ending}, 0);
+      };
+    })();
+  `;
+}
 
 let built: BuiltPage;
 let server: TestServer | undefined;
@@ -176,6 +198,26 @@ describe("Given a call with the microphone on", () => {
     });
   });
 
+  describe("when the user keeps speaking", () => {
+    it("then the server keeps hearing about it, but not on every result", async () => {
+      const { page, server: started } = await openPage();
+
+      // In one go, so that no pause of a busy machine falls between the results.
+      await page.evaluate(
+        `for (const words of ["create", "create a", "create a contact"]) {
+          window.recognitionStandIn.hear(words, false);
+        }`,
+      );
+      // Longer than the page stays quiet about the user's speech. A longer wait changes nothing.
+      await new Promise((resolve) => {
+        setTimeout(resolve, 600);
+      });
+      await hear(page, "create a contact called Anna", "interim");
+
+      expect(await received(page, started)).toEqual(["activity", "activity"]);
+    });
+  });
+
   describe("when the user says two sentences in one run", () => {
     it("then each is sent once: the recognizer repeats the first in its list of results", async () => {
       const { page, server: started } = await openPage();
@@ -257,76 +299,112 @@ describe("Given a call with the microphone on", () => {
     });
   });
 
-  describe("when recognition fails at once again and again", () => {
+  describe.each([
+    { title: "with an error", ending: 'fail("network")' },
+    { title: "with no error", ending: "end()" },
+  ])("when recognition ends at once again and again, $title", ({ ending }) => {
     it("then the page stops trying, shows the microphone as off and says why", async () => {
-      const { page } = await openPage();
-
-      for (let run = 1; run <= 3; run += 1) {
-        await pageUntil(page, `window.recognitionStandIn.state.starts === ${run}`);
-        await page.evaluate('window.recognitionStandIn.fail("network")');
-      }
+      const { page } = await openPage(endingAtOnce(ending));
 
       await page.locator(`#${ids.microphoneReason}:not(:empty)`).waitFor();
+
       expect(await microphone(page).getAttribute("aria-pressed")).toBe("false");
       expect(await recognizer(page)).toMatchObject({ starts: 3, running: false });
     });
+  });
+
+  describe("when the user presses the Microphone button after the page stopped trying", () => {
+    it(
+      "then recognition runs again, and one more failure does not end it",
+      async () => {
+        const { page } = await openPage();
+        for (let run = 1; run <= 3; run += 1) {
+          await pageUntil(page, `window.recognitionStandIn.state.starts === ${run}`);
+          await page.evaluate('window.recognitionStandIn.fail("network")');
+        }
+        await page.locator(`#${ids.microphoneReason}:not(:empty)`).waitFor();
+
+        await microphone(page).click();
+        await pageUntil(page, "window.recognitionStandIn.state.starts === 4");
+        await page.evaluate('window.recognitionStandIn.fail("network")');
+
+        await pageUntil(page, "window.recognitionStandIn.state.starts === 5");
+        expect((await recognizer(page)).running).toBe(true);
+        expect(await microphone(page).getAttribute("aria-pressed")).toBe("true");
+      },
+      SLOW_TEST_MS,
+    );
   });
 
   describe("when recognition loses its service again and again, each time after a while", () => {
-    it("then the page stops trying all the same", async () => {
-      const { page } = await openPage();
+    it(
+      "then the page stops trying all the same",
+      async () => {
+        const { page } = await openPage();
 
-      for (let run = 1; run <= 3; run += 1) {
-        await pageUntil(page, `window.recognitionStandIn.state.starts === ${run}`);
-        await new Promise((resolve) => {
-          setTimeout(resolve, 1100);
-        });
-        await page.evaluate('window.recognitionStandIn.fail("network")');
-      }
+        for (let run = 1; run <= 3; run += 1) {
+          await pageUntil(page, `window.recognitionStandIn.state.starts === ${run}`);
+          await new Promise((resolve) => {
+            setTimeout(resolve, 1100);
+          });
+          await page.evaluate('window.recognitionStandIn.fail("network")');
+        }
 
-      await page.locator(`#${ids.microphoneReason}:not(:empty)`).waitFor();
-      expect(await microphone(page).getAttribute("aria-pressed")).toBe("false");
-      expect(await recognizer(page)).toMatchObject({ starts: 3, running: false });
-    });
+        await page.locator(`#${ids.microphoneReason}:not(:empty)`).waitFor();
+        expect(await microphone(page).getAttribute("aria-pressed")).toBe("false");
+        expect(await recognizer(page)).toMatchObject({ starts: 3, running: false });
+      },
+      SLOW_TEST_MS,
+    );
   });
 
   describe("when recognition works again between failures", () => {
-    it("then the count of failures starts again", async () => {
-      const { page } = await openPage();
-      await page.evaluate('window.recognitionStandIn.fail("network")');
-      await pageUntil(page, "window.recognitionStandIn.state.starts === 2");
-      // A run that listened for a while and heard nothing.
-      await new Promise((resolve) => {
-        setTimeout(resolve, 1100);
-      });
-      await page.evaluate("window.recognitionStandIn.end()");
-      await page.evaluate("window.recognitionStandIn.end()");
-      await pageUntil(page, "window.recognitionStandIn.state.starts === 4");
-      await page.evaluate("window.recognitionStandIn.end()");
-      await pageUntil(page, "window.recognitionStandIn.state.starts === 5");
-      // A run that heard the user before it failed.
-      await hear(page, "Create a contact", "final");
-      for (const next of [6, 7, 8]) {
+    it(
+      "then the count of failures starts again",
+      async () => {
+        const { page } = await openPage();
         await page.evaluate('window.recognitionStandIn.fail("network")');
-        await pageUntil(page, `window.recognitionStandIn.state.starts === ${next}`);
-      }
+        await pageUntil(page, "window.recognitionStandIn.state.starts === 2");
+        // A run that listened for a while and heard nothing.
+        await new Promise((resolve) => {
+          setTimeout(resolve, 1100);
+        });
+        await page.evaluate("window.recognitionStandIn.end()");
+        await page.evaluate("window.recognitionStandIn.end()");
+        await pageUntil(page, "window.recognitionStandIn.state.starts === 4");
+        await page.evaluate("window.recognitionStandIn.end()");
+        await pageUntil(page, "window.recognitionStandIn.state.starts === 5");
+        // A run that heard the user before it failed.
+        await hear(page, "Create a contact", "final");
+        for (const next of [6, 7, 8]) {
+          await page.evaluate('window.recognitionStandIn.fail("network")');
+          await pageUntil(page, `window.recognitionStandIn.state.starts === ${next}`);
+        }
 
-      expect((await recognizer(page)).running).toBe(true);
-      expect(await microphone(page).getAttribute("aria-pressed")).toBe("true");
-      // The third in a row that heard nothing: what an earlier run heard counts no more.
-      await page.evaluate('window.recognitionStandIn.fail("network")');
-      await page.locator(`#${ids.microphoneReason}:not(:empty)`).waitFor();
-      expect(await microphone(page).getAttribute("aria-pressed")).toBe("false");
-    });
+        expect((await recognizer(page)).running).toBe(true);
+        expect(await microphone(page).getAttribute("aria-pressed")).toBe("true");
+        // The third in a row that heard nothing: what an earlier run heard counts no more.
+        await page.evaluate('window.recognitionStandIn.fail("network")');
+        await page.locator(`#${ids.microphoneReason}:not(:empty)`).waitFor();
+        expect(await microphone(page).getAttribute("aria-pressed")).toBe("false");
+      },
+      SLOW_TEST_MS,
+    );
   });
 
-  describe("when the browser finds no microphone", () => {
-    it("then the microphone shows as off with the reason, and recognition is not retried", async () => {
+  describe.each([
+    { title: "finds no microphone", error: "audio-capture" },
+    { title: "does not allow its recognition service", error: "service-not-allowed" },
+  ])("when the browser $title", ({ error }) => {
+    it("then the microphone shows as off with the reason, unfinished words are removed, and recognition is not retried", async () => {
       const { page } = await openPage();
+      await hear(page, "create a", "interim");
+      expect(await userWords(page)).toEqual(["create a"]);
 
-      await page.evaluate('window.recognitionStandIn.fail("audio-capture")');
+      await page.evaluate(`window.recognitionStandIn.fail(${JSON.stringify(error)})`);
 
       await page.locator(`#${ids.microphoneReason}:not(:empty)`).waitFor();
+      expect(await userWords(page)).toEqual([]);
       expect(await microphone(page).getAttribute("aria-pressed")).toBe("false");
       await new Promise((resolve) => {
         setTimeout(resolve, 500);
@@ -338,7 +416,7 @@ describe("Given a call with the microphone on", () => {
   describe("when recognition cannot even start", () => {
     it("then the microphone shows as off with the reason", async () => {
       const { page } = await openPage(
-        `${RECOGNITION_STAND_IN} window.SpeechRecognition.prototype.start = () => {
+        `${RECOGNITION_STAND_IN} window.webkitSpeechRecognition.prototype.start = () => {
           throw new Error("cannot start");
         };`,
       );
@@ -490,26 +568,47 @@ describe("Given a call in which the agent is speaking", () => {
     });
   });
 
-  describe.each(["interim", "final"] as const)(
-    "when the recognizer returns the agent's own sentence as %s words",
-    (kind) => {
-      it("then no interrupt is sent, nothing is added to the transcript, and the agent keeps speaking", async () => {
-        const { page, server: started } = await openPage();
-        await agentSpeaks(page, started, "s1", SENTENCE);
+  describe("when the user's words arrive only as a final result", () => {
+    it("then speech stops, and the server gets one interrupt before the words", async () => {
+      const { page, server: started } = await openPage();
+      const said = "No, it's Hanna";
+      await agentSpeaks(page, started, "s1", SENTENCE);
+      await page.evaluate(`window.speechStandIn.boundary(${SENTENCE.indexOf("Anna")})`);
 
-        await hear(page, "the contact is Anna Kovalenko", kind);
+      await hear(page, said, "final");
 
-        expect(await page.evaluate("window.speechStandIn.speaking()")).toBe(SENTENCE);
-        await page.evaluate("window.speechStandIn.finish()");
-        await until(() => started.agents[0]?.received.includes("speech_done:s1:true") === true);
-        await new Promise((resolve) => {
-          setTimeout(resolve, AFTER_THE_TAIL_MS);
-        });
-        expect(await received(page, started)).toEqual(["speech_done:s1:true"]);
-        expect(await userWords(page)).toEqual(["marker"]);
+      await until(() => userTexts(started).length === 1);
+      // Before the marker: typing interrupts the agent too.
+      expect(await page.evaluate("window.speechStandIn.speaking()")).toBeNull();
+      const got = await received(page, started);
+      expect(got.filter((entry) => !entry.startsWith("speech_done:"))).toEqual([
+        "interrupt:The contact is",
+        `user_text:${said}`,
+      ]);
+    });
+  });
+
+  describe.each([
+    { title: "the agent's own sentence as interim words", words: ECHO, kind: "interim" },
+    { title: "the agent's own sentence as final words", words: ECHO, kind: "final" },
+    { title: "an empty final result", words: " ", kind: "final" },
+  ] as const)("when the recognizer returns $title", ({ words, kind }) => {
+    it("then no interrupt is sent, nothing is added to the transcript, and the agent keeps speaking", async () => {
+      const { page, server: started } = await openPage();
+      await agentSpeaks(page, started, "s1", SENTENCE);
+
+      await hear(page, words, kind);
+
+      expect(await page.evaluate("window.speechStandIn.speaking()")).toBe(SENTENCE);
+      await page.evaluate("window.speechStandIn.finish()");
+      await until(() => started.agents[0]?.received.includes("speech_done:s1:true") === true);
+      await new Promise((resolve) => {
+        setTimeout(resolve, AFTER_THE_TAIL_MS);
       });
-    },
-  );
+      expect(await received(page, started)).toEqual(["speech_done:s1:true"]);
+      expect(await userWords(page)).toEqual(["marker"]);
+    });
+  });
 });
 
 describe("Given a sentence the user has just cut off with the Interrupt button", () => {
@@ -517,6 +616,9 @@ describe("Given a sentence the user has just cut off with the Interrupt button",
     it("then it is taken for the agent's echo: nothing is sent", async () => {
       const { page, server: started } = await openPage();
       await agentSpeaks(page, started, "s1", SENTENCE);
+      // A sentence that waits is dropped unheard: it must not hide the one that was cut off.
+      started.agents[0]?.context.port.say("s2", NEXT_SENTENCE);
+      await page.locator(`#${ids.transcript} li`).filter({ hasText: NEXT_SENTENCE }).waitFor();
       await page.evaluate(`window.speechStandIn.boundary(${SENTENCE.indexOf("Anna")})`);
       await page.locator(`#${ids.interrupt}`).click();
 
@@ -631,12 +733,28 @@ describe("Given a browser in which the user refuses the microphone", () => {
 
       await page.locator(`#${ids.microphoneReason}:not(:empty)`).waitFor();
 
+      expect(await page.locator(`#${ids.microphoneReason}`).textContent()).toBe(MICROPHONE.blocked);
       expect(await microphone(page).getAttribute("aria-pressed")).toBe("false");
       await new Promise((resolve) => {
         setTimeout(resolve, 500);
       });
       expect((await recognizer(page)).starts).toBe(1);
       expect(await received(page, started)).toEqual([]);
+    });
+  });
+
+  describe("when the user then allows the microphone and presses the Microphone button", () => {
+    it("then recognition runs, the microphone shows as on and the reason is gone", async () => {
+      const { page } = await openPage(`${RECOGNITION_STAND_IN} window.recognitionStandIn.block();`);
+      await page.locator(`#${ids.microphoneReason}:not(:empty)`).waitFor();
+      await page.evaluate("window.recognitionStandIn.state.blocked = false");
+      expect(await microphone(page).isEnabled()).toBe(true);
+
+      await microphone(page).click();
+
+      expect(await recognizer(page)).toMatchObject({ starts: 2, running: true });
+      expect(await microphone(page).getAttribute("aria-pressed")).toBe("true");
+      expect(await page.locator(`#${ids.microphoneReason}`).textContent()).toBe("");
     });
   });
 });
@@ -655,6 +773,14 @@ describe("Given a browser with speech recognition and no speech output", () => {
 });
 
 describe("Given a browser without speech recognition", () => {
+  describe("when no call has started", () => {
+    it("then the reason already stands beside the microphone", async () => {
+      const { page } = await openPage(NO_SPEECH_RECOGNITION, false);
+
+      expect(await page.locator(`#${ids.microphoneReason}`).textContent()).not.toBe("");
+    });
+  });
+
   describe("when the call starts", () => {
     it("then the microphone is disabled with a visible reason, and the text input works", async () => {
       const { page, server: started } = await openPage(NO_SPEECH_RECOGNITION);

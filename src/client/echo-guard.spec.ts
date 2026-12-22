@@ -40,6 +40,8 @@ describe("while the agent speaks", () => {
   it.each([
     "yes create this contact",
     "okay create this contact",
+    "sure create this contact",
+    "no create this contact",
     "don't create this contact",
     "shall I create this contact yes",
   ])("lets the answer %j pass over the question it repeats", (answer) => {
@@ -78,9 +80,12 @@ describe("right after a sentence ended", () => {
     },
   );
 
-  it("lets an answer with other words pass", () => {
-    expect(isEcho("yes create this contact", ended(SAVE_QUESTION, 500))).toBe(false);
-  });
+  it.each(["yes create this contact", "shall I create this contact with the phone number too"])(
+    "lets %j pass: it holds the user's own words",
+    (answer) => {
+      expect(isEcho(answer, ended(SAVE_QUESTION, 500))).toBe(false);
+    },
+  );
 
   it("takes the spoken part of a cut-off sentence for an echo", () => {
     expect(isEcho("the contact is", ended("The contact is", 300))).toBe(true);
@@ -104,7 +109,7 @@ describe("when one result spans several sentences", () => {
     accounts: [],
   });
   /** Holds five words in a row of the read-back; the other half are the user's own. */
-  const CORRECTION = "no first name Anna last name Shevchenko with a V";
+  const CORRECTION = "first name Anna last name Shevchenko with a V";
   const agent: AgentSpeech = {
     speaking: undefined,
     ended: [
@@ -119,6 +124,7 @@ describe("when one result spans several sentences", () => {
     "first name Anna last name Kovalenko shall I create this contact",
     "first name Anna last name Kovalenko",
     "fist name Anna last name Kovalenko",
+    "okay here is what the form holds first name Anna last name Kovalenko",
   ])("takes a read-back, however the recognizer split it, for a late echo: %j", (result) => {
     expect(isEcho(result, agent)).toBe(true);
   });
