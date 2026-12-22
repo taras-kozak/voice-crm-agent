@@ -361,6 +361,9 @@ describe("Given a call that has just opened", () => {
       const turnedDown = new GeminiApiError(400, "FAILED_PRECONDITION");
       expect(await heardAfter(unreadable, VISITOR_KEY)).toBe(fault);
       expect(await heardAfter(turnedDown, VISITOR_KEY)).toBe(refused);
+      // The narrower reason of an INVALID_ARGUMENT: a key revoked during the call.
+      const revoked = new GeminiApiError(400, "API_KEY_INVALID");
+      expect(await heardAfter(revoked, VISITOR_KEY)).toBe(refused);
     });
   });
 

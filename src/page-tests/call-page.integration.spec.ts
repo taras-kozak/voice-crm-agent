@@ -1019,7 +1019,7 @@ describe("Given a server without a credential of its own", () => {
   });
 
   describe("when a refused key is tried again and its API does not answer", () => {
-    it("then the field is no longer marked, and what the page says stays while the key is edited and the field closed", async () => {
+    it("then the field is no longer marked, and what the page says stays while the key is edited, the provider switched and the field closed", async () => {
       const checks: KeyCheck[] = ["rejected", "unreachable"];
       const { page } = await open({ keyCheck: () => checks.shift() ?? "ok" });
       await $(page, ids.ownKeyToggle).click();
@@ -1030,9 +1030,6 @@ describe("Given a server without a credential of its own", () => {
       await untilStartCallWorks(page);
 
       await $(page, ids.startCall).click();
-      await expect
-        .poll(async () => (await $(page, ids.startMessage).textContent()) ?? "")
-        .not.toMatch(/^$/);
       await untilStartCallWorks(page);
       const unanswered = await $(page, ids.startMessage).textContent();
 
@@ -1040,6 +1037,8 @@ describe("Given a server without a credential of its own", () => {
       expect(await $(page, ids.key).getAttribute("aria-invalid")).toBeNull();
       await $(page, ids.key).press("End");
       await $(page, ids.key).pressSequentially("x");
+      expect(await $(page, ids.startMessage).textContent()).toBe(unanswered);
+      await $(page, ids.providerGemini).check();
       expect(await $(page, ids.startMessage).textContent()).toBe(unanswered);
       await $(page, ids.ownKeyToggle).click();
       expect(await $(page, ids.startMessage).isVisible()).toBe(true);

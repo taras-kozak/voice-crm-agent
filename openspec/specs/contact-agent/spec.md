@@ -396,7 +396,7 @@ On a visitor's Gemini key the agent SHALL run the same loop, instructions, tools
 
 ### Requirement: A failed request says what helps
 
-When a request to the model fails, the agent SHALL say so in one short sentence that quotes nothing of the error, and SHALL listen again. On a visitor's key, for Claude or Gemini, the sentence SHALL tell a usage limit (429) from a refusal of the key or its account (400, 401, 402 or 403), and in both cases SHALL offer another key. For any other failure, for a request that Gemini reports as malformed (`INVALID_ARGUMENT`), and for every failure on the server's own credential, it SHALL ask the user to try again in a moment.
+When a request to the model fails, the agent SHALL say so in one short sentence that quotes nothing of the error, and SHALL listen again. On a visitor's key, for Claude or Gemini, the sentence SHALL tell a usage limit (429) from a refusal of the key or its account (400, 401, 402 or 403), and in both cases SHALL offer another key. For any other failure, for a request that Gemini reports as malformed (`INVALID_ARGUMENT` without a narrower reason, such as `API_KEY_INVALID`), and for every failure on the server's own credential, it SHALL ask the user to try again in a moment.
 
 #### Scenario: Key without credit
 
@@ -405,7 +405,7 @@ When a request to the model fails, the agent SHALL say so in one short sentence 
 
 #### Scenario: Request that Gemini cannot read
 
-- **WHEN** a request on a visitor's Gemini key is answered with 400 `INVALID_ARGUMENT`
+- **WHEN** a request on a visitor's Gemini key is answered with 400 `INVALID_ARGUMENT` and no narrower reason
 - **THEN** the agent asks the user to try again in a moment, and does not blame the key
 
 #### Scenario: Limit on the server's credential
