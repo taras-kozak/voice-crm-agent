@@ -6,19 +6,38 @@
 export const CRM_DATA_TAG = "crm_data";
 
 const MAX_VALUE_LENGTH = 200;
+/**
+ * One character as a reader sees it can hold any number of combining marks, so the size in
+ * UTF-16 units has a limit too. An ordinary emoji sequence stays well inside it.
+ */
+const MAX_VALUE_UNITS = 2000;
 
 const CHARACTERS = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 /** Fullwidth and small forms of `<`, which a model may read as the same character. */
 const LESS_THAN_SIGNS = /[<\uFE64\uFF1C]/g;
 
+/** Counted in characters as a reader sees them, so an emoji is never split in two. */
+function cutText(text: string): string {
+  let kept = "";
+  let count = 0;
+  let shortened = "";
+  for (const { segment } of CHARACTERS.segment(text)) {
+    kept += segment;
+    count += 1;
+    if (count > MAX_VALUE_LENGTH || kept.length > MAX_VALUE_UNITS) {
+      return `${shortened}…`;
+    }
+    if (count < MAX_VALUE_LENGTH && kept.length < MAX_VALUE_UNITS) {
+      shortened = kept;
+    }
+  }
+  return text;
+}
+
 function cut(value: unknown): unknown {
   if (typeof value === "string") {
-    // Counted in characters as a reader sees them, so an emoji is never split in two.
-    const characters = Array.from(CHARACTERS.segment(value), (piece) => piece.segment);
-    return characters.length > MAX_VALUE_LENGTH
-      ? `${characters.slice(0, MAX_VALUE_LENGTH - 1).join("")}…`
-      : value;
+    return cutText(value);
   }
   if (Array.isArray(value)) {
     return value.map(cut);
@@ -30,9 +49,9 @@ function cut(value: unknown): unknown {
 }
 
 /**
- * Values from the CRM as one data block: JSON, every string cut to at most 200 characters, the
- * closing "…" included. `<` and its lookalikes are written as escapes, so no value can close the
- * block and continue as plain text.
+ * Values from the CRM as one data block: JSON, every string cut to at most 200 characters and
+ * 2,000 UTF-16 units, the closing "…" included. `<` and its fullwidth and small forms are
+ * written as escapes, so no value can close the block and continue as plain text.
  */
 export function crmDataBlock(values: unknown): string {
   const json = JSON.stringify(cut(values)).replaceAll(

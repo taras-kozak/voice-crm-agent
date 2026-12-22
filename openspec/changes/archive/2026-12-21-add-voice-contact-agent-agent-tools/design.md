@@ -32,7 +32,7 @@ The words are compared as whole words, lower-cased, with punctuation dropped and
 
 ### CRM text in a data block
 
-Values from the CRM go to the model as JSON inside `<crm_data>` tags, each string cut to at most 200 characters as a reader counts them (grapheme clusters), the closing "…" included, so an emoji is never split. `<` and its fullwidth and small lookalikes are written as escapes, so a value cannot close the block and continue as plain text. The tag name is a contract with the system prompt, which the loop slice adds.
+Values from the CRM go to the model as JSON inside `<crm_data>` tags, each string cut to at most 200 characters as a reader counts them (grapheme clusters), the closing "…" included, so an emoji is never split. One such character can carry any number of combining marks, so a value is also cut to 2,000 UTF-16 units; ordinary emoji sequences stay inside that. `<` and its fullwidth and small lookalikes are written as escapes, so a value cannot close the block and continue as plain text. The tag name is a contract with the system prompt, which the loop slice adds.
 
 ### Testing
 
