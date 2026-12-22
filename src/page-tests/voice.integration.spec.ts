@@ -220,12 +220,12 @@ describe("Given a call with the microphone on", () => {
     it("then the line shows what the agent received, and that something is missing", async () => {
       const { page, server: started } = await openPage();
 
-      await hear(page, "word ".repeat(300).trim(), "final");
+      await hear(page, "words ".repeat(300).trim(), "final");
 
       await until(() => userTexts(started).length === 1);
       const sent = userTexts(started)[0] ?? "";
       expect(sent.length).toBeGreaterThan(900);
-      expect(sent.endsWith("word")).toBe(true);
+      expect(sent.endsWith(" words")).toBe(true);
       expect(await userWords(page)).toEqual([`${sent}…`]);
     });
   });
@@ -287,6 +287,30 @@ describe("Given a call with the microphone on", () => {
       await page.locator(`#${ids.microphoneReason}:not(:empty)`).waitFor();
       expect(await microphone(page).getAttribute("aria-pressed")).toBe("false");
       expect(await recognizer(page)).toMatchObject({ starts: 3, running: false });
+    });
+  });
+
+  describe("when recognition works again between failures", () => {
+    it("then the failures before it no longer count, and the microphone stays on", async () => {
+      const { page } = await openPage();
+      await page.evaluate('window.recognitionStandIn.fail("network")');
+      await pageUntil(page, "window.recognitionStandIn.state.starts === 2");
+      // A run that listened for a while and heard nothing.
+      await new Promise((resolve) => {
+        setTimeout(resolve, 1100);
+      });
+      await page.evaluate("window.recognitionStandIn.end()");
+      await page.evaluate("window.recognitionStandIn.end()");
+      await pageUntil(page, "window.recognitionStandIn.state.starts === 4");
+      await page.evaluate("window.recognitionStandIn.end()");
+      await pageUntil(page, "window.recognitionStandIn.state.starts === 5");
+      // A run that heard the user before it failed.
+      await hear(page, "Create a contact", "final");
+      await page.evaluate('window.recognitionStandIn.fail("network")');
+
+      await pageUntil(page, "window.recognitionStandIn.state.starts === 6");
+      expect((await recognizer(page)).running).toBe(true);
+      expect(await microphone(page).getAttribute("aria-pressed")).toBe("true");
     });
   });
 

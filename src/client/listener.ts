@@ -29,7 +29,7 @@ export interface ListenerEvents {
 
 /** A run that ends this soon after its start did not listen at all. */
 const QUICK_END_MS = 1000;
-/** After this many runs in a row that failed the listener gives up. */
+/** After this many runs in a row that failed and heard nothing the listener gives up. */
 const MAX_FAILED_RUNS = 3;
 const RETRY_AFTER_MS = 300;
 
@@ -150,6 +150,8 @@ export class Listener {
 
   /** `resultIndex` is the first result that changed: earlier ones may still be interim. */
   private results(event: SpeechRecognitionEvent): void {
+    // Recognition works: what ends this run later is not one of several failures in a row.
+    this.failedRuns = 0;
     const interim: string[] = [];
     for (const [index, result] of [...event.results].entries()) {
       const text = result[0]?.transcript.trim() ?? "";

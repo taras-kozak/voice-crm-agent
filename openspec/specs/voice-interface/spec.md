@@ -244,7 +244,7 @@ The page SHALL turn the user's speech into text with the browser's speech recogn
 
 #### Scenario: Microphone refused
 
-- **WHEN** the user refuses the microphone, or three runs in a row end right after starting or lose the recognition service
+- **WHEN** the user refuses the microphone, or three runs in a row hear nothing and end right after starting or lose the recognition service
 - **THEN** the microphone control shows as off with a visible reason, recognition is not started again until the user presses the control, and the text input works
 
 #### Scenario: Agent says goodbye
@@ -317,7 +317,7 @@ When the user starts speaking while the agent speaks, presses Interrupt or the E
 
 ### Requirement: Echo guard
 
-While the agent speaks, the page SHALL ignore recognition results, interim and final, whose words are mostly in the sentence being spoken, so the agent's own voice from the speakers does not count as the user; the sentence that ended less than a second before counts as part of it, since one result can span both. For one second after a sentence ends, it SHALL ignore only results whose words are mostly in that sentence and that also hold most of the sentence's words, so a short answer to the sentence still reaches the server. In both cases it SHALL also ignore a result that spans several sentences: one whose words are mostly in the sentences of the last ten seconds and that holds most of one of them, counting for that only sentences of at least four words. A sentence that was only shown, in a browser without speech synthesis, has no echo and SHALL NOT make the page ignore a result. When a later version of words already shown is ignored, the page SHALL remove their line.
+While the agent speaks, the page SHALL ignore recognition results, interim and final, whose words are mostly in the sentence being spoken, so the agent's own voice from the speakers does not count as the user; the sentence that ended less than a second before counts as part of it, since one result can span both. For one second after a sentence ends, it SHALL ignore only results whose words are mostly in that sentence and that also hold most of the sentence's words, so a short answer to the sentence still reaches the server. In both cases it SHALL also ignore a result that spans several sentences: one whose words are mostly in the sentences of the last ten seconds and that repeats at least four words in a row of one of them. A sentence that was only shown, in a browser without speech synthesis, has no echo and SHALL NOT make the page ignore a result. When a later version of words already shown is ignored, the page SHALL remove their line.
 
 #### Scenario: Agent heard through the speakers
 
@@ -332,6 +332,11 @@ While the agent speaks, the page SHALL ignore recognition results, interim and f
 #### Scenario: Echo of a sentence and the question after it
 
 - **WHEN** the agent said "The contact is Anna Kovalenko" and "Shall I save it?", and half a second later the recognizer returns both as one final result
+- **THEN** no `user_text` is sent
+
+#### Scenario: Echo of a part of a read-back
+
+- **WHEN** the agent said "Here is what the form holds. First name: Anna. Last name: Kovalenko." and "Shall I save it?", and half a second later the recognizer returns "first name Anna last name Kovalenko"
 - **THEN** no `user_text` is sent
 
 #### Scenario: Shown words turn out to be an echo

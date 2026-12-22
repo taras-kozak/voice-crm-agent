@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { readBackSentence } from "../server/agent/read-back.ts";
 import { ECHO_SPAN_MS, ECHO_TAIL_MS, isEcho, type AgentSpeech } from "./echo-guard.ts";
 
 function speaking(sentence: string): AgentSpeech {
@@ -65,7 +66,21 @@ describe("right after a sentence ended", () => {
 });
 
 describe("when one result spans several sentences", () => {
-  const READ_BACK = "First name: Anna. Last name: Kovalenko.";
+  const READ_BACK = readBackSentence({
+    fields: {
+      firstName: "Anna",
+      lastName: "Kovalenko",
+      emailAddress: "",
+      phoneNumber: "",
+      addressStreet: "",
+      addressCity: "",
+      addressState: "",
+      addressPostalCode: "",
+      addressCountry: "",
+      description: "",
+    },
+    accounts: [],
+  });
   const agent: AgentSpeech = {
     speaking: undefined,
     ended: [
@@ -75,8 +90,12 @@ describe("when one result spans several sentences", () => {
     ],
   };
 
-  it("takes a read-back with its question for a late echo", () => {
-    expect(isEcho("first name Anna last name Kovalenko shall I save it", agent)).toBe(true);
+  it.each([
+    "here is what the form holds first name Anna last name Kovalenko shall I save it",
+    "first name Anna last name Kovalenko shall I save it",
+    "first name Anna last name Kovalenko",
+  ])("takes a read-back, however the recognizer split it, for a late echo: %j", (result) => {
+    expect(isEcho(result, agent)).toBe(true);
   });
 
   it("takes the read-back with the start of the question for an echo while the question is spoken", () => {
@@ -85,12 +104,15 @@ describe("when one result spans several sentences", () => {
       ended: [{ text: READ_BACK, agoMs: ECHO_TAIL_MS + 1 }],
     };
 
-    expect(isEcho("first name Anna last name Kovalenko shall", asking)).toBe(true);
+    expect(isEcho("name Anna last name Kovalenko shall I save it", asking)).toBe(true);
   });
 
-  it.each(["save it", "okay", "okay save it"])("lets the short answer %j pass", (answer) => {
-    expect(isEcho(answer, agent)).toBe(false);
-  });
+  it.each(["save it", "okay", "okay save it", "first name Hanna last name Kovalenko"])(
+    "lets the answer %j pass",
+    (answer) => {
+      expect(isEcho(answer, agent)).toBe(false);
+    },
+  );
 
   it("does not count a sentence that ended too long ago for one result", () => {
     const later: AgentSpeech = {

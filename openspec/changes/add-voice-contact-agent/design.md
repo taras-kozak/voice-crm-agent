@@ -67,7 +67,7 @@ Done and archived as `2026-12-21-add-voice-contact-agent-agent-loop`: the histor
 
 ### Voice in the browser
 
-Done and archived as `2026-12-21-add-voice-contact-agent-voice-speech` and `2026-12-21-add-voice-contact-agent-voice-recognition`: the browser's speech recognition and synthesis, barge-in on a result that passes the echo guard, and the guard's one-second tail. Deepgram streaming speech-to-text stays the fallback if the voice spike shows browser speech cannot hold a call on laptop speakers.
+Done and archived as `2026-12-21-add-voice-contact-agent-voice-speech` and `2026-12-21-add-voice-contact-agent-voice-recognition`: the browser's speech recognition and synthesis, barge-in on a result that passes the echo guard, the guard's one-second tail, and its look back over ten seconds for a result that spans several sentences. Deepgram streaming speech-to-text stays the fallback if the voice spike shows browser speech cannot hold a call on laptop speakers.
 
 ### A link for the reviewers
 
@@ -156,7 +156,7 @@ Alternative: unit tests per module with its neighbours mocked. Rejected: they pi
 
 - [The shared demo changes markup, resets data, or is down] → `data-name` locators, a clear "demo unreachable" message, and the live check to detect drift before a review.
 - [Someone else uses the demo at the same time and creates a similar contact] → the duplicate dialog is handled and reported, not ignored.
-- [Echo from speakers causes false interruptions] → echo guard with a one-second tail, headphones advice, Interrupt button, and the 5-second recovery when an interruption brings no words; checked first, in the voice spike.
+- [Echo from speakers causes false interruptions] → echo guard with a one-second tail that also knows the sentences of the last ten seconds, headphones advice, Interrupt button, and the 5-second recovery when an interruption brings no words; checked first, in the voice spike.
 - [Web Speech recognition is Chrome and Edge only and sends audio to the browser vendor] → text input fallback; the README states the limit.
 - [Latency: model turn plus browser actions] → effort `low`, short tool results, speech starts with the first action instead of after the plan.
 - [A loop or a forgotten tab spends the credential's quota] → caps per call and a daily token budget that reconnecting cannot reset.

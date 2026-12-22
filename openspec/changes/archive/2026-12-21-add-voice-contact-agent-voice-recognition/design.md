@@ -14,7 +14,7 @@ Alternative: Deepgram streaming STT and a TTS API. Rejected for now: two more pa
 What the code does where the paragraph above leaves room:
 
 - "Mostly" is 70 % of the words, compared without case and punctuation, as on the spike page. The one-second tail is a choice of this slice: the spike page sets no limit after a sentence, it records how late an echo comes. Neither number is measured; both are constants in `echo-guard.ts`.
-- One result can also reach over several sentences, such as a read-back and the question after it. A result is an echo when its words are mostly in the sentences of the last ten seconds and it holds most of one of them. Only a sentence of at least four words counts for that: "okay" after "Okay. Shall I save it?" is an answer.
+- One result can also reach over several sentences, such as a read-back and the question after it. A result is an echo when its words are mostly in the sentences of the last ten seconds and it repeats at least four words in a row of one of them. A piece is enough because the recognizer can split a long read-back anywhere; fewer words can be an answer ("okay" after "Okay. Shall I save it?"). The ten seconds and the four words are not measured either.
 - A sentence that was only shown (no speech synthesis) is not remembered: nothing was there to hear.
 - When a later version of words already shown is an echo, or the recognizer takes the words back, their line is removed.
 - While the agent speaks, the sentence that ended less than a second earlier counts as part of the sentence being spoken: narration sentences follow each other closely, and one recognition result can span the end of one and the start of the next.
@@ -24,7 +24,7 @@ What the code does where the paragraph above leaves room:
 
 ### The listener gives up instead of looping
 
-The browser ends recognition after a silence, and the page starts a new run at once. A run that ends within a second of its start did not listen, and neither did one that ended with a `network` error, however long the browser tried: after three of those in a row the page stops, shows the microphone as off and says why. A refused or missing microphone stops it at once. The user can press the control to try again, and the text input works throughout.
+The browser ends recognition after a silence, and the page starts a new run at once. A run that ends within a second of its start did not listen, and neither did one that ended with a `network` error, however long the browser tried: after three of those in a row that also heard nothing the page stops, shows the microphone as off and says why. A refused or missing microphone stops it at once. The user can press the control to try again, and the text input works throughout.
 
 When the server sends `call_ending`, the page stops the listener at once: the server takes no more words, so no audio goes to the recognition service during the goodbye.
 
@@ -41,4 +41,4 @@ Fourteen deliberate breakages each failed a test, among them: the guard switched
 
 - The guard's numbers are not measured. On loud speakers an echo may come back with enough wrong words to pass, and the agent then interrupts itself; headphones avoid it, and the page recommends them.
 - A split echo ("save it" alone, a moment after "Shall I save it?") would pass the tail and could satisfy the Save check. Task 1.2 of the parent records whether the recognizer returns echoes that way; if it does, the tail rule or the Save check changes (task 1.4).
-- A user who answers with words that are mostly the agent's own while it still speaks is taken for an echo until their own words are more than 30 % of the result: "the contact is Hanna Kovalenko" over "The contact is Anna Kovalenko" is dropped, while "no, Hanna Kovalenko" passes. "Hanna" could as well be the recognizer's mishearing of "Anna", so the threshold waits for the measurements of task 1.4 of the parent.
+- A user who answers with words that are mostly the agent's own while it still speaks is taken for an echo until their own words are more than 30 % of the result: "the contact is Hanna Kovalenko" over "The contact is Anna Kovalenko" is dropped, while "no, Hanna Kovalenko" passes. "Hanna" could as well be the recognizer's mishearing of "Anna", so the threshold waits for the measurements of task 1.4 of the parent. For ten seconds after a sentence this also holds for an answer that repeats four of its words in a row ("the first name is Hanna" after "The first name is Anna").
