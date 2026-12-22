@@ -32,6 +32,13 @@ describe("checkSave", () => {
     expect(reasonFor(state, "yes save it")).toBe("allowed");
   });
 
+  it.each([
+    ["O.K., save it", "OK, save it"],
+    ["Okay, save it", "OK, save it"],
+  ])('finds in %j the quote %j, which spells "okay" in another way', (said, quote) => {
+    expect(reasonFor(afterReadBack(said), quote)).toBe("allowed");
+  });
+
   it("refuses when no read-back was heard to its end", () => {
     const state: SaveGateState = { ...afterReadBack("Save it"), readBack: undefined };
 
@@ -314,6 +321,7 @@ describe("checkSave", () => {
       ["Okay", "Description: OK."],
       ["Okay", "Description: O.K."],
       ["O.K.", "Description: Okay."],
+      ["Yes, create it", "Description: Yes."],
     ])("refuses %j when the read-back holds %j", (said, value) => {
       expect(reasonFor(afterAgentSaid(`${VALUES} ${value}`, [], said), said)).toBe("own_words");
     });

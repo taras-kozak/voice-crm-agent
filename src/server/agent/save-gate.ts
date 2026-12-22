@@ -227,8 +227,8 @@ export function checkSave(state: SaveGateState, quote: string): SaveDecision {
   if (readBack.formVersion !== state.formVersion) {
     return refuse("form_changed");
   }
-  const quoted = wordsOf(quote);
-  const holders = userMessages.map((message) => containsSequence(wordsOf(message), quoted));
+  const quoted = plainWords(quote);
+  const holders = userMessages.map((message) => containsSequence(plainWords(message), quoted));
   if (!holders.includes(true)) {
     return refuse("quote_not_found");
   }
