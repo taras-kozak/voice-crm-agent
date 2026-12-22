@@ -59,6 +59,26 @@ describe("Given results that the browser ends long after their words were heard"
     expect(heard.at(-1)).toEqual({ text: "create a contact", isFinal: false, heardAt: 0 });
   });
 
+  it("dates the rest of a result that is split late from the first words", () => {
+    results(0, ["the last", false]);
+    results(900, ["the last name is Testenko shall I create", false]);
+
+    results(3000, ["the last name is Testenko", true], ["shall I create this contact", true]);
+
+    expect(heard.slice(2)).toEqual([
+      { text: "the last name is Testenko", isFinal: true, heardAt: 0 },
+      { text: "shall I create this contact", isFinal: true, heardAt: 0 },
+    ]);
+  });
+
+  it("dates new words as new when the result before them only lost a word", () => {
+    results(0, ["add a phone numbers please", false]);
+
+    results(3000, ["add a phone number", true], ["the last name", false]);
+
+    expect(heard.at(-1)).toEqual({ text: "the last name", isFinal: false, heardAt: 3000 });
+  });
+
   it.each<[string, Result[]]>([
     ["merges two results into one", [["the first name is Anna", true]]],
     [

@@ -309,6 +309,22 @@ describe("Given a call on a Gemini key in a desktop browser", () => {
     });
   });
 
+  describe("when the user turns the microphone off while the browser still opens it", () => {
+    it("then it is released as soon as it opens", async () => {
+      const { page } = await callWith(async () => RECORDED);
+      const button = page.locator(`#${ids.microphone}`);
+      await button.click();
+      await untilTracks(page, 0);
+      await page.evaluate("window.microphoneDelayMs = 300");
+      await button.click();
+      await button.click();
+
+      await pageUntil(page, "window.microphoneTracks.length === 2");
+
+      await untilTracks(page, 0);
+    });
+  });
+
   describe("when the user turns the microphone off, on and speaks before it records", () => {
     it("then the agent gets all the browser heard, and the old microphone is released", async () => {
       const { page, asked, texts } = await callWith(async () => "Testenko.");

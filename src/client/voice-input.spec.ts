@@ -7,7 +7,7 @@ import { VoiceInput } from "./voice-input.ts";
 
 const QUESTION = "The last name is Testenko.";
 const LATER_QUESTION = "Shall I create this contact?";
-/** Longer than the page waits for the rest of what the user says. */
+/** Longer than the page takes to send what the user said. */
 const DONE_MS = 2000;
 
 let sent: ClientMessage[];
@@ -19,6 +19,7 @@ let recordings:
   | undefined;
 /** When the microphone last heard a sound; undefined when it tells nothing. */
 let soundAt: number | undefined;
+let speaker: { speaking: boolean; current: string | undefined };
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -41,9 +42,9 @@ beforeEach(() => {
       } as unknown as TranscriptLine;
     },
   } as unknown as Transcript;
-  const speaker = { speaking: false, current: undefined } as unknown as Speaker;
+  speaker = { speaking: false, current: undefined };
   voice = new VoiceInput({
-    speaker,
+    speaker: speaker as unknown as Speaker,
     transcript,
     listening: () => true,
     interrupt: () => undefined,
@@ -84,6 +85,16 @@ describe("Given the recognizer ends its results long after the words were heard"
     voice.final("shall I create this contact", heardAt);
 
     expect(userTexts()).toEqual([]);
+  });
+
+  it("removes a line when its next version is one word that can be the agent's", () => {
+    speaker.speaking = true;
+    speaker.current = LATER_QUESTION;
+    voice.interim("add a phone", performance.now());
+
+    voice.interim("add", performance.now());
+
+    expect(lines).toEqual([{ text: "add a phone", removed: true }]);
   });
 
   it("sends what the user began after a silence, though earlier words were never final", () => {
@@ -144,6 +155,7 @@ describe("Given what the user says is written down from a recording", () => {
 
   it("stops the agent for a correction after a typed permission", () => {
     voice.sendTyped("Yes, save it.");
+    vi.advanceTimersByTime(60_000);
 
     userSays("no wait the last name is wrong");
 
@@ -151,11 +163,12 @@ describe("Given what the user says is written down from a recording", () => {
   });
 
   it("lets the agent go on when there is no permission to take back", () => {
+    voice.sendTyped("Yes");
     voice.sendTyped("Create a contact for Anna Testenko");
 
     userSays("her email is anna@example.com");
 
-    expect(wordsAndStops()).toEqual(["Create a contact for Anna Testenko"]);
+    expect(wordsAndStops()).toEqual(["Yes", "Create a contact for Anna Testenko"]);
   });
 
   it("sends what still waits before a typed line, and not once more after it", async () => {

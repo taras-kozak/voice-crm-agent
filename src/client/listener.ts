@@ -57,8 +57,8 @@ export class Listener {
   private lostService = false;
   /** This run brought a result: however it ends, recognition works. */
   private heard = false;
-  /** When each result of this run first held a word. */
-  private firstHeard = new Map<number, number>();
+  /** The words of each result of this run, and when it first held one. */
+  private firstHeard = new Map<number, { text: string; at: number }>();
   private retry: ReturnType<typeof setTimeout> | undefined;
 
   constructor(Recognition: RecognitionConstructor, events: ListenerEvents) {
@@ -164,19 +164,26 @@ export class Listener {
     const now = performance.now();
     const interim: string[] = [];
     let interimSince = now;
+    /** The browser can end the first part of a result and move the rest to the next place. */
+    let moved: { rest: string; at: number } | undefined;
     for (const [index, result] of [...event.results].entries()) {
       const text = result[0]?.transcript.trim() ?? "";
       if (text === "") {
         this.firstHeard.delete(index);
         continue;
       }
+      const before = this.firstHeard.get(index);
+      const knownAt = before?.at ?? (moved?.rest === wordAt(text, 0) ? moved?.at : undefined);
+      const rest = before && wordAt(before.text, text.split(/\s+/).length);
+      moved = before !== undefined && rest !== undefined ? { rest, at: before.at } : undefined;
+      if (knownAt !== undefined || !result.isFinal) {
+        this.firstHeard.set(index, { text, at: knownAt ?? now });
+      }
       if (!result.isFinal) {
-        const heardAt = this.firstHeard.get(index) ?? now;
-        this.firstHeard.set(index, heardAt);
         interim.push(text);
-        interimSince = Math.min(interimSince, heardAt);
+        interimSince = Math.min(interimSince, knownAt ?? now);
       } else if (index >= event.resultIndex) {
-        this.events.final(text, this.firstHeard.get(index));
+        this.events.final(text, knownAt);
       }
     }
     // The browser can merge results: the next one at this place is new.
@@ -187,4 +194,8 @@ export class Listener {
     }
     this.events.interim(interim.join(" "), interimSince);
   }
+}
+
+function wordAt(text: string, index: number): string | undefined {
+  return text.toLowerCase().split(/\s+/)[index];
 }
