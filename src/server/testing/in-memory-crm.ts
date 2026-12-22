@@ -14,7 +14,7 @@ import {
   type ContactSummary,
   type CrmDriver,
   type FieldNotFilled,
-  type FillOutcome,
+  type FillResult,
   type HighlightTarget,
   type SaveOutcome,
 } from "../crm/types.ts";
@@ -70,16 +70,14 @@ export class InMemoryCrm implements CrmDriver {
     });
   }
 
-  async fillForm(
-    fields: Record<string, string>,
-    signal: AbortSignal,
-  ): Promise<ActionResult<FillOutcome>> {
+  async fillForm(fields: Record<string, string>, signal: AbortSignal): Promise<FillResult> {
     this.actions.push("fillForm");
-    if (this.page !== "create") {
-      return { ok: false, error: `Not on the new contact form: the browser shows ${this.page}.` };
-    }
     const filled: Record<string, string> = {};
     const notFilled: FieldNotFilled[] = [];
+    if (this.page !== "create") {
+      const error = `Not on the new contact form: the browser shows ${this.page}.`;
+      return { ok: false, error, filled, notFilled, form: null };
+    }
     for (const [name, value] of Object.entries(fields)) {
       if (signal.aborted) {
         notFilled.push({ field: name, reason: "not filled: the user interrupted" });
@@ -115,9 +113,9 @@ export class InMemoryCrm implements CrmDriver {
     });
   }
 
-  async listAccounts(): Promise<ActionResult<{ names: string[] }>> {
+  async listAccounts(): Promise<ActionResult<{ names: string[]; total: number }>> {
     this.actions.push("listAccounts");
-    return { ok: true, names: [...this.accounts] };
+    return { ok: true, names: [...this.accounts], total: this.accounts.length };
   }
 
   async readForm(): Promise<ActionResult<{ form: ContactSnapshot }>> {
