@@ -177,6 +177,22 @@ describe("Given the page opened from the reviewers' link", () => {
   });
 });
 
+describe("Given the page opened from the reviewers' link and then moved to another fragment", () => {
+  describe("when the new fragment carries no code", () => {
+    it("then Start call still opens the call with the first code", async () => {
+      const { page, server: started } = await open(
+        { environment: { ACCESS_CODE } },
+        { fragment: `#code=${ACCESS_CODE}` },
+      );
+
+      await page.goto(`${started.address}/#transcript`);
+
+      await startCall(page, started);
+      expect(await $(page, ids.startPanel).isHidden()).toBe(true);
+    });
+  });
+});
+
 describe("Given the page opened from a link without the code", () => {
   describe("when the user presses Start call", () => {
     it("then the page says why the call cannot start and opens no field for a key", async () => {
@@ -201,6 +217,7 @@ describe("Given the page opened from a link without the code", () => {
       await page.goto(`${started.address}/#code=${ACCESS_CODE}`);
 
       await pageUntil(page, `location.hash === ""`);
+      expect(await $(page, ids.startMessage).isHidden()).toBe(true);
       await startCall(page, started);
       expect(await $(page, ids.startPanel).isHidden()).toBe(true);
     });
@@ -509,7 +526,7 @@ describe("Given a call in progress", () => {
   });
 
   describe("when the server ends the call and the agent still says goodbye", () => {
-    it("then typing and Interrupt are off, and End call works and has focus", async () => {
+    it("then typing and Interrupt are off, a line still being typed presses nothing, and End call works", async () => {
       // A goodbye that takes its time: it lasts until the page closes the connection.
       const { page, server: started } = await open({
         createAgent: (agentContext) => ({
@@ -532,10 +549,30 @@ describe("Given a call in progress", () => {
       await pageUntil(page, `document.getElementById(${JSON.stringify(ids.textInput)}).disabled`);
 
       expect(await $(page, ids.interrupt).isDisabled()).toBe(true);
+      expect(await focusedId(page)).toBe(ids.callStatus);
+      await page.keyboard.press("Space");
+      await page.keyboard.press("Enter");
       expect(await $(page, ids.startPanel).isHidden()).toBe(true);
-      expect(await focusedId(page)).toBe(ids.endCall);
       await $(page, ids.endCall).click();
       await until(() => started.crmCalls[0]?.closed === true);
+    });
+  });
+
+  describe("when the server has ended the call and the user is still typing", () => {
+    it("then the keys start no new call", async () => {
+      const { page, server: started } = await open();
+      await startCall(page, started);
+      await $(page, ids.textInput).pressSequentially("Her name");
+
+      started.agents[0]?.context.requestEnd("idle");
+      await $(page, ids.startPanel).waitFor({ state: "visible" });
+      await page.keyboard.press("Space");
+      await page.keyboard.press("Enter");
+
+      // Start call turns itself off when it is pressed.
+      expect(await $(page, ids.startCall).isEnabled()).toBe(true);
+      expect(await focusedId(page)).toBe(ids.callStatus);
+      expect(started.crmCalls).toHaveLength(1);
     });
   });
 
@@ -635,7 +672,11 @@ describe("Given a server without a Claude credential of its own", () => {
       await $(page, ids.startMessage).waitFor({ state: "visible" });
       expect(await $(page, ids.key).isVisible()).toBe(true);
       expect(await $(page, ids.key).getAttribute("type")).toBe("password");
+      expect(await $(page, ids.key).getAttribute("aria-invalid")).toBe("true");
       expect(started.crmCalls).toHaveLength(0);
+      await $(page, ids.key).press("End");
+      await $(page, ids.key).pressSequentially("x");
+      expect(await $(page, ids.key).getAttribute("aria-invalid")).toBeNull();
     });
   });
 

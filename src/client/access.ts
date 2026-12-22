@@ -35,7 +35,7 @@ function fragmentValue(hash: string, name: string): string | undefined {
  * Reads the code and removes it from the address bar and from this page's history entry, so it
  * is not copied along with the address. The browser's history list may still hold the link as
  * it was opened. The caller keeps the code in memory only. A code longer than the server
- * accepts is dropped: the call then starts without one and the server answers `denied`.
+ * accepts is dropped, as if the link had none.
  */
 export function takeAccessCode(location: AddressBar, history: AddressHistory): string | undefined {
   const code = fragmentValue(location.hash, "code");

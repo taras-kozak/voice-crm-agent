@@ -106,12 +106,17 @@ The transcript SHALL show the user's lines, the agent's spoken sentences and sho
 
 ### Requirement: Keyboard-operable controls
 
-Every enabled control SHALL be a button or input with an accessible name, reachable with Tab in the order it appears. When the server listens (`call_open`), focus SHALL move to the text input; when the call ends, to Start call. The page SHALL release the microphone and stop speech when the call ends.
+Every enabled control SHALL be a button or input with an accessible name, reachable with Tab in the order it appears. When the server listens (`call_open`), focus SHALL move to the text input; when the user ends the call, to Start call; when the server ends it, to the call's status, where the keys of a line still being typed press nothing. The page SHALL release the microphone and stop speech when the call ends.
 
 #### Scenario: Moving through the controls
 
 - **WHEN** a call starts and the user presses Tab
 - **THEN** focus starts in the text input and reaches Send, Interrupt and End call in that order, and Shift+Tab reaches the microphone
+
+#### Scenario: Server ends the call while the user types
+
+- **WHEN** the server ends the call and the user goes on typing, spaces and Enter included
+- **THEN** the goodbye is not cut off, and no new call starts
 
 #### Scenario: Call ended from the keyboard
 

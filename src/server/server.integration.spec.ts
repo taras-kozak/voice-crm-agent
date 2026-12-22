@@ -471,6 +471,7 @@ describe("Given a local server without an access code", () => {
       page.send({ type: "end_call" });
 
       expect((await page.next("call_ended")).reason).toBe("user");
+      expect(page.messages.map((message) => message.type)).toEqual(["call_started", "call_ended"]);
       login.release();
       await until(() => logs.some((line) => line.event === "call_closed"));
       expect(agents).toHaveLength(0);

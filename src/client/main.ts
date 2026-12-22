@@ -111,7 +111,7 @@ function send(message: ClientMessage): void {
  * Back to the state before a call. Before a call, the note says why none started; after one,
  * why it ended.
  */
-function leaveCall(note: string | undefined): void {
+function leaveCall(note: string | undefined, by: "user" | "server" = "server"): void {
   const wasInCall = inCall;
   inCall = false;
   listening = false;
@@ -136,8 +136,13 @@ function leaveCall(note: string | undefined): void {
       showStartMessage(note);
     }
   }
-  // The control that had focus is hidden or disabled now: hand focus to the next step.
-  (keyPanelOpen ? ui.key : ui.startCall).focus();
+  // The control that had focus is hidden or disabled now. After a call the server ended, the user
+  // may still be typing: on Start call, the next space would open a call nobody asked for.
+  if (wasInCall && by === "server") {
+    ui.status.focus();
+  } else {
+    (keyPanelOpen ? ui.key : ui.startCall).focus();
+  }
 }
 
 function refuse(type: keyof typeof REFUSALS, videoUrl?: string): void {
@@ -186,9 +191,10 @@ function onServerMessage(message: ServerMessage): void {
       listening = false;
       setControls("ending");
       setStatus("Ending the call…");
-      // A disabled control keeps no focus: the one that still works takes it.
+      // A disabled control keeps no focus. The status takes it, not End call: the user may be in
+      // the middle of a line, and a space there would press the button.
       if (active === ui.textInput || active === ui.sendText || active === ui.interrupt) {
-        ui.endCall.focus();
+        ui.status.focus();
       }
       break;
     }
@@ -312,7 +318,15 @@ function sendTypedText(): void {
 
 // A full link pasted into the open page changes only the fragment, and the page does not reload.
 window.addEventListener("hashchange", () => {
-  accessCode = takeAccessCode(window.location, window.history) ?? accessCode;
+  const code = takeAccessCode(window.location, window.history);
+  if (code === undefined) {
+    return;
+  }
+  accessCode = code;
+  if (connection === undefined) {
+    // "This link is incomplete" is no longer true.
+    showStartMessage(undefined);
+  }
 });
 ui.startCall.addEventListener("click", startCall);
 ui.key.addEventListener("input", () => {
@@ -336,7 +350,7 @@ ui.textForm.addEventListener("submit", (event) => {
 ui.interrupt.addEventListener("click", interrupt);
 ui.endCall.addEventListener("click", () => {
   send({ type: "end_call" });
-  leaveCall(ENDINGS.user);
+  leaveCall(ENDINGS.user, "user");
 });
 document.addEventListener("keydown", (event) => {
   // A held key repeats, and Escape during composition only cancels the composition.

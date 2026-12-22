@@ -12,7 +12,7 @@ The server SHALL stream the browser viewport to the page as JPEG frames over the
 #### Scenario: Slow client
 
 - **WHEN** the client has not acknowledged the previous frame
-- **THEN** the server drops new frames instead of queueing them
+- **THEN** the server keeps only the newest frame, drops those in between, and sends the kept one once the client acknowledges
 
 #### Scenario: Confirmations ahead of delivery
 

@@ -79,7 +79,7 @@ The page SHALL read the access code from the address fragment (`#code=<code>`), 
 #### Scenario: Full link pasted into the open page
 
 - **WHEN** the page was opened without the code, and the user opens the full link in the same tab and presses Start call
-- **THEN** `start_call` carries the code, and the address bar no longer shows it
+- **THEN** the message about the incomplete link goes away, `start_call` carries the code, and the address bar no longer shows it
 
 #### Scenario: Plain HTTP
 
@@ -151,12 +151,17 @@ The transcript SHALL show the user's lines, the agent's sentences and short acti
 
 ### Requirement: Keyboard-operable controls
 
-Every enabled control SHALL be a button or input with an accessible name, reachable with Tab in the order it appears. When the server listens (`call_open`), focus SHALL move to the text input; when the call ends, to Start call.
+Every enabled control SHALL be a button or input with an accessible name, reachable with Tab in the order it appears. When the server listens (`call_open`), focus SHALL move to the text input; when the user ends the call, to Start call; when the server ends it, to the call's status, where the keys of a line still being typed press nothing.
 
 #### Scenario: Moving through the controls
 
 - **WHEN** a call starts and the user presses Tab
 - **THEN** focus starts in the text input and reaches Send, Interrupt and End call in that order
+
+#### Scenario: Server ends the call while the user types
+
+- **WHEN** the server ends the call and the user goes on typing, spaces and Enter included
+- **THEN** the goodbye is not cut off, and no new call starts
 
 #### Scenario: Call ended from the keyboard
 
@@ -175,7 +180,7 @@ The page SHALL offer a text input during a call, enabled with Send and Interrupt
 #### Scenario: Call ending
 
 - **WHEN** the server sent `call_ending` and the agent still says goodbye
-- **THEN** the text input, Send and Interrupt are disabled, End call still works, and focus that was on a disabled control is on End call
+- **THEN** the text input, Send and Interrupt are disabled, End call still works, and focus that was on a disabled control is on the call's status
 
 #### Scenario: Typed line
 

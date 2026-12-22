@@ -99,11 +99,6 @@ The server SHALL stream the browser viewport to the page as JPEG frames over the
 - **WHEN** the CRM page stops repainting while more than 1 MB waits in the connection
 - **THEN** the page receives the last frame once the connection has drained, and no older frame after it
 
-#### Scenario: First frame confirmed while the call starts
-
-- **WHEN** the page acknowledges the first frame before the call is open
-- **THEN** the acknowledgement counts, and the next frame follows once the browser repaints
-
 ### Requirement: The page learns when the call listens
 
 The server SHALL send `call_started` once a call passed the checks, and `call_open` once the CRM is open and the agent receives the page's messages. When an open call starts to end, the server SHALL send `call_ending` before the agent's goodbye. Text and interrupts sent before `call_open` or after `call_ending` are not routed.
