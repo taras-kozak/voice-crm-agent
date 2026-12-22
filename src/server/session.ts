@@ -375,6 +375,10 @@ export class CallSession {
     this.state = "ending";
     this.clearTimers();
     this.deps.log("call_ending", { session: this.id, reason });
+    if (this.agent !== undefined) {
+      // From here `dispatch` drops what the user says: the page stops offering it first.
+      this.send({ type: "call_ending" });
+    }
     let goodbye: Promise<void> = Promise.resolve();
     try {
       goodbye = this.agent?.end(reason) ?? goodbye;

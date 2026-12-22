@@ -67,6 +67,8 @@ export type ServerMessage =
   | { type: "say"; id: string; text: string }
   /** A short line for the transcript about what the agent did on screen. */
   | { type: "action"; text: string }
+  /** The agent takes no more text or interrupts; it may still say goodbye before `call_ended`. */
+  | { type: "call_ending" }
   | { type: "call_ended"; reason: EndReason }
   | { type: "error"; message: string };
 

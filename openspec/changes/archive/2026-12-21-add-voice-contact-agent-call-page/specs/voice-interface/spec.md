@@ -165,12 +165,17 @@ Every enabled control SHALL be a button or input with an accessible name, reacha
 
 ### Requirement: Typed text counts as the user's words
 
-The page SHALL offer a text input during a call, enabled with Send and Interrupt once the server sends `call_open`, and SHALL send each submitted line to the server as `user_text`, showing it in the transcript as the user's line. The Interrupt button and the Escape key SHALL send an interrupt message; the repeats of a held Escape key, and Escape during text composition, send none.
+The page SHALL offer a text input during a call, enabled with Send and Interrupt from the server's `call_open` until its `call_ending`, and SHALL send each submitted line to the server as `user_text`, showing it in the transcript as the user's line. The Interrupt button and the Escape key SHALL send an interrupt message; the repeats of a held Escape key, and Escape during text composition, send none.
 
 #### Scenario: CRM still opening
 
 - **WHEN** the server sent `call_started` and not yet `call_open`
 - **THEN** the text input, Send and Interrupt are disabled, and End call already ends the call
+
+#### Scenario: Call ending
+
+- **WHEN** the server sent `call_ending` and the agent still says goodbye
+- **THEN** the text input, Send and Interrupt are disabled, End call still works, and focus that was on a disabled control is on End call
 
 #### Scenario: Typed line
 

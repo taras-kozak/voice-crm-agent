@@ -508,6 +508,37 @@ describe("Given a call in progress", () => {
     });
   });
 
+  describe("when the server ends the call and the agent still says goodbye", () => {
+    it("then typing and Interrupt are off, and End call works and has focus", async () => {
+      // A goodbye that takes its time: it lasts until the page closes the connection.
+      const { page, server: started } = await open({
+        createAgent: (agentContext) => ({
+          start: () => undefined,
+          userText: () => {
+            agentContext.requestEnd("turns");
+          },
+          interrupt: () => undefined,
+          activity: () => undefined,
+          speechDone: () => undefined,
+          end: () => hold().wait,
+          close: () => undefined,
+        }),
+      });
+      await $(page, ids.startCall).click();
+      await untilListening(page);
+      await $(page, ids.textInput).fill("The last turn");
+      await $(page, ids.textInput).press("Enter");
+
+      await pageUntil(page, `document.getElementById(${JSON.stringify(ids.textInput)}).disabled`);
+
+      expect(await $(page, ids.interrupt).isDisabled()).toBe(true);
+      expect(await $(page, ids.startPanel).isHidden()).toBe(true);
+      expect(await focusedId(page)).toBe(ids.endCall);
+      await $(page, ids.endCall).click();
+      await until(() => started.crmCalls[0]?.closed === true);
+    });
+  });
+
   describe("when the user presses End call", () => {
     it("then the call closes on the server, the controls are off again and focus is on Start call", async () => {
       const { page, server: started } = await open();

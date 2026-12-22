@@ -53,7 +53,7 @@ const speaker: Speaker = new SilentSpeaker();
 
 let connection: CallConnection | undefined;
 let inCall = false;
-/** The server routes the page's text and interrupts: set by `call_open`, not `call_started`. */
+/** The server routes the page's text and interrupts: from `call_open` until `call_ending`. */
 let listening = false;
 let keyPanelOpen = false;
 
@@ -80,8 +80,8 @@ function showKeyPanel(open: boolean): void {
   ui.ownKeyToggle.setAttribute("aria-expanded", String(open));
 }
 
-/** End call works as soon as a call started; the rest once the server listens. */
-function setControls(state: "off" | "starting" | "listening"): void {
+/** End call works as long as there is a call; the rest only while the server listens. */
+function setControls(state: "off" | "starting" | "listening" | "ending"): void {
   for (const control of [ui.textInput, ui.sendText, ui.interrupt]) {
     control.disabled = state !== "listening";
   }
@@ -181,6 +181,17 @@ function onServerMessage(message: ServerMessage): void {
       setStatus("In call.");
       ui.textInput.focus();
       break;
+    case "call_ending": {
+      const active = document.activeElement;
+      listening = false;
+      setControls("ending");
+      setStatus("Ending the call…");
+      // A disabled control keeps no focus: the one that still works takes it.
+      if (active === ui.textInput || active === ui.sendText || active === ui.interrupt) {
+        ui.endCall.focus();
+      }
+      break;
+    }
     case "say":
       sayAloud(message.id, message.text);
       break;

@@ -729,6 +729,8 @@ describe("Given a local server without an access code", () => {
       await until(() => agents[0]?.started === true);
       page.send({ type: "end_call" });
       await page.next("say");
+      const types = page.messages.map((message) => message.type);
+      expect(types.slice(-2)).toEqual(["call_ending", "say"]);
 
       page.send({ type: "user_text", text: "One more thing" });
       crmCalls[0]?.repaint("frame-1");
