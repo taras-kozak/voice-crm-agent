@@ -364,8 +364,20 @@ describe("when one result holds the agent's voice and the user's", () => {
     expect(interruptsAgent(echo.split(" ").slice(0, 2).join(" "), speaking(sentence))).toBe(false);
   });
 
-  it("takes an answer word in the middle of a sentence for the agent's by the word before", () => {
-    expect(isEcho("there is no", speaking("There is no phone number."))).toBe(true);
+  it.each(["there is no", "a no phone number"])(
+    "takes the answer word in %j, from the middle of a sentence, for the agent's by one neighbour",
+    (echo) => {
+      expect(isEcho(echo, speaking("There is no phone number."))).toBe(true);
+    },
+  );
+
+  it("drops the echo of a sentence that has just ended though the word after its first is misheard", () => {
+    const agent: AgentSpeech = {
+      speaking: "What is the email?",
+      ended: [{ text: "Okay, Testenko it is.", agoMs: 300 }],
+    };
+
+    expect(userWords("okay chistenko it is what is the email", agent)).toBe("");
   });
 
   it("leaves an answer whole that shares only its first words with the question", () => {
@@ -413,8 +425,30 @@ describe("when the first words of a result arrive while the agent speaks", () =>
     expect(interruptsAgent(words, agent)).toBe(false);
   });
 
-  it.each(["no", "stop", "wait", "cancel", "add a phone"])("stops the agent for %j", (words) => {
-    expect(interruptsAgent(words, agent)).toBe(true);
+  it.each(["no", "nah", "incorrect", "stop", "wait", "cancel", "add a phone"])(
+    "stops the agent for %j",
+    (words) => {
+      expect(interruptsAgent(words, agent)).toBe(true);
+    },
+  );
+
+  it.each(["no no", "no the contact", "saving the contact no"])(
+    "stops the save for %j though the sentence itself begins with 'No'",
+    (words) => {
+      const saving = speaking("No problem, I'm saving the contact now.");
+
+      expect(interruptsAgent(words, saving)).toBe(true);
+      expect(userWords(words, saving)).not.toBe("");
+    },
+  );
+
+  it("stops the agent for a lone 'okay' though an earlier sentence was that word", () => {
+    const asking: AgentSpeech = {
+      speaking: SAVE_QUESTION,
+      ended: [{ text: "Okay.", agoMs: 4000 }],
+    };
+
+    expect(interruptsAgent("okay", asking)).toBe(true);
   });
 
   it("stops the save for a 'no' though an earlier sentence began with the word", () => {
@@ -435,4 +469,15 @@ describe("when the first words of a result arrive while the agent speaks", () =>
     expect(interruptsAgent("stop", saving)).toBe(true);
     expect(userWords("stop", saving)).toBe("stop");
   });
+});
+
+describe("when a phone number is corrected over the agent's voice", () => {
+  it.each(["+1 555 - 0199 please change it", "+1 555.0199 please change it"])(
+    "keeps the whole number of %j",
+    (correction) => {
+      const readBack = speaking("The phone is +1 555 0100, right?");
+
+      expect(userWords(`the phone is ${correction}`, readBack)).toBe(correction);
+    },
+  );
 });

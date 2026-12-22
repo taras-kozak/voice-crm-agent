@@ -22,7 +22,8 @@ It made 35 successful requests in one call on a free key, where `gemini-3.8-flas
 - [A user who repeats a short sentence of the agent right after it and changes only its last word ("the last name is Shevchenko") is taken for the echo] → they say it again; after a second of silence it passes.
 - [An echo that is misheard in the middle, or that starts inside a read-back, and is followed by "yes" is sent whole, so the save is refused] → the question is asked again, and a name the recognizer always mishears can be refused each time; saving after a swallowed "no" would be worse.
 - [A browser voice without word events reports an estimate, and its echo can pass when the voice got more than two words further] → it reaches the agent as a few stray words.
-- ["No" or "okay" from the middle of a sentence counts as the user's when the words on both sides of it are misheard] → the agent stops for nothing; swallowing the user's "no" would be worse.
+- ["No" or "okay" from the middle of a sentence counts as the user's when the words on both sides of it are misheard, or the word before it when nothing follows yet] → the agent stops for nothing; swallowing the user's "no" would be worse.
+- [A lone "no" over a sentence of the agent that itself begins with "No" is taken for the echo] → the same word is all there is to compare; "no no" or "no, wait" stops the agent, and so does the button.
 - ["Hold on" before the question's echo is dropped with it when nothing else follows] → "hold" is too close to the "holds" of every read-back; said over the agent it still stops the agent as two words.
 - [One misheard word after a question's echo is sent as an answer] → losing a one-word answer is worse.
 - [A long call can use a large part of the daily token budget: every request counts its whole context] → the budget still stops new requests.
