@@ -1,0 +1,64 @@
+# continuous-integration Specification
+
+## Purpose
+
+The GitHub Actions workflow that runs the check scripts on every pull request, and its security settings.
+
+## Requirements
+
+### Requirement: Pull requests run the checks
+
+A GitHub Actions workflow SHALL run on every pull request that is not a draft, whatever branch it targets (opened, synchronized, reopened, marked ready for review) and on manual dispatch. It SHALL install with the frozen lockfile, install the Chromium build that the locked `playwright` version expects, and run `format:check`, `lint`, `deps:check`, `typecheck` and `test`, then build the page with `build:client` when the branch has that script; any failure SHALL fail the workflow.
+
+#### Scenario: A ready pull request with a lint warning
+
+- **WHEN** a non-draft pull request contains a lint warning
+- **THEN** the workflow fails on the lint step
+
+#### Scenario: A failing test
+
+- **WHEN** a test fails
+- **THEN** the workflow fails and the build does not run
+
+#### Scenario: The page does not build
+
+- **WHEN** every check passes and `build:client` fails
+- **THEN** the workflow fails on the build step
+
+#### Scenario: A stacked pull request
+
+- **WHEN** a pull request targets a feature branch and its branch contains the workflow
+- **THEN** the checks run on it as they do on a pull request into `main`
+
+#### Scenario: A draft pull request
+
+- **WHEN** a pull request is still a draft
+- **THEN** the checks job is skipped until it is marked ready for review
+
+### Requirement: Toolchain in CI matches local development
+
+The workflow SHALL read the Node version from `.nvmrc` and the pnpm version from the `packageManager` field of `package.json`, the same pins used locally, so the supply-chain policy and engine checks behave the same as locally. The workflow SHALL NOT repeat either version.
+
+#### Scenario: A dependency changes without a lockfile update
+
+- **WHEN** a dependency specifier in `package.json` is added, removed or changed, and `pnpm-lock.yaml` does not reflect it
+- **THEN** the frozen install step fails
+
+#### Scenario: Only package metadata changes
+
+- **WHEN** a field that pnpm does not lock, such as `description`, changes and `pnpm-lock.yaml` is unchanged
+- **THEN** the frozen install step passes
+
+### Requirement: The workflow runs with least privilege and pinned actions
+
+The workflow SHALL declare `permissions: contents: read` only, SHALL pin every third-party action to a full commit SHA with the version in a comment, SHALL set a job timeout (`timeout-minutes`), and SHALL cancel an older run of the same pull request when a new commit arrives (`cancel-in-progress: true`).
+
+#### Scenario: The workflow file is inspected
+
+- **WHEN** `.github/workflows/checks.yml` is read
+- **THEN** every `uses:` of a third-party action is a 40-character commit SHA followed by a comment with its version
+
+#### Scenario: A new commit arrives while the checks run
+
+- **WHEN** a commit is pushed to a pull request whose previous run has not finished
+- **THEN** the previous run is cancelled

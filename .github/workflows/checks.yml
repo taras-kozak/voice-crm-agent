@@ -1,0 +1,63 @@
+# Runs the repository's checks on every pull request that is not a draft, whatever branch it
+# targets: a stacked pull request is checked before the one below it is merged.
+#
+# It needs no secrets. The checks that talk to the real CRM or the real model stay out of it:
+# they are separate scripts, run by hand.
+name: Checks
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No version here: it comes from `packageManager` in package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check formatting
+        run: pnpm format:check
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Check dependencies
+        run: pnpm deps:check
+
+      - name: Check types
+        run: pnpm typecheck
+
+      # The page tests drive the built page in Chromium.
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Test
+        run: pnpm test
+
+      # Last, so it runs only when every check passed. A branch from before the call page has no
+      # `build:client` script: there is nothing to build there, and the step passes.
+      - name: Build
+        run: pnpm run --if-present build:client
