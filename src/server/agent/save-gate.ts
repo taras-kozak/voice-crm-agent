@@ -87,16 +87,16 @@ const REQUESTS = [
   "go ahead and save",
   "go ahead and save it",
   "go ahead and save the contact",
-  "create it",
   "go ahead and create it",
   "go ahead and create the contact",
   "go ahead and create this contact",
 ];
 /**
  * Requests that count only beside a phrase above: "create this contact" is the end of the
- * read-back's question, and "create the contact" is how the recognizer may mishear it.
+ * read-back's question, and "create the contact" or "create it" is how the recognizer may
+ * mishear it.
  */
-const WEAK_REQUESTS = ["go on", "create the contact", "create this contact"];
+const WEAK_REQUESTS = ["go on", "create it", "create the contact", "create this contact"];
 const THANKS = ["thanks", "thank you"];
 /** The word that asks for the save itself, whatever the agent said last. */
 const SAVE_WORD = "save";
