@@ -40,6 +40,9 @@ let bin: string;
 function run(script: string, args: string[], env: Record<string, string>, input?: Buffer | string) {
   const { status, stdout, stderr } = spawnSync(join(repository, "deploy", script), args, {
     env: {
+      // The locale of a real terminal. In it, macOS's bash 3.2 takes "…" right after `$name` for
+      // a part of the name.
+      LANG: "en_US.UTF-8",
       PATH: `${bin}:${process.env["PATH"] ?? ""}`,
       HOME: home,
       REPOSITORY: repository,
