@@ -24,7 +24,8 @@ It made 35 successful requests in one call on a free key, where `gemini-3.8-flas
 - [A browser voice without word events reports an estimate, and its echo can pass when the voice got more than two words further] → it reaches the agent as a few stray words.
 - ["No" or "okay" from the middle of a sentence counts as the user's when the words on both sides of it are misheard, or the word before it when nothing follows yet] → the agent stops for nothing; swallowing the user's "no" would be worse.
 - [A name before the agent's next "Okay," that is misheard as two words stops the agent] → it stops for nothing and goes on after five seconds.
-- [A lone "no" over a sentence of the agent that itself begins with "No" is taken for the echo] → the same word is all there is to compare; "no no" or "no, wait" stops the agent, and so does the button.
+- [A lone "no" over a sentence of the agent that itself begins with "No" is taken for the echo] → the same word is all there is to compare; "no no" or "no, wait" stops the agent, and so does the button. The same goes for a "no" after a misheard name when the sentence after that name begins with "No".
+- [The browser ends the first part of a result and corrects it in the same step, or splits it in two steps: the rest counts as said now] → an echo in it can reach the agent as a stray message; dating new words of the user back could lose them.
 - ["Hold on" before the question's echo is dropped with it when nothing else follows] → "hold" is too close to the "holds" of every read-back; said over the agent it still stops the agent as two words.
 - [One misheard word after a question's echo is sent as an answer] → losing a one-word answer is worse.
 - [A long call can use a large part of the daily token budget: every request counts its whole context] → the budget still stops new requests.
