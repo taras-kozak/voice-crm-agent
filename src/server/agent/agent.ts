@@ -410,15 +410,15 @@ class ContactAgent implements CallAgent {
 
   /** Whether the contact was saved, for the sentence that ends a call at a limit. */
   private savedSentence(): string {
+    const earlier = this.savedName === undefined ? "" : ` ${this.savedName} was saved earlier.`;
     // A save still running when the wait ran out may yet store the contact.
     if (this.saveUnconfirmed || this.saving !== undefined) {
-      return "I could not confirm whether the contact was saved.";
+      return `I could not confirm whether the contact was saved.${earlier}`;
     }
     const unconfirmed = this.earlierUnconfirmed
       ? " I could not confirm whether an earlier contact was saved."
       : "";
     if (this.unsavedForm) {
-      const earlier = this.savedName === undefined ? "" : ` ${this.savedName} was saved earlier.`;
       return `The contact on the form was not saved.${earlier}${unconfirmed}`;
     }
     if (this.savedName !== undefined) {
@@ -815,9 +815,10 @@ class ContactAgent implements CallAgent {
     return true;
   }
 
-  private formChanged(open: boolean): void {
+  /** The form may hold something new; `unsaved` tells whether it holds values not saved yet. */
+  private formChanged(unsaved: boolean): void {
     this.gate.formVersion += 1;
-    this.unsavedForm = open;
+    this.unsavedForm = unsaved;
   }
 
   private async execute(call: ToolCall, signal: AbortSignal): Promise<ToolOutcome> {
@@ -888,7 +889,8 @@ class ContactAgent implements CallAgent {
         if (!selected.ok) {
           return failed(selected);
         }
-        this.formChanged(true);
+        // Without a match nothing was typed that stays, so an empty form is still empty.
+        this.formChanged(this.unsavedForm || selected.linked !== null);
         return describeAccount(selected);
       }
       case "clear_account": {
@@ -896,7 +898,7 @@ class ContactAgent implements CallAgent {
         if (!cleared.ok) {
           return failed(cleared);
         }
-        this.formChanged(true);
+        this.formChanged(this.unsavedForm);
         return { text: "No account is linked now.", action: "Removed the account" };
       }
       case "cancel_form": {

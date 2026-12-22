@@ -256,6 +256,16 @@ The server SHALL cap concurrent calls, end a call after an idle period and after
 - **WHEN** the CRM did not confirm a save, the agent then filled a new form, and a limit ends the call
 - **THEN** the closing sentence says the contact on the form was not saved and that an earlier save could not be confirmed
 
+#### Scenario: Unconfirmed save after a saved contact
+
+- **WHEN** a contact was saved, the CRM did not confirm the save of a second one, and a limit ends the call
+- **THEN** the closing sentence says the save could not be confirmed and names the contact saved earlier
+
+#### Scenario: Account action that left the form empty
+
+- **WHEN** the only actions on an empty form looked for an account the CRM does not have, or removed an account when none was linked, and a limit ends the call
+- **THEN** the closing sentence does not say that a contact on the form was not saved
+
 #### Scenario: Day's budget spent before a call
 
 - **WHEN** the day's token budget is spent and a page starts a call without a visitor's key

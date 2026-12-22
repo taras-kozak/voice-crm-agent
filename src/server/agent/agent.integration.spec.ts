@@ -15,6 +15,10 @@ import { NOT_EXECUTED } from "./tool-results.ts";
 const SAY = "I'm doing that now.";
 const ANNA = { firstName: "Anna", lastName: "Kovalenko" };
 const PETRO = { firstName: "Petro", lastName: "Bondar" };
+type Action = readonly [name: string, input: unknown];
+/** Two account actions that leave a form without an account as it was. */
+const SELECT_NOTHING: Action = ["select_account", { say: SAY, name: "Nowhere" }];
+const CLEAR_ACCOUNT: Action = ["clear_account", { say: SAY }];
 const VISITOR_KEY = "sk-ant-visitor-key-for-this-test-only";
 
 let server: TestServer | undefined;
@@ -1280,6 +1284,30 @@ describe("Given a form that was read back to the user", () => {
     });
   });
 
+  describe.each([
+    { title: "looks for an account the CRM does not have", action: SELECT_NOTHING },
+    { title: "removes the account when none is linked", action: CLEAR_ACCOUNT },
+  ])("when the user confirms and the agent then $title", ({ action }) => {
+    it("then the earlier confirmation does not save", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        calls(toolUse(...action)),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes, save it" })),
+        replies("Let me read it again."),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      await page.sentence(3);
+      await wait(10);
+
+      say("Yes, save it");
+      await requestNumber(4);
+
+      expect(crm.actions).not.toContain("save");
+    });
+  });
+
   describe.each(["fails", "throws"] as const)(
     "when a correction %s after it changed the form",
     (breaks) => {
@@ -1962,13 +1990,13 @@ describe("Given a call near its limits", () => {
     });
   });
 
-  /** Runs a call to its cap of two requests; the first one fills the form or only opens it. */
-  async function closingAtCap(fill: boolean) {
-    const first = fill
-      ? toolUse("fill_form", { say: SAY, fields: ANNA })
-      : toolUse("start_new_contact", { say: SAY });
+  const OPEN_FORM: Action = ["start_new_contact", { say: SAY }];
+  const FILL_ANNA: Action = ["fill_form", { say: SAY, fields: ANNA }];
+
+  /** Runs a call to its cap of two requests; the first one does these actions on an empty form. */
+  async function closingAtCap(...actions: Action[]) {
     const model = new ScriptedModel(
-      calls(first),
+      calls(...actions.map((action) => toolUse(...action))),
       calls(toolUse("highlight", { say: SAY, target: "lastName" })),
     );
     const { page, crm, say } = await openCall(model, { config: { maxTurns: 2 } });
@@ -1985,14 +2013,35 @@ describe("Given a call near its limits", () => {
 
   describe("when the call reaches its cap on requests with a filled, unsaved form", () => {
     it("then the call ends, nothing is saved, and the closing sentence differs from a call with an empty form", async () => {
-      const filled = await closingAtCap(true);
-      const empty = await closingAtCap(false);
+      const filled = await closingAtCap(FILL_ANNA);
+      const empty = await closingAtCap(OPEN_FORM);
 
       expect(filled.ended.reason).toBe("turns");
       expect(filled.saved).toBe(0);
       expect(filled.requests).toBe(2);
       expect(filled.closing).not.toBe(SAY);
       expect(filled.closing).not.toBe(empty.closing);
+    });
+  });
+
+  describe.each([
+    { title: "the agent found no account by that name", action: SELECT_NOTHING },
+    { title: "the agent removed the account when none was linked", action: CLEAR_ACCOUNT },
+  ])("when the call reaches its cap after $title", ({ action }) => {
+    it("then the closing sentence is that of an empty form, or of a filled one when it was filled", async () => {
+      const empty = await closingAtCap(OPEN_FORM);
+      const filled = await closingAtCap(FILL_ANNA);
+
+      expect((await closingAtCap(action)).closing).toBe(empty.closing);
+      expect((await closingAtCap(FILL_ANNA, action)).closing).toBe(filled.closing);
+    });
+  });
+
+  describe("when the call reaches its cap after an account was linked on the form", () => {
+    it("then the closing sentence is that of a filled form", async () => {
+      const linked = await closingAtCap(["select_account", { say: SAY, name: "Stratabiz" }]);
+
+      expect(linked.closing).toBe((await closingAtCap(FILL_ANNA)).closing);
     });
   });
 
@@ -2132,6 +2181,56 @@ describe("Given a call near its limits", () => {
 
       expect(both).not.toBe(await closing(true, false));
       expect(both).not.toBe(await closing(false, true));
+    });
+  });
+
+  describe("when nothing confirms the save of a second contact after the first one was saved", () => {
+    it("then the closing sentence says so, as without the first one, and names the first one too", async () => {
+      /** Ends a call after an unconfirmed save of Petro, with Anna saved before it or not. */
+      const closing = async (annaSaved: boolean) => {
+        const save = () => toolUse("save_contact", { say: SAY, user_confirmation: "Yes" });
+        const saveAnna = calls(
+          save(),
+          toolUse("open_contacts", { say: SAY }),
+          toolUse("start_new_contact", { say: SAY }),
+          toolUse("fill_form", { say: SAY, fields: PETRO }),
+          toolUse("read_back", {}),
+        );
+        const model = new ScriptedModel(
+          calls(toolUse("read_back", {})),
+          ...(annaSaved ? [saveAnna] : []),
+          calls(save()),
+        );
+        const { page, crm, say } = await openCall(model, {
+          config: { maxTurns: annaSaved ? 3 : 2 },
+        });
+        crm.page = "create";
+        Object.assign(crm.form.fields, annaSaved ? ANNA : PETRO);
+        say("That's everything");
+        await page.sentence(3);
+        await wait(10);
+        if (annaSaved) {
+          say("Yes");
+          await page.sentence(9);
+          await wait(10);
+        }
+        crm.storeFails = true;
+        say("Yes");
+        await page.next("call_ended");
+        const last = page.said().at(-1)?.text ?? "";
+        const saved = crm.saved.length;
+        await server?.close();
+        server = undefined;
+        return { last, saved };
+      };
+
+      const alone = await closing(false);
+      const afterAnna = await closing(true);
+
+      expect(alone.saved).toBe(0);
+      expect(afterAnna.saved).toBe(1);
+      expect(afterAnna.last).toContain(alone.last);
+      expect(afterAnna.last).toContain(`${ANNA.firstName} ${ANNA.lastName}`);
     });
   });
 
