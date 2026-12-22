@@ -122,7 +122,9 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
 - **The agent's own voice is not the user.** Browser speech recognition has no echo cancellation.
   A result made mostly of the words the agent is speaking is dropped, and for one second after a
   sentence a result counts as an echo if it repeats most of that sentence, or a longer piece of
-  the ones before it. A result with an answer the agent did not say, such as "yes" or "no", is
+  the ones before it. When a result goes on after the agent's words, only the rest is taken as the
+  user's. The first interim words stop the agent only if two of them are new, or one is an answer
+  such as "no" or "stop". A result with an answer the agent did not say, such as "yes" or "no", is
   always the user's. A short echo can still pass, so the Save check does not rely on this: words of
   consent that the agent said itself since the read-back began do not count, and the save question
   holds none.
@@ -137,7 +139,7 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
 - **Local by default, and still guarded.** The server listens on `127.0.0.1`. Opening it to the
   network requires an access code. Either way it checks the `Origin` of every WebSocket, limits
   message sizes, starts a browser only on `start_call`, and caps calls: 2 at once, 2 minutes idle,
-  10 minutes and 40 model requests per call, 2 million tokens a day on the server's credential.
+  10 minutes and 150 model requests per call, 2 million tokens a day on the server's credential.
 - **The sandbox stays on.** Chromium runs as an unprivileged user with its sandbox, in the
   container too, with Playwright's seccomp profile instead of `--no-sandbox`.
 

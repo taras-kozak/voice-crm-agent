@@ -103,6 +103,8 @@ export class VoiceInput {
       return;
     }
     if (this.deps.speaker.speaking && !interruptsAgent(words, agent)) {
+      // A line that shows an earlier version of these words is out of date.
+      this.dropPending();
       return;
     }
     this.bargeIn();
@@ -122,10 +124,10 @@ export class VoiceInput {
     if (!this.deps.listening()) {
       return;
     }
+    // `heardSince` stays: one event can bring two finals, and an interim result follows them.
     const agent = this.agentSpeech();
     const words = userWords(text, agent);
     const from = this.recordingStart();
-    this.heardSince = undefined;
     this.utteranceEnd = performance.now();
     if (words === "") {
       return;
@@ -182,13 +184,13 @@ export class VoiceInput {
     return Math.max(heardAt - RECOGNIZER_DELAY_MS, this.utteranceEnd - SILENCE_MS, agentEnd);
   }
 
-  /** The recognizer ended a run: words that never became final are taken back. */
+  /** The recognizer ended a run or was stopped: words that never became final are taken back. */
   runEnded(): void {
     this.heardSince = undefined;
     this.dropPending();
   }
 
-  dropPending(): void {
+  private dropPending(): void {
     this.pending?.remove();
     this.pending = undefined;
   }

@@ -191,7 +191,7 @@ function toggleMicrophone(): void {
   }
   if (listener.on) {
     stopListening();
-    voice.dropPending();
+    voice.runEnded();
     showMicrophone("off");
   } else {
     startListening();

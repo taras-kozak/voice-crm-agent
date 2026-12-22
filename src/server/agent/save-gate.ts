@@ -191,7 +191,7 @@ function containsSequence(words: string[], sequence: string[]): boolean {
  * all right, thanks" declines, and "So is it correct" asks. Anything the lists do not know is
  * not permission.
  */
-function permits(text: string): boolean {
+export function permits(text: string): boolean {
   if (QUESTION_OR_SYMBOL.test(text)) {
     return false;
   }
