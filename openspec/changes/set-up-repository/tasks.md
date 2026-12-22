@@ -12,12 +12,10 @@ Groups 1 and 2 (supply-chain policy and code quality checks) are done and archiv
 
 ## 4. Continuous integration
 
-- [ ] 4.1 Add `.github/workflows/checks.yml`: non-draft pull requests into `main` plus manual dispatch, `contents: read`, `timeout-minutes`, concurrency per branch with `cancel-in-progress: true`
-- [ ] 4.2 Set up Node from `.nvmrc` (`node-version-file`) and pnpm from `packageManager` (no version in the workflow), install with the frozen lockfile, run the five checks
-- [ ] 4.3 Pin every action to a full commit SHA with the version in a comment
+The workflow (4.1, 4.2, 4.3, 4.6) is done and archived as `2026-12-22-set-up-repository-ci`.
+
 - [ ] 4.4 Add `.github/dependabot.yml`: npm and github-actions, weekly, one group per ecosystem, `cooldown.default-days: 3`
 - [ ] 4.5 Turn on Dependabot alerts and security updates in the repository settings (maintainer; a setting, not a file)
-- [ ] 4.6 Confirm the workflow passes on its own pull request, fails on a pushed lint warning, and skips a draft
 
 ## 5. Repository documents
 

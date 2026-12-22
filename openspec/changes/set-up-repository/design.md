@@ -1,6 +1,6 @@
 ## Context
 
-The repository holds a voice-driven agent that operates EspoCRM's public demo, built as a job application demo. The reviewers will clone it, run it, and read the code. It has dependencies, an OpenSpec setup, the pnpm supply-chain policy (PR #1), a CodeRabbit review config, `.coderabbit.yaml` (PR #3), and the code quality checks, done and archived as `2026-12-21-set-up-repository-dependencies-and-checks`. Hooks, CI and documents are still open. There is no source code yet: the agent is planned in a separate change.
+The repository holds a voice-driven agent that operates EspoCRM's public demo, built as a job application demo. The reviewers will clone it, run it, and read the code. It has dependencies, an OpenSpec setup, the pnpm supply-chain policy (PR #1), a CodeRabbit review config, `.coderabbit.yaml` (PR #3), and the code quality checks, done and archived as `2026-12-21-set-up-repository-dependencies-and-checks`. The CI workflow is done and archived as `2026-12-22-set-up-repository-ci`. Hooks, Dependabot and documents are still open. There is no source code yet: the agent is planned in a separate change.
 
 The setup chosen here is a set of tools that work together and are fast on a small project: pnpm supply-chain policy, oxfmt, type-aware oxlint, knip, husky with commitlint, and a pre-push hook with an informational `pnpm audit`, for a single-package Node project.
 
@@ -38,15 +38,7 @@ The commit-msg hook runs commitlint; pre-push runs format check, lint, dependenc
 Purpose: rejects commit messages that are not Conventional Commits, including body lines over 100 characters.
 Alternative: a regular expression in the hook. Rejected: it would cover the subject line only; config-conventional also checks the type list, header and body length, and blank lines, and is the reference rule set.
 
-### One CI workflow, least privilege, pinned actions
-
-One `checks.yml` workflow on pull requests into `main`, skipping drafts, with `permissions: contents: read`, a job timeout, and concurrency per branch that cancels the older run. Third-party actions are pinned to full commit SHAs with the version in a comment: a version tag can be moved to other code, which is the same risk `trustPolicy` covers for npm.
-Alternative: pinning by tag. Rejected: Dependabot keeps the SHAs current at no cost, so the stricter pin costs nothing.
-
-### One source for each toolchain version
-
-`.nvmrc` pins Node (26.15.1) and the `packageManager` field in `package.json` pins pnpm (`pnpm@12.29.0`). CI reads both: `actions/setup-node` with `node-version-file: .nvmrc`, and `pnpm/action-setup` with no version, so it uses `packageManager`. `engines` stays a minimum (`>=26.15.1`, `>=12.29.0`), and `engineStrict` fails an install below it. A Node or pnpm bump changes one file each, in its own pull request.
-Alternative: versions written into the workflow. Rejected: a second copy drifts from the local pin.
+Done and archived as `2026-12-22-set-up-repository-ci`: the CI workflow with pinned actions and least privilege, and one source for each toolchain version.
 
 ### Dependabot with a 3-day cooldown
 
@@ -71,7 +63,7 @@ Lands as small pull requests into `main`, each green on its own:
 1. Supply-chain policy (PR #1, merged): done and archived as `2026-12-21-set-up-repository-dependencies-and-checks`.
 2. Code quality: done and archived as `2026-12-21-set-up-repository-dependencies-and-checks`.
 3. Git hooks: husky, commitlint, pre-push.
-4. CI workflow and Dependabot.
+4. CI workflow: done and archived as `2026-12-22-set-up-repository-ci`. Dependabot is open.
 5. Repository documents.
 
 Rollback is reverting the pull request; no runtime behavior depends on these files.

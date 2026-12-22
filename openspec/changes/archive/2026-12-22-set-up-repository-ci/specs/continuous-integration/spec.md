@@ -1,13 +1,18 @@
 ## ADDED Requirements
 
-### Requirement: Pull requests into main run the checks
+### Requirement: Pull requests run the checks
 
-A GitHub Actions workflow SHALL run on every pull request into `main` that is not a draft (opened, synchronized, reopened, marked ready for review) and on manual dispatch. It SHALL install with the frozen lockfile and run `format:check`, `lint`, `deps:check`, `typecheck` and `test`; any failure SHALL fail the workflow.
+A GitHub Actions workflow SHALL run on every pull request that is not a draft, whatever branch it targets (opened, synchronized, reopened, marked ready for review) and on manual dispatch. It SHALL install with the frozen lockfile, install the Chromium build that the locked `playwright` version expects, and run `format:check`, `lint`, `deps:check`, `typecheck` and `test`; any failure SHALL fail the workflow.
 
 #### Scenario: A ready pull request with a lint warning
 
-- **WHEN** a non-draft pull request into `main` contains a lint warning
+- **WHEN** a non-draft pull request contains a lint warning
 - **THEN** the workflow fails on the lint step
+
+#### Scenario: A stacked pull request
+
+- **WHEN** a pull request targets a feature branch and its branch contains the workflow
+- **THEN** the checks run on it as they do on a pull request into `main`
 
 #### Scenario: A draft pull request
 
