@@ -8,7 +8,7 @@ The GitHub Actions workflow that runs the check scripts on every pull request, a
 
 ### Requirement: Pull requests run the checks
 
-A GitHub Actions workflow SHALL run on every pull request that is not a draft, whatever branch it targets (opened, synchronized, reopened, marked ready for review) and on manual dispatch. It SHALL install with the frozen lockfile, install the Chromium build that the locked `playwright` version expects, and run `format:check`, `lint`, `deps:check`, `typecheck` and `test`, then build the page with `build:client` when the branch has that script; any failure SHALL fail the workflow.
+A GitHub Actions workflow SHALL run on every pull request that is not a draft, whatever branch it targets (opened, synchronized, reopened, marked ready for review) and on manual dispatch. It SHALL install with the frozen lockfile, install the Chromium build that the locked `playwright` version expects, let Chromium's sandbox start on the runner, and run `format:check`, `lint`, `deps:check`, `typecheck` and `test`, then build the page with `build:client` when the branch has that script; any failure SHALL fail the workflow.
 
 #### Scenario: A ready pull request with a lint warning
 

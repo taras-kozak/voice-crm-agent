@@ -54,6 +54,11 @@ jobs:
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
 
+      # Ubuntu 24.04 forbids the user namespaces that Chromium's sandbox is made of. The runner is
+      # thrown away after the job, so the limit is lifted here and the sandbox stays on in the code.
+      - name: Allow Chromium's sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Test
         run: pnpm test
 
