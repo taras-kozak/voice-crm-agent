@@ -12,15 +12,23 @@ import { runAgentCheck } from "./agent-check/run.ts";
 
 /**
  * Ctrl+C or a closed terminal stops the conversation, and the check still cleans up. A second
- * signal ends the process at once.
+ * Ctrl+C ends the process at once.
  */
 function stopOnSignal(): AbortSignal {
   const stop = new AbortController();
-  for (const name of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-    process.once(name, () => {
+  const onSignal = () => {
+    if (!stop.signal.aborted) {
       console.log("\nStopping. The check first deals with the contacts it saved.");
       stop.abort();
-    });
+    }
+  };
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
+  // A closing terminal sends this more than once, and what is printed after it fails to write:
+  // neither may end the process before the clean-up.
+  process.on("SIGHUP", onSignal);
+  for (const stream of [process.stdout, process.stderr]) {
+    stream.on("error", () => undefined);
   }
   return stop.signal;
 }

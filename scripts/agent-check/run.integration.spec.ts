@@ -291,6 +291,15 @@ describe.concurrent("Given the agent check", { timeout: 30_000 }, () => {
     });
   });
 
+  describe("when the clean-up can never search the CRM", () => {
+    it("then the check fails and still deletes the contact its save named", async () => {
+      const { passed, left } = await runCheck({ failedSearches: Number.POSITIVE_INFINITY });
+
+      expect(passed).toBe(false);
+      expect(left).toEqual([]);
+    });
+  });
+
   describe("when the CRM refuses the delete", () => {
     it("then the check fails", async () => {
       const { passed, left } = await runCheck({ deleteFails: true });
