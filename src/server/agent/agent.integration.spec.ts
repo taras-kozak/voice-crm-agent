@@ -942,7 +942,7 @@ describe("Given a form that was read back to the user", () => {
         calls(toolUse("read_back", {})),
         replies("The phone is missing. Should I add one?"),
         save("Yes"),
-        replies("What is the number? Or say save it."),
+        replies("What is the number?"),
         save("Save it"),
         replies("Saved."),
       );
@@ -968,6 +968,64 @@ describe("Given a form that was read back to the user", () => {
       expect(savedOnYes).toBe(0);
       expect(refusal?.["is_error"]).toBe(true);
       expect(crm.saved).toHaveLength(1);
+    });
+  });
+
+  describe("when the agent says the words of consent itself and the page hears them", () => {
+    it("then they do not save, and the user's 'Yes' to a new read-back does", async () => {
+      const save = (quote: string) =>
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: quote }));
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        replies("Say save it when you are ready."),
+        save("save it"),
+        calls(toolUse("read_back", {})),
+        save("Yes"),
+        replies("Saved."),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      await page.sentence(3);
+      await wait(10);
+      say("Hold on");
+      await page.sentence(4);
+      await wait(10);
+
+      say("save it");
+      await page.sentence(6);
+      await wait(10);
+      const savedOnEcho = crm.saved.length;
+      const [refusal] = resultsOf(lastMessage(model.requests[3]));
+      say("Yes");
+      await requestNumber(6);
+
+      expect(savedOnEcho).toBe(0);
+      expect(refusal?.["is_error"]).toBe(true);
+      expect(crm.saved).toHaveLength(1);
+    });
+  });
+
+  describe("when a value of the form is a word of consent and the page hears it read aloud", () => {
+    it("then it does not save", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "save it" })),
+        replies("Let me ask again."),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      crm.form.fields.description = "Save it";
+      say("That's everything");
+      await page.sentence(3);
+      await wait(10);
+
+      say("save it");
+      await requestNumber(3);
+
+      expect(crm.actions).not.toContain("save");
+      const [refusal] = resultsOf(lastMessage(model.requests[2]));
+      expect(refusal?.["is_error"]).toBe(true);
     });
   });
 

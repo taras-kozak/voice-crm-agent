@@ -21,30 +21,6 @@ The agent SHALL ask the user when a detail it needs is missing or ambiguous (an 
 - **WHEN** the user corrects the last name for the second time
 - **THEN** the agent asks them to spell it letter by letter or type it in the text input
 
-### Requirement: The agent's own words are no confirmation
-
-A confirmation can be the agent's own voice, returned by the microphone. The question that ends a read-back SHALL be "Shall I create this contact?", which holds no word that counts as a confirmation. The Save check SHALL refuse a message when one of its confirmation words is in a sentence the agent sent for speech from the read-back on, the read-back included, and the `tool_result` SHALL say that the message repeats the agent's own words and needs a new read-back. While this rule holds, no refusal SHALL tell the model to ask for words that count as a confirmation, since the agent would say them first: where "Save only after the user's confirmation" says to ask again without a second read-back, the `tool_result` SHALL say to ask through a new read-back instead.
-
-#### Scenario: Part of the save question comes back as an echo
-
-- **WHEN** the read-back and its "Shall I create this contact?" were heard to their end, the page then sends `user_text` "create this contact", and the model calls `save_contact` with that quote
-- **THEN** the save does not run, and the `tool_result` says the message is not a confirmation
-
-#### Scenario: The agent's own words come back as a confirmation
-
-- **WHEN** the read-back was heard to its end, the agent then said "Say save it when you are ready", the page sends `user_text` "save it", and the model calls `save_contact` with `user_confirmation: "save it"`
-- **THEN** the save does not run, and the `tool_result` says the message repeats the agent's own words and needs a new read-back
-
-#### Scenario: Asking again after an unclear answer
-
-- **WHEN** this rule is in force, the read-back was heard to its end, the user said "Save it later", and the model calls `save_contact` with `user_confirmation: "Save it"`
-- **THEN** the save does not run, and the `tool_result` tells the model to call `read_back` again and does not tell it to ask for "save it"
-
-#### Scenario: A value in the read-back comes back as a confirmation
-
-- **WHEN** the form's description holds "save it", the read-back and its question were heard to their end, the page then sends `user_text` "save it", and the model calls `save_contact` with that quote
-- **THEN** the save does not run, and the `tool_result` says the message repeats the agent's own words and needs a new read-back
-
 ### Requirement: Accurate account of what was done
 
 When the user asks what the agent did, or after a save, the agent SHALL describe only actions whose `tool_result` reported success, using the values the driver read back. After a save it SHALL name every field whose stored value differs from the value the form held.

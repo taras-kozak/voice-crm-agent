@@ -88,7 +88,7 @@ const STOPPED_PARTWAY =
   "The user interrupted while this action was running, and it failed, so it may have partly happened. Do not assume either way: read the form before relying on what it holds.";
 
 const NEEDS_NEW_YES =
-  'Not saved: the user has not agreed since they interrupted you or since the last try to save, and one "yes" allows one try. Ask them to say "save it" if they want the contact saved, and wait.';
+  'Not saved: the user has not agreed since they interrupted you or since the last try to save, and one "yes" allows one try. Deal with what they said first. If they still want the contact saved, call read_back: it also asks them whether to save. Then wait for their answer, and do not tell them which words to say.';
 
 const MAY_BE_STORED =
   "Save was not clicked again: it was clicked before and nothing confirmed it, so the contact may already be stored. Do not save this form again, whatever the user says. Tell the user, and offer to look for the contact: open_contacts first, then find_contacts. If it is not there, start_new_contact opens a form that can be saved.";
@@ -133,6 +133,8 @@ interface SaveQuestion {
   values: Sentence;
   /** The form's version those values came from. */
   formVersion: number;
+  /** How many sentences the agent had said before those values. */
+  sentencesBefore: number;
 }
 
 interface ToolUse {
@@ -220,7 +222,10 @@ class ContactAgent implements CallAgent {
     readBack: undefined,
     userMessages: [],
     answersSaveQuestion: false,
+    agentSentences: [],
   };
+  /** Every sentence of the call sent for speech, in order. */
+  private readonly said: string[] = [];
   /**
    * True while the latest user message can still allow a save. It allows one try, and an
    * interruption after it takes it back.
@@ -265,6 +270,7 @@ class ContactAgent implements CallAgent {
       return;
     }
     this.gate.userMessages.push(text);
+    this.gate.agentSentences = [...this.said];
     this.consentStands = true;
     this.gate.answersSaveQuestion =
       this.saveQuestion?.sentence.end?.complete === true &&
@@ -336,6 +342,7 @@ class ContactAgent implements CallAgent {
       this.gate.readBack = {
         formVersion: question.formVersion,
         userMessagesBefore: this.gate.userMessages.length,
+        agentSentencesBefore: question.sentencesBefore,
       };
     }
     if (this.reading === sentence && !complete) {
@@ -493,6 +500,7 @@ class ContactAgent implements CallAgent {
     if (this.turn !== undefined) {
       this.turn.firstSentenceAt ??= Date.now();
     }
+    this.said.push(text);
     return this.speech.say(text);
   }
 
@@ -939,6 +947,7 @@ class ContactAgent implements CallAgent {
       return failed(read);
     }
     const { formVersion } = this.gate;
+    const sentencesBefore = this.said.length;
     const values = this.say(readBackSentence(read.form));
     if (isEmptyForm(read.form)) {
       return { text: "The form is empty, and the user was told so. There is nothing to save yet." };
@@ -952,7 +961,12 @@ class ContactAgent implements CallAgent {
         read.form,
       );
     }
-    this.saveQuestion = { sentence: this.say(SAVE_QUESTION), values, formVersion };
+    this.saveQuestion = {
+      sentence: this.say(SAVE_QUESTION),
+      values,
+      formVersion,
+      sentencesBefore,
+    };
     return describeForm(
       `The form was read aloud to the user, and then they were asked "${SAVE_QUESTION}". The form holds:`,
       read.form,

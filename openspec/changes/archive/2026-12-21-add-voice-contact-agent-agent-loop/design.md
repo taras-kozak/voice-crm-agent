@@ -63,7 +63,7 @@ The loop sees a model as a function from the conversation to one reply that can 
 
 ### The server asks the save question
 
-The Save check accepts a bare "yes" only as the answer to one known question, so the server asks it: once the page reported the form's values as heard, the agent says "Shall I save it?" and waits. When `read_back` is the last tool of a reply, no request follows it; the tool results go to the model with the user's answer. The model therefore cannot put another question between the two, and the call saves one request. The question is a sentence of its own, so the echo guard compares a late echo with those words and not with the whole read-back. A cut-off question or read-back counts as an interruption, so a cough still ends in the agent asking whether to go on.
+The Save check accepts a bare "yes" only as the answer to one known question, so the server asks it: once the page reported the form's values as heard, the agent says "Shall I create this contact?" and waits. When `read_back` is the last tool of a reply, no request follows it; the tool results go to the model with the user's answer. The model therefore cannot put another question between the two, and the call saves one request. The question is a sentence of its own, so the echo guard compares a late echo with those words and not with the whole read-back. A cut-off question or read-back counts as an interruption, so a cough still ends in the agent asking whether to go on.
 Alternative: let the model ask, as before. Rejected: its sentence can ask something else, and then "yes" means something else.
 Cost: a user who answers over the question has not heard it to its end, so the save is refused and the form is read again.
 
