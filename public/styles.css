@@ -1,0 +1,283 @@
+:root {
+  color-scheme: light;
+  --ink: #1c2330;
+  --muted: #5d6778;
+  --line: #d9dee7;
+  --panel: #f6f7fa;
+  --accent: #1f5fd1;
+  --danger: #b3261e;
+  --agent: #eef3fd;
+  --user: #eaf6ec;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  color: var(--ink);
+  font:
+    15px/1.45 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  background: #fff;
+}
+
+h1 {
+  font-size: 17px;
+  margin: 0;
+}
+
+h2 {
+  font-size: 15px;
+  margin: 0 0 8px;
+}
+
+.top {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.status {
+  margin: 0;
+  color: var(--muted);
+}
+
+.layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+}
+
+.screen {
+  position: relative;
+  min-height: 0;
+  display: flex;
+  /* "safe": content taller than the screen starts at its top and scrolls, never cut off. */
+  align-items: safe center;
+  justify-content: safe center;
+  background: var(--panel);
+  overflow: auto;
+}
+
+.frame {
+  max-width: 100%;
+  max-height: 100%;
+  aspect-ratio: 1280 / 800;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 18%);
+  background: #fff;
+}
+
+.start {
+  max-width: 560px;
+  margin: 16px;
+  padding: 20px 24px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.start h2 {
+  font-size: 18px;
+}
+
+.notice {
+  margin: 12px 0;
+  padding-left: 20px;
+  color: var(--ink);
+}
+
+.message {
+  margin: 12px 0;
+  padding: 8px 12px;
+  background: #fff6e0;
+  border: 1px solid #ecd28a;
+  border-radius: 6px;
+}
+
+.start-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.key {
+  margin-top: 16px;
+  display: grid;
+  gap: 6px;
+}
+
+.hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.conversation {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 16px;
+  border-left: 1px solid var(--line);
+}
+
+.transcript {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.transcript li {
+  /* Holds the visually hidden speaker label, which would otherwise stretch the page. */
+  position: relative;
+  padding: 6px 10px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.transcript .agent {
+  background: var(--agent);
+  align-self: flex-start;
+}
+
+.transcript .user {
+  background: var(--user);
+  align-self: flex-end;
+}
+
+.transcript .action,
+.transcript .system {
+  color: var(--muted);
+  font-size: 13px;
+  padding: 0 4px;
+}
+
+.transcript .interrupted::after {
+  content: " — interrupted";
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.transcript .hearing {
+  opacity: 0.6;
+  font-style: italic;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.text-form {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+}
+
+.text-form input {
+  flex: 1;
+}
+
+button,
+input {
+  font: inherit;
+  padding: 7px 12px;
+  border: 1px solid #b8c0cc;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled,
+input:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.status:focus-visible,
+button:focus-visible,
+input:focus-visible,
+a:focus-visible {
+  outline: 3px solid #8ab0f5;
+  outline-offset: 1px;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+button.link {
+  border: none;
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+button[aria-pressed="true"] {
+  background: #e3f3e6;
+  border-color: #4c9a5b;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 900px) {
+  .layout {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+  }
+
+  .conversation {
+    border-left: none;
+    border-top: 1px solid var(--line);
+  }
+
+  .controls {
+    flex-wrap: wrap;
+  }
+}

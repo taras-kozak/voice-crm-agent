@@ -99,6 +99,20 @@ The server SHALL stream the browser viewport to the page as JPEG frames over the
 - **WHEN** the CRM page stops repainting while more than 1 MB waits in the connection
 - **THEN** the page receives the last frame once the connection has drained, and no older frame after it
 
+### Requirement: The page learns when the call listens
+
+The server SHALL send `call_started` once a call passed the checks, and `call_open` once the CRM is open and the agent receives the page's messages. When an open call starts to end, the server SHALL send `call_ending` before the agent's goodbye. Text and interrupts sent before `call_open` or after `call_ending` are not routed.
+
+#### Scenario: Call opens
+
+- **WHEN** a page starts a call and the CRM opens
+- **THEN** the page receives `call_started`, then `call_open`, and a `user_text` sent after `call_open` reaches the agent
+
+#### Scenario: Call ends with a goodbye
+
+- **WHEN** an open call ends and the agent says a goodbye
+- **THEN** the page receives `call_ending`, then the goodbye, then `call_ended`
+
 ### Requirement: Validated messages
 
 The server SHALL parse every message from the page with a schema and, once `start_call` was accepted, SHALL ignore a message that does not match, logging its type. A first message that does not match closes the connection, as any first message other than `start_call` does. It MUST refuse a WebSocket frame larger than 16 KB and a `user_text` longer than 1000 characters.

@@ -1,6 +1,6 @@
 ## Why
 
-Status: the voice spike page, the browser driver and the call server are built. The driver is archived as `2026-12-21-add-voice-contact-agent-crm-driver`, the call server as `2026-12-21-add-voice-contact-agent-call-server`. The page, the agent loop, the voice code and the reviewers' link are open.
+Status: the voice spike page, the browser driver, the call server and its page are built. The driver is archived as `2026-12-21-add-voice-contact-agent-crm-driver`, the call server as `2026-12-21-add-voice-contact-agent-call-server`, the page without speech as `2026-12-21-add-voice-contact-agent-call-page`. The agent loop, the voice code and the reviewers' link are open.
 
 The repository exists to answer one request: build a small voice-driven agent that operates EspoCRM's public demo through the browser and completes one workflow end to end. The setup work (supply chain, checks, hooks, CI) is in place or planned. When this change began, nothing talked, listened or touched the CRM. The voice spike page now speaks and listens, and the browser driver and its live check touch the CRM, but the agent itself cannot yet speak or listen. This change builds the agent itself.
 
@@ -32,7 +32,7 @@ The reviewers will judge it in three ways, and each one shapes the design:
 - `crm-browser-driver`: drives the EspoCRM demo in Chromium for the create-contact workflow, shows a visible cursor, and verifies every action and the saved record. (Done: archived as `2026-12-21-add-voice-contact-agent-crm-driver`.)
 - `call-session`: the HTTP and WebSocket server, one isolated browser per call, the live screen stream, configuration, the checks on who may connect and what they may send, and limits on sessions and cost. (Built except the turn cap, the budget count and the container: archived as `2026-12-21-add-voice-contact-agent-call-server`.)
 - `contact-agent`: the Claude tool loop, the tools, the read-back and the Save confirmation gate, interruption bookkeeping, clarification, CRM text handled as data, response-time measurement and an accurate account of what was done.
-- `voice-interface`: the page layout, speech recognition and synthesis, barge-in, speech progress reports, the echo guard, the notice before a call, the text fallback and the transcript.
+- `voice-interface`: the page layout, speech recognition and synthesis, barge-in, speech progress reports, the echo guard, the notice before a call, the text fallback and the transcript. (The page, the access code, the key field, the text fallback and the transcript are built and archived as `2026-12-21-add-voice-contact-agent-call-page`; speech is open.)
 
 ### Modified Capabilities
 

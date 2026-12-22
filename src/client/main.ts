@@ -1,0 +1,366 @@
+// The call page: one screen with the CRM view, the transcript and the controls.
+import type { ClientMessage, EndReason, ServerMessage } from "../server/protocol.ts";
+import { isWellFormedKey } from "../server/start-call-limits.ts";
+import { takeAccessCode } from "./access.ts";
+import { CallConnection } from "./connection.ts";
+import { FrameView } from "./frame-view.ts";
+import { pageLocators } from "./locators.ts";
+import {
+  BUDGET_SPENT_WITH_VIDEO,
+  CONNECTION_LOST,
+  ENDINGS,
+  KEY_MALFORMED,
+  NO_ANSWER,
+  NOT_SECURE,
+  REFUSALS,
+} from "./messages.ts";
+import { SilentSpeaker, type Speaker } from "./speaker.ts";
+import { Transcript } from "./transcript.ts";
+
+function byId<T extends HTMLElement>(id: string, kind: new () => T): T {
+  const found = document.getElementById(id);
+  if (!(found instanceof kind)) {
+    throw new Error(`The page has no ${kind.name} with id "${id}".`);
+  }
+  return found;
+}
+
+const ui = {
+  status: byId(pageLocators.callStatus, HTMLElement),
+  frame: byId(pageLocators.frame, HTMLImageElement),
+  startPanel: byId(pageLocators.startPanel, HTMLElement),
+  startMessage: byId(pageLocators.startMessage, HTMLElement),
+  videoLine: byId(pageLocators.videoLine, HTMLElement),
+  videoLink: byId(pageLocators.videoLink, HTMLAnchorElement),
+  startCall: byId(pageLocators.startCall, HTMLButtonElement),
+  ownKeyToggle: byId(pageLocators.ownKeyToggle, HTMLButtonElement),
+  keyPanel: byId(pageLocators.keyPanel, HTMLElement),
+  key: byId(pageLocators.key, HTMLInputElement),
+  transcript: byId(pageLocators.transcript, HTMLElement),
+  microphoneReason: byId(pageLocators.microphoneReason, HTMLElement),
+  textForm: byId(pageLocators.textForm, HTMLFormElement),
+  textInput: byId(pageLocators.textInput, HTMLInputElement),
+  sendText: byId(pageLocators.sendText, HTMLButtonElement),
+  interrupt: byId(pageLocators.interrupt, HTMLButtonElement),
+  endCall: byId(pageLocators.endCall, HTMLButtonElement),
+};
+
+// Read once and kept in memory only: never in storage, and no longer in the address bar.
+let accessCode = takeAccessCode(window.location, window.history);
+const transcript = new Transcript(ui.transcript);
+const frames = new FrameView(ui.frame);
+const speaker: Speaker = new SilentSpeaker();
+
+let connection: CallConnection | undefined;
+let inCall = false;
+/** The server routes the page's text and interrupts: from `call_open` until `call_ending`. */
+let listening = false;
+let keyPanelOpen = false;
+
+function setStatus(text: string): void {
+  ui.status.textContent = text;
+}
+
+function markKeyInvalid(invalid: boolean): void {
+  if (invalid) {
+    ui.key.setAttribute("aria-invalid", "true");
+  } else {
+    ui.key.removeAttribute("aria-invalid");
+  }
+}
+
+/** A closed panel forgets its key: nothing typed there outlives the panel. */
+function showKeyPanel(open: boolean): void {
+  keyPanelOpen = open;
+  if (!open) {
+    ui.key.value = "";
+    markKeyInvalid(false);
+  }
+  ui.keyPanel.hidden = !open;
+  ui.ownKeyToggle.setAttribute("aria-expanded", String(open));
+}
+
+/** End call works as long as there is a call; the rest only while the server listens. */
+function setControls(state: "off" | "starting" | "listening" | "ending"): void {
+  for (const control of [ui.textInput, ui.sendText, ui.interrupt]) {
+    control.disabled = state !== "listening";
+  }
+  ui.endCall.disabled = state === "off";
+}
+
+function showStartMessage(text: string | undefined): void {
+  ui.startMessage.hidden = text === undefined;
+  ui.startMessage.textContent = text ?? "";
+}
+
+/** Only an http(s) address from the server becomes a link. Returns whether there is one. */
+function showVideo(address: string | undefined): boolean {
+  const valid = address !== undefined && /^https?:\/\//.test(address);
+  ui.videoLine.hidden = !valid;
+  if (valid) {
+    ui.videoLink.href = address;
+  }
+  return valid;
+}
+
+function send(message: ClientMessage): void {
+  connection?.send(message);
+}
+
+/**
+ * Back to the state before a call. Before a call, the note says why none started; after one,
+ * why it ended.
+ */
+function leaveCall(note: string | undefined, by: "user" | "server" = "server"): void {
+  const wasInCall = inCall;
+  inCall = false;
+  listening = false;
+  speaker.cancel();
+  connection?.close();
+  connection = undefined;
+  frames.clear();
+  setControls("off");
+  ui.textInput.value = "";
+  ui.startCall.disabled = false;
+  ui.startPanel.hidden = false;
+  if (wasInCall) {
+    showStartMessage(undefined);
+    showVideo(undefined);
+    setStatus(note ?? ENDINGS.user);
+    if (note !== undefined) {
+      transcript.add("system", note);
+    }
+  } else {
+    setStatus("No call yet.");
+    if (note !== undefined) {
+      showStartMessage(note);
+    }
+  }
+  // The control that had focus is hidden or disabled now. After a call the server ended, the user
+  // may still be typing: on Start call, the next space would open a call nobody asked for.
+  if (wasInCall && by === "server") {
+    ui.status.focus();
+  } else {
+    (keyPanelOpen ? ui.key : ui.startCall).focus();
+  }
+}
+
+function refuse(type: keyof typeof REFUSALS, videoUrl?: string): void {
+  const hasVideo = showVideo(videoUrl);
+  showStartMessage(type === "budget_spent" && hasVideo ? BUDGET_SPENT_WITH_VIDEO : REFUSALS[type]);
+  if (type !== "denied" && type !== "busy") {
+    showKeyPanel(true);
+  }
+  markKeyInvalid(type === "key_rejected");
+}
+
+function sayAloud(id: string, text: string): void {
+  const line = transcript.add("agent", text);
+  speaker.say(text, (result) => {
+    if (!result.complete) {
+      line.cutOff(result.spoken);
+    }
+    send({ type: "speech_done", id, ...result });
+  });
+}
+
+function endedBy(reason: EndReason): void {
+  leaveCall(ENDINGS[reason]);
+}
+
+function onServerMessage(message: ServerMessage): void {
+  switch (message.type) {
+    case "call_started":
+      inCall = true;
+      transcript.clear();
+      ui.startPanel.hidden = true;
+      // The server holds the key for this call now: the page needs it no longer.
+      showKeyPanel(false);
+      setControls("starting");
+      setStatus("Opening the CRM…");
+      // Not End call: a user who already types would press it with the first space.
+      ui.status.focus();
+      break;
+    case "call_open":
+      listening = true;
+      setControls("listening");
+      setStatus("In call.");
+      ui.textInput.focus();
+      break;
+    case "call_ending": {
+      const active = document.activeElement;
+      listening = false;
+      setControls("ending");
+      setStatus("Ending the call…");
+      // A disabled control keeps no focus. The status takes it, not End call: the user may be in
+      // the middle of a line, and a space there would press the button.
+      if (active === ui.textInput || active === ui.sendText || active === ui.interrupt) {
+        ui.status.focus();
+      }
+      break;
+    }
+    case "say":
+      sayAloud(message.id, message.text);
+      break;
+    case "action":
+      transcript.add("action", message.text);
+      break;
+    case "call_ended":
+      endedBy(message.reason);
+      break;
+    case "error":
+      // After a call started the server may still fail it: the reason stays on screen.
+      if (inCall) {
+        leaveCall(ENDINGS.error);
+      }
+      showStartMessage(message.message);
+      break;
+    case "budget_spent":
+      refuse(message.type, message.videoUrl);
+      break;
+    case "denied":
+    case "busy":
+    case "key_required":
+    case "key_rejected":
+      refuse(message.type);
+      break;
+    default:
+      // A type this page does not know (a newer server): nothing to show.
+      break;
+  }
+}
+
+function startCall(): void {
+  if (connection !== undefined) {
+    return;
+  }
+  const key = keyPanelOpen ? ui.key.value.trim() : "";
+  showVideo(undefined);
+  // A call may carry a code or a key, so none starts over an unencrypted socket, not even one
+  // without them: the server would only ask for one. Loopback counts as secure, for development.
+  if (!window.isSecureContext) {
+    showStartMessage(NOT_SECURE);
+    return;
+  }
+  // The server closes on a start it cannot parse, without a reason the page could show, so a
+  // key that cannot be right never leaves.
+  if (key !== "" && !isWellFormedKey(key)) {
+    showStartMessage(KEY_MALFORMED);
+    markKeyInvalid(true);
+    ui.key.focus();
+    return;
+  }
+  ui.startCall.disabled = true;
+  showStartMessage(undefined);
+  setStatus("Connecting…");
+  let answered = false;
+  // Events of an earlier call's socket can still arrive while the next call opens: each
+  // handler acts only while its own connection is the current one.
+  const own: CallConnection = new CallConnection(
+    {
+      type: "start_call",
+      ...(accessCode === undefined ? {} : { code: accessCode }),
+      ...(key === "" ? {} : { key }),
+    },
+    {
+      message: (message) => {
+        if (connection === own) {
+          answered = true;
+          onServerMessage(message);
+        }
+      },
+      frame: (jpeg) => {
+        if (connection === own && inCall) {
+          frames.show(jpeg, () => {
+            send({ type: "frame_ack" });
+          });
+        }
+      },
+      closed: () => {
+        if (connection !== own) {
+          return;
+        }
+        if (inCall) {
+          leaveCall(CONNECTION_LOST);
+        } else {
+          leaveCall(answered ? undefined : NO_ANSWER);
+        }
+      },
+    },
+  );
+  connection = own;
+}
+
+/** The same path for the button, the Escape key and (later) the user's voice. */
+function interrupt(): void {
+  if (!listening) {
+    return;
+  }
+  const heard = speaker.cancel();
+  send({
+    type: "interrupt",
+    spoken: heard?.spoken ?? "",
+    approximate: heard?.approximate ?? false,
+  });
+}
+
+function sendTypedText(): void {
+  const text = ui.textInput.value.trim();
+  if (!listening || text === "") {
+    return;
+  }
+  if (speaker.speaking) {
+    interrupt();
+  }
+  transcript.add("user", text);
+  send({ type: "user_text", text });
+  ui.textInput.value = "";
+}
+
+// A full link pasted into the open page changes only the fragment, and the page does not reload.
+window.addEventListener("hashchange", () => {
+  const code = takeAccessCode(window.location, window.history);
+  if (code === undefined) {
+    return;
+  }
+  accessCode = code;
+  // The link is complete now. Any other message still holds.
+  if (ui.startMessage.textContent === REFUSALS.denied) {
+    showStartMessage(undefined);
+  }
+});
+ui.startCall.addEventListener("click", startCall);
+ui.key.addEventListener("input", () => {
+  markKeyInvalid(false);
+});
+ui.key.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.repeat && !event.isComposing) {
+    startCall();
+  }
+});
+ui.ownKeyToggle.addEventListener("click", () => {
+  showKeyPanel(!keyPanelOpen);
+  if (keyPanelOpen) {
+    ui.key.focus();
+  }
+});
+ui.textForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  sendTypedText();
+});
+ui.interrupt.addEventListener("click", interrupt);
+ui.endCall.addEventListener("click", () => {
+  send({ type: "end_call" });
+  leaveCall(ENDINGS.user, "user");
+});
+document.addEventListener("keydown", (event) => {
+  // A held key repeats, and Escape during composition only cancels the composition.
+  if (event.key === "Escape" && !event.repeat && !event.isComposing) {
+    interrupt();
+  }
+  // End call hands focus to Start call: a held Enter would press that too.
+  if (event.key === "Enter" && event.repeat && event.target instanceof HTMLButtonElement) {
+    event.preventDefault();
+  }
+});
+ui.microphoneReason.textContent = "Voice is not connected in this build: type instead.";

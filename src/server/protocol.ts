@@ -3,11 +3,11 @@
 // other way as binary messages and are not listed here.
 import { z } from "zod";
 
+import { MAX_ACCESS_CODE_LENGTH, VISITOR_KEY_RULE } from "./start-call-limits.ts";
+
 /** A WebSocket frame from the page may not be larger than this many bytes. */
 export const MAX_FRAME_BYTES = 16 * 1024;
 export const MAX_USER_TEXT = 1000;
-/** The access code's length: the configuration refuses a longer one, the page cannot send it. */
-export const MAX_ACCESS_CODE_LENGTH = 200;
 
 const spokenText = z.string().max(4000);
 
@@ -19,9 +19,9 @@ const clientMessageSchema = z.discriminatedUnion("type", [
     /** The visitor's own Claude API key: printable characters only, no spaces. */
     key: z
       .string()
-      .min(20)
-      .max(300)
-      .regex(/^[\u0021-\u007e]+$/)
+      .min(VISITOR_KEY_RULE.minLength)
+      .max(VISITOR_KEY_RULE.maxLength)
+      .regex(VISITOR_KEY_RULE.pattern)
       .optional(),
   }),
   z.object({ type: z.literal("user_text"), text: z.string().trim().min(1).max(MAX_USER_TEXT) }),
@@ -52,7 +52,10 @@ export type EndReason =
   | "error";
 
 export type ServerMessage =
+  /** The call passed the checks; the CRM is still opening and nothing is routed yet. */
   | { type: "call_started" }
+  /** The CRM is open and the agent listens: from now on the page's text and interrupts count. */
+  | { type: "call_open" }
   /** The link carries no access code, or a wrong one. */
   | { type: "denied" }
   | { type: "busy" }
@@ -64,6 +67,8 @@ export type ServerMessage =
   | { type: "say"; id: string; text: string }
   /** A short line for the transcript about what the agent did on screen. */
   | { type: "action"; text: string }
+  /** The agent takes no more text or interrupts; it may still say goodbye before `call_ended`. */
+  | { type: "call_ending" }
   | { type: "call_ended"; reason: EndReason }
   | { type: "error"; message: string };
 

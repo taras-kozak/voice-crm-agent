@@ -25,6 +25,8 @@ try, at the lowest cost to keep.
   WebSocket client on a real port. The agent is driven by the messages the page sends (the
   user's words, an interrupt, the end of a spoken sentence) and observed through what it sends
   back and what it did to the CRM.
+  The page is driven in Chromium (`src/page-tests/`): the tests build it as `build:client` does,
+  open it against the same server, and click, type and press keys as a person would.
 - **Shape:** Given / When / Then, with the keyword starting each block, so the statements can be
   scanned:
 
@@ -60,13 +62,13 @@ edge case that is hard to trigger from outside, an error path that needs specifi
 
 Only what lies outside the process is faked, and a fake is passed in, never patched in:
 
-| Edge                              | Fake                                                        |
-| --------------------------------- | ----------------------------------------------------------- |
-| The Claude API                    | A scripted model that answers each request from a list      |
-| The CRM in a browser              | An in-memory CRM with the same interface as the real driver |
-| Time                              | Vitest's fake timers                                        |
-| The agent (in server tests)       | A recording agent behind the same interface as the real one |
-| Browser speech (in the page code) | Small stand-ins for the recognizer and the synthesizer      |
+| Edge                                 | Fake                                                        |
+| ------------------------------------ | ----------------------------------------------------------- |
+| The Claude API                       | A scripted model that answers each request from a list      |
+| The CRM in a browser                 | An in-memory CRM with the same interface as the real driver |
+| Time                                 | Vitest's fake timers                                        |
+| The agent (in server and page tests) | A recording agent behind the same interface as the real one |
+| Browser speech (in the page code)    | Small stand-ins for the recognizer and the synthesizer      |
 
 Internal modules run for real: the session, the limits, the protocol schemas, the agent loop, the
 Save gate. `vi.mock` on a module of this repository is not used. A behaviour that cannot be
@@ -103,3 +105,5 @@ restored. Tests share no state and pass in any order.
 | `pnpm test`        | Unit and integration tests, offline, in well under a minute |
 | `pnpm check:live`  | The driver against the public EspoCRM demo, no model        |
 | `pnpm check:agent` | Planned: a typed conversation through the real model        |
+
+The page tests open Chromium, so install it once: `pnpm exec playwright install chromium`.

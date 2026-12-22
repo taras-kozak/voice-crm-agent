@@ -1,60 +1,6 @@
+The built part of this capability is archived as `2026-12-21-add-voice-contact-agent-call-page` and lives in `openspec/specs/voice-interface/spec.md`. What follows is still open: speech in and out, and what depends on it.
+
 ## ADDED Requirements
-
-### Requirement: Call page layout
-
-The page SHALL show the live CRM view, the transcript and the call controls at the same time: the CRM view on the left, the transcript on the right, and the controls (microphone, text input, Interrupt, End call) at the bottom.
-
-#### Scenario: Call in progress
-
-- **WHEN** a call is open in a 1440 px wide window
-- **THEN** the CRM frame, the transcript and the four controls are visible without scrolling
-
-### Requirement: The call starts on the user's action
-
-The page SHALL open the call only when the user presses Start call, and SHALL show next to that button a notice that the CRM demo is public, that speech recognition sends audio to the browser vendor, and that only invented contact details belong in the call.
-
-#### Scenario: Page opened
-
-- **WHEN** the page loads
-- **THEN** no WebSocket is open, the microphone is not requested, and the notice is visible
-
-### Requirement: The access code comes from the link
-
-The page SHALL read the access code from the address fragment (`#code=<code>`), remove it from the address bar, keep it in memory only, and send it in `start_call`. It SHALL tell the user in plain words when the server refuses the call or the day's budget is spent.
-
-#### Scenario: Reviewer opens the link
-
-- **WHEN** the page loads from `https://<host>/#code=abc…` and the user presses Start call
-- **THEN** `start_call` carries the code, the address bar no longer shows it, and it is not written to storage
-
-#### Scenario: Link without the code
-
-- **WHEN** the server answers `denied`
-- **THEN** the page says the link is incomplete and that the full link is in the application, and offers no code field
-
-#### Scenario: Budget spent
-
-- **WHEN** the server answers `budget_spent`
-- **THEN** the page says today's demo budget is used up, shows a link to the recorded video, and shows the field for the visitor's own key
-
-### Requirement: Field for the visitor's own Claude key
-
-The page SHALL offer a field for the visitor's own Claude API key: shown when the server answers `key_required` or `budget_spent`, and reachable from a link next to Start call otherwise. The field MUST be a password input, the key MUST NOT be written to any browser storage, and the page SHALL clear it when the call ends. Next to the field the page SHALL say that the key is sent to this server over HTTPS, used for this call only and not stored, and SHALL advise a key made for this trial with a spend limit, revoked afterwards.
-
-#### Scenario: Server without a credential
-
-- **WHEN** the server answers `key_required`
-- **THEN** the page shows the key field with its notice, and Start call sends the key in `start_call`
-
-#### Scenario: Key not accepted
-
-- **WHEN** the server answers `key_rejected`
-- **THEN** the page says the key was not accepted by the Claude API and keeps the field open, without showing the key
-
-#### Scenario: Call ended
-
-- **WHEN** a call that used the visitor's key ends
-- **THEN** the field is empty, and local storage and session storage hold nothing from it
 
 ### Requirement: Speech recognition and synthesis
 
@@ -132,9 +78,11 @@ While the agent speaks, the page SHALL ignore recognition results, interim and f
 - **WHEN** the agent is saying "The contact is Anna Kovalenko" and the recognizer returns "no, Hanna Kovalenko"
 - **THEN** the result passes the guard, because "no" and "Hanna" are not in the sentence being spoken
 
+## MODIFIED Requirements
+
 ### Requirement: Transcript
 
-The transcript SHALL show the user's lines, the agent's spoken sentences and short action lines ("Filled first name, last name, email"), SHALL mark an agent sentence that was cut off, and SHALL be announced to screen readers. Every line MUST be inserted as text, never as markup.
+The transcript SHALL show the user's lines, the agent's spoken sentences and short action lines ("Filled first name, last name, email"), SHALL mark an agent sentence that was cut off, and SHALL be announced to screen readers. The text of a user's or agent's line SHALL tell who spoke, also where colour and side are not seen. Every line MUST be inserted as text, never as markup. A new call SHALL start with an empty transcript and an empty text input.
 
 #### Scenario: Cut-off sentence
 
@@ -144,16 +92,36 @@ The transcript SHALL show the user's lines, the agent's spoken sentences and sho
 #### Scenario: Screen reader
 
 - **WHEN** a new transcript line appears
-- **THEN** it is inside an `aria-live="polite"` region
+- **THEN** it is inside an `aria-live="polite"` region, and its text names the speaker when the user or the agent spoke
 
 #### Scenario: Markup in CRM text
 
 - **WHEN** an action line names an account called `<img src=x onerror=alert(1)>`
 - **THEN** the transcript shows those characters as text, and no element is created from them
 
+#### Scenario: Second call
+
+- **WHEN** the user starts a call after an earlier one ended
+- **THEN** the transcript holds only the new call's lines, and a line left half typed in the earlier call is gone
+
 ### Requirement: Keyboard-operable controls
 
-Every control SHALL be a button or input with an accessible name, reachable with Tab, and the page SHALL release the microphone and stop speech when the call ends.
+Every enabled control SHALL be a button or input with an accessible name, reachable with Tab in the order it appears. When a call starts, focus SHALL move to the call's status; when the server listens (`call_open`), to the text input; when the user ends the call, to Start call; when the server ends it, to the call's status, where the keys of a line still being typed press nothing. The page SHALL release the microphone and stop speech when the call ends.
+
+#### Scenario: Moving through the controls
+
+- **WHEN** a call starts and the user presses Tab
+- **THEN** focus starts in the text input and reaches Send, Interrupt and End call in that order, and Shift+Tab reaches the microphone
+
+#### Scenario: Server ends the call while the user types
+
+- **WHEN** the server ends the call and the user goes on typing, spaces and Enter included
+- **THEN** the goodbye is not cut off, and no new call starts
+
+#### Scenario: Call ended from the keyboard
+
+- **WHEN** the user presses End call
+- **THEN** focus moves to Start call
 
 #### Scenario: End call
 

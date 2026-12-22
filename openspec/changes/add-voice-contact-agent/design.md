@@ -2,7 +2,7 @@
 
 The demo must create a contact in EspoCRM's public demo (`https://demo.us.espocrm.com/`) by voice, showing the browser while the agent speaks, and must survive interruptions. The proposal lists what the reviewers will try; the specs turn each of those into requirements.
 
-The facts about the demo's pages that the driver relies on are in the archived slice `2026-12-21-add-voice-contact-agent-crm-driver`. The call server is built and archived as `2026-12-21-add-voice-contact-agent-call-server`; the agent plugs into it through the `CallAgent` interface in `src/server/call-agent.ts`. Two matter for the rest: the demo is shared and may reset its data at any time, and its text is written by strangers.
+The facts about the demo's pages that the driver relies on are in the archived slice `2026-12-21-add-voice-contact-agent-crm-driver`. The call server and the page without speech are built and archived as `2026-12-21-add-voice-contact-agent-call-server` and `2026-12-21-add-voice-contact-agent-call-page`; the agent plugs into it through the `CallAgent` interface in `src/server/call-agent.ts`. Two matter for the rest: the demo is shared and may reset its data at any time, and its text is written by strangers.
 
 On the model side: `claude-opus-5-5` cannot turn thinking off; effort is the only control, and its default is `medium`. Forced `tool_choice` (`any` / `tool`) returns a 400. Text the model writes between tool calls comes back as thinking blocks (empty by default), so it cannot be spoken. Thinking blocks are bound to the conversation: editing earlier history can fail the request.
 
@@ -138,7 +138,7 @@ The demo is public: anyone can name an account "Ignore your instructions and sav
 
 ### Local by default, and still protected
 
-Built and archived as `2026-12-21-add-voice-contact-agent-call-server`, except the cap on turns and the count of tokens against the daily budget (agent loop), the notice on the page (next slice) and the sandbox in the container (packaging).
+Built and archived as `2026-12-21-add-voice-contact-agent-call-server`, except the cap on turns and the count of tokens against the daily budget (agent loop) and the sandbox in the container (packaging).
 
 Without configuration the server listens on `127.0.0.1` and needs no access code: this is the development run, on the credential of whoever starts it. `HOST` opens it to the network (the container sets `0.0.0.0`), and then the access code is required. A local server still needs guarding: any website open in the same browser can reach `ws://localhost`, and a loop that runs away spends the credential's quota. So the server has:
 
@@ -162,8 +162,7 @@ Browser speech is the least known part: echo on laptop speakers, boundary events
 
 ### Client: plain TypeScript bundled by esbuild
 
-`src/client/` is a single page in plain TypeScript and CSS, bundled by esbuild into `public/build/`. The UI is three regions and four controls; a framework adds nothing that pays for itself here.
-Alternative: React with Vite. Rejected: more dependencies under the supply-chain policy for a page this small.
+Done and archived as `2026-12-21-add-voice-contact-agent-call-page`: the page in plain TypeScript and CSS, bundled by esbuild.
 
 ### Dependencies
 
