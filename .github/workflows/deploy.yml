@@ -92,20 +92,10 @@ jobs:
         run: |
           set -euo pipefail
           # The values travel on the connection's input: never as an argument, never in a log.
-          # Each is written in single quotes, so Compose takes it as it is.
-          {
-            for name in ACCESS_CODE DEMO_HOST ANTHROPIC_API_KEY VIDEO_URL DAILY_TOKEN_BUDGET; do
-              value="${!name}"
-              case "$value" in
-                "") continue ;;
-                *"'"* | *$'\n'*)
-                  echo "::error::$name holds a quote or a line break." >&2
-                  exit 1
-                  ;;
-              esac
-              printf "%s='%s'\n" "$name" "$value"
-            done
-          } | ssh -F "$RUNNER_TEMP/ssh/config" machine start
+          # Collected before the connection opens, so a refused value starts nothing.
+          settings="$(deploy/settings.sh)"
+          printf '%s\n' "$settings" |
+            ssh -F "$RUNNER_TEMP/ssh/config" machine "start $GITHUB_SHA"
 
       - name: Ask the public health address
         run: |

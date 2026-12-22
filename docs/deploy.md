@@ -21,6 +21,7 @@ browser ──HTTPS / WSS──▶ caddy :443 ──▶ app :3000 ──▶ Chro
 | `deploy/seccomp_profile.json`  | Playwright's seccomp profile, so Chromium's sandbox works in the container                 |
 | `deploy/setup-machine.sh`      | Run on a machine once: the `deploy` user and what its key may do                           |
 | `deploy/remote-deploy.sh`      | The one program the deploy key may run on the machine                                      |
+| `deploy/settings.sh`           | Prints the server's `.env` from the GitHub environment, for the workflow to send           |
 | `deploy/connect-github.sh`     | Run by the maintainer once per machine: the deploy key and the GitHub environment          |
 | `.github/workflows/deploy.yml` | The deploy                                                                                 |
 
@@ -38,16 +39,21 @@ To see that the browser works in the image, on any machine with Docker:
 ```sh
 docker build -t voice-crm-agent .
 docker run --rm --init --shm-size=1g --security-opt seccomp=deploy/seccomp_profile.json \
-  voice-crm-agent node scripts/check-live.ts
+  -e HOST=127.0.0.1 voice-crm-agent node scripts/check-live.ts
 ```
 
 `check-live.ts` creates a contact in the public CRM demo, checks the stored record and deletes
-it. A Chromium without a working sandbox does not start, and the check fails at its first line.
+it. The image listens on the network, which needs an access code; the check opens no port, so
+it runs with a local `HOST`. A Chromium without a working sandbox does not start, and the check
+fails at its first line.
 
 ## Connecting a machine
 
 The machine needs Docker with the Compose plugin, ports 80 and 443 open, and a host name that
-points at it (`<address with dashes>.sslip.io` needs no account). Then, in your own terminal:
+points at it (`<address with dashes>.sslip.io` needs no account). SSH must answer on port 22 at
+an address GitHub can reach. The repository needs a `demo` environment that accepts deploys from
+`main` only (Settings, Environments, "Deployment branches and tags"): the script fills it, and
+neither creates it nor checks that rule. Then, in your own terminal:
 
 ```sh
 deploy/connect-github.sh opc@203.0.113.7 203-0-113-7.sslip.io -i ~/.config/voice-crm-agent/oci_ed25519
@@ -84,7 +90,7 @@ Without `ANTHROPIC_API_KEY` the server starts with no credential of its own, and
 needs the visitor's own Claude key, entered on the page. With it, make the key for this demo
 alone and give it a spending limit at the provider.
 
-The `demo` environment accepts deploys from `main` only, so a workflow on another branch cannot
+Because the environment accepts deploys from `main` only, a workflow on another branch cannot
 read its secrets.
 
 ## What the deploy key can do
@@ -93,9 +99,12 @@ The `deploy` user is in the `docker` group, which is as good as root on the mach
 is held to one program: in `authorized_keys` the key has a forced command and `restrict`, which
 means no shell, no forwarding, and whatever the client asks for arrives as text for
 `remote-deploy.sh` to read. That program knows two requests: unpack a source archive, and write
-the `.env` and start the containers. The program and the key list belong to root, so the key
-cannot widen its own rights. What remains is what a deploy is: whoever holds the key can run
-their own code on the machine.
+the `.env` and start the containers.
+
+This narrows what the key does by accident; it does not contain a stolen one. A deploy brings its
+own `compose.yaml`, so whoever holds the key can start a container that mounts the machine's
+disk, and is root from there. Treat the key as root's. If it leaks, a new key is not enough:
+rebuild the machine, connect it again, and replace the access code and the Claude key.
 
 The workflow accepts the machine only by the host key in `DEPLOY_HOST_KEY`. If the machine is
 replaced, run `connect-github.sh` for the new one; it replaces every value.
@@ -106,12 +115,16 @@ Push to `main`, or run the workflow by hand from the Actions tab. It:
 
 1. checks that the environment is filled;
 2. sends the pushed commit as an archive; the machine unpacks it next to the running version;
-3. sends the `.env` on the connection's input and runs `docker compose up --build --wait`, which
-   fails when the server does not become healthy;
+3. sends the `.env` on the connection's input. The machine checks that it arrived whole, builds
+   the images and has the new server read its settings; until then the running version stays up.
+   Then `docker compose up --wait` replaces the containers, and fails when the server does not
+   become healthy;
 4. asks `https://<host>/healthz`, from outside.
 
-The machine keeps the version before in `~deploy/voice-crm-agent.previous`. To go back, revert
-the commit on `main`.
+In the deploy user's home, `voice-crm-agent` is the last version that became healthy,
+`voice-crm-agent.previous` the one before it (without its `.env`), and `voice-crm-agent.next` one
+that is still being deployed or that failed. A version that fails only after its containers
+started leaves the demo down. To go back, revert the commit on `main`.
 
 ## On the machine
 
