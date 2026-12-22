@@ -20,7 +20,21 @@ export function isContactField(name: string): name is ContactField {
   return (CONTACT_FIELDS as readonly string[]).includes(name);
 }
 
-const HIGHLIGHT_TARGETS = [...CONTACT_FIELDS, "account", "saveButton", "recordTitle"] as const;
+/**
+ * The longest value the driver types into a field. At 5 ms a key at the fastest, a value this
+ * long stays well inside the action timeout.
+ */
+export const MAX_VALUE_LENGTH = 500;
+
+/** An EspoCRM record id: letters and digits only. */
+export const RECORD_ID = /^[A-Za-z0-9]{1,24}$/;
+
+export const HIGHLIGHT_TARGETS = [
+  ...CONTACT_FIELDS,
+  "account",
+  "saveButton",
+  "recordTitle",
+] as const;
 
 export type HighlightTarget = (typeof HIGHLIGHT_TARGETS)[number];
 

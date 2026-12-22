@@ -5,12 +5,16 @@ import {
   chooseSuggestion,
   compareSnapshots,
   isRecordId,
-  MAX_VALUE_LENGTH,
   textProblem,
   valueProblem,
   withDeadline,
 } from "./driver.ts";
-import { CONTACT_FIELDS, type ContactField, type ContactSnapshot } from "./types.ts";
+import {
+  CONTACT_FIELDS,
+  MAX_VALUE_LENGTH,
+  type ContactField,
+  type ContactSnapshot,
+} from "./types.ts";
 
 function snapshot(
   fields: Partial<Record<ContactField, string>>,

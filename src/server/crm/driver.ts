@@ -15,6 +15,8 @@ import {
 import {
   CONTACT_FIELDS,
   isContactField,
+  MAX_VALUE_LENGTH,
+  RECORD_ID,
   type AccountOutcome,
   type ActionFailure,
   type ActionResult,
@@ -33,7 +35,6 @@ import {
 
 const LIST_HASH = "#Contact";
 const CREATE_HASH = "#Contact/create";
-const RECORD_ID = /^[A-Za-z0-9]{1,24}$/;
 
 // Pacing only: how long the cursor takes to arrive, and how long a field may take to type.
 const CURSOR_TRAVEL_MS = 350;
@@ -41,8 +42,6 @@ const FIELD_TYPING_MS = 1200;
 const HIGHLIGHT_MS = 2500;
 const MAX_ACCOUNTS = 50;
 const MAX_CONTACTS = 10;
-// Typed at 5 ms a key at the fastest, a value this long stays well inside the action timeout.
-export const MAX_VALUE_LENGTH = 500;
 const MULTILINE_FIELDS: ReadonlySet<ContactField> = new Set(["addressStreet", "description"]);
 
 const FIELD_INPUTS: Record<ContactField, string> = {

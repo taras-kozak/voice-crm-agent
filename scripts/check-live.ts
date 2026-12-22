@@ -9,9 +9,9 @@ import { performance } from "node:perf_hooks";
 import type { Page } from "playwright";
 
 import { launchBrowser, openCrmSession } from "../src/server/crm/browser.ts";
-import { EspoDriver, MAX_VALUE_LENGTH } from "../src/server/crm/driver.ts";
+import { EspoDriver } from "../src/server/crm/driver.ts";
 import { CURSOR_POSITION_SCRIPT } from "../src/server/crm/in-page.ts";
-import type { SaveOutcome } from "../src/server/crm/types.ts";
+import { MAX_VALUE_LENGTH, type SaveOutcome } from "../src/server/crm/types.ts";
 import { ConfigError, loadConfig, type Config } from "../src/server/config.ts";
 
 const keep = process.argv.includes("--keep");

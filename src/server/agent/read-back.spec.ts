@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+
+import { CONTACT_FIELDS, type ContactField, type ContactSnapshot } from "../crm/types.ts";
+import { readBackSentence } from "./read-back.ts";
+
+function form(fields: Partial<Record<ContactField, string>>, accounts: string[] = []) {
+  const empty = Object.fromEntries(CONTACT_FIELDS.map((field) => [field, ""])) as Record<
+    ContactField,
+    string
+  >;
+  return { fields: { ...empty, ...fields }, accounts } satisfies ContactSnapshot;
+}
+
+describe("readBackSentence", () => {
+  it("says every value the form holds", () => {
+    // No value is part of another or of a label, so each one is found only where it is spoken.
+    const values: Record<ContactField, string> = {
+      firstName: "Hanna",
+      lastName: "Kovalenko",
+      emailAddress: "hanna@example.com",
+      phoneNumber: "+380501234567",
+      addressStreet: "12 Shevchenko Avenue",
+      addressCity: "Lviv",
+      addressState: "Galicia",
+      addressPostalCode: "79008",
+      addressCountry: "Ukraine",
+      description: "Met at the spring fair",
+    };
+    const accounts = ["Stratabiz", "Norwind"];
+
+    const sentence = readBackSentence(form(values, accounts));
+
+    for (const value of [...Object.values(values), ...accounts]) {
+      expect(sentence).toContain(value);
+    }
+  });
+
+  it("says the value the form holds now, not the one it held before a correction", () => {
+    const before = readBackSentence(form({ firstName: "Anna", lastName: "Kovalenko" }));
+    const after = readBackSentence(form({ firstName: "Hanna", lastName: "Kovalenko" }));
+
+    expect(before).toContain("Anna");
+    expect(after).toContain("Hanna");
+    expect(after).not.toMatch(/\bAnna\b/);
+  });
+
+  it.each(["", "   "])("leaves out a field that holds %j", (blank) => {
+    const spokenLabel = "City";
+    const filled = readBackSentence(form({ lastName: "Kovalenko", addressCity: "Lviv" }));
+    const sentence = readBackSentence(form({ lastName: "Kovalenko", addressCity: blank }));
+
+    expect(filled).toContain(spokenLabel);
+    expect(sentence).not.toContain(spokenLabel);
+  });
+
+  it.each(["Acme Inc.", "Really?", "Yes!", "Call me…"])(
+    "adds no full stop after %j, which closes the sentence itself",
+    (value) => {
+      const sentence = readBackSentence(form({ description: value }, [value]));
+
+      expect(sentence.split(value)).toHaveLength(3);
+      expect(sentence).not.toContain(`${value}.`);
+    },
+  );
+
+  it("closes a plain value with a full stop", () => {
+    expect(readBackSentence(form({ lastName: "Kovalenko" }))).toContain("Kovalenko.");
+  });
+
+  it.each(["", "  "])("leaves out an account whose name is %j", (blank) => {
+    const without = readBackSentence(form({ lastName: "Kovalenko" }));
+
+    expect(readBackSentence(form({ lastName: "Kovalenko" }, [blank]))).toBe(without);
+  });
+
+  it("says the account when the form holds nothing else", () => {
+    expect(readBackSentence(form({}, ["Stratabiz"]))).toContain("Stratabiz");
+  });
+
+  it("does not leave out a value made only of full stops", () => {
+    const sentence = readBackSentence(form({ lastName: "." }));
+
+    expect(sentence).not.toBe(readBackSentence(form({})));
+  });
+
+  it("says a value of several lines on one line", () => {
+    const sentence = readBackSentence(form({ description: "Met in Lviv\n\nCall in May" }));
+
+    expect(sentence).toContain("Met in Lviv Call in May");
+  });
+
+  it("says a whole sentence for an empty form", () => {
+    const sentence = readBackSentence(form({}));
+
+    expect(sentence).toMatch(/\w.*\.$/u);
+    expect(sentence).not.toBe(readBackSentence(form({ lastName: "Kovalenko" })));
+  });
+});
