@@ -162,7 +162,9 @@ function refuse(type: keyof typeof REFUSALS, videoUrl?: string): void {
 function sayAloud(id: string, text: string): void {
   const line = transcript.add("agent", text);
   speaker.say(text, (result) => {
-    if (!result.complete) {
+    // Only an interruption shortens the line. A sentence the end of the call cut off stays whole:
+    // a goodbye may be the only word on whether the contact was saved.
+    if (!result.complete && listening) {
       line.cutOff(result.spoken);
     }
     send({ type: "speech_done", id, ...result });
@@ -195,6 +197,8 @@ function onServerMessage(message: ServerMessage): void {
     case "call_ending": {
       const active = document.activeElement;
       listening = false;
+      // The goodbye comes next and has a time limit: it does not wait behind older sentences.
+      speaker.cancel();
       setControls("ending");
       setStatus("Ending the call…");
       // A disabled control keeps no focus. The status takes it, not End call: the user may be in
@@ -301,11 +305,12 @@ function interrupt(): void {
   if (!listening) {
     return;
   }
-  const heard = speaker.cancel();
-  send({
-    type: "interrupt",
-    spoken: heard?.spoken ?? "",
-    approximate: heard?.approximate ?? false,
+  speaker.cancel((heard) => {
+    send({
+      type: "interrupt",
+      spoken: heard?.spoken ?? "",
+      approximate: heard?.approximate ?? false,
+    });
   });
 }
 

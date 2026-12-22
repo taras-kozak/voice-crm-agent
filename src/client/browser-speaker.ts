@@ -30,6 +30,8 @@ export class BrowserSpeaker implements Speaker {
 
   constructor(synthesis: SpeechSynthesis) {
     this.synthesis = synthesis;
+    // Chrome loads its voices after the first request for them, which returns none.
+    synthesis.getVoices();
   }
 
   get speaking(): boolean {
@@ -41,22 +43,23 @@ export class BrowserSpeaker implements Speaker {
     this.speakNext();
   }
 
-  cancel(): SpeechResult | undefined {
+  cancel(stopped?: (heard: SpeechResult | undefined) => void): void {
     const current = this.current;
     const waiting = this.queue.splice(0);
     if (current === undefined) {
-      return undefined;
+      stopped?.(undefined);
+      return;
     }
     // Cleared first: the browser's own events for the cancelled sentence find nothing to end.
     this.current = undefined;
     clearTimeout(current.watchdog);
     this.synthesis.cancel();
     const heard = heardOf(current);
+    stopped?.(heard);
     current.done(heard);
     for (const sentence of waiting) {
       sentence.done({ complete: false, spoken: "", approximate: false });
     }
-    return heard;
   }
 
   private speakNext(): void {
@@ -84,7 +87,10 @@ export class BrowserSpeaker implements Speaker {
       sentence.startedAt = performance.now();
     };
     utterance.onboundary = (event) => {
-      sentence.boundary = Math.max(sentence.boundary ?? 0, event.charIndex);
+      // A voice may also mark where a sentence starts, which says nothing about the words.
+      if (event.name === "word") {
+        sentence.boundary = Math.max(sentence.boundary ?? 0, event.charIndex);
+      }
     };
     // A sentence the browser could not speak still stands in the transcript: the call goes on.
     const spoken = () => {
@@ -92,7 +98,12 @@ export class BrowserSpeaker implements Speaker {
     };
     utterance.onend = spoken;
     utterance.onerror = spoken;
-    sentence.watchdog = setTimeout(spoken, longestSpeechMs(next.text));
+    sentence.watchdog = setTimeout(() => {
+      // The browser may still hold this sentence: the next one would wait behind it, and with
+      // none left the user could not stop it any more.
+      this.synthesis.cancel();
+      spoken();
+    }, longestSpeechMs(next.text));
     this.synthesis.speak(utterance);
   }
 

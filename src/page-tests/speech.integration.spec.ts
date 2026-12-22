@@ -2,7 +2,12 @@ import type { BrowserContext, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { pageLocators as ids } from "../client/locators.ts";
-import { startTestServer, until, type TestServer } from "../server/testing/harness.ts";
+import {
+  startTestServer,
+  until,
+  type TestServer,
+  type TestServerOptions,
+} from "../server/testing/harness.ts";
 import { buildPageAndBrowser, type BuiltPage } from "./page-harness.ts";
 import { NO_SPEECH_SYNTHESIS, SPEECH_STAND_IN } from "./speech-stand-in.ts";
 
@@ -16,8 +21,11 @@ let server: TestServer | undefined;
 let context: BrowserContext | undefined;
 
 /** Opens the page with this speech edge and starts a call. */
-async function openCall(speech = SPEECH_STAND_IN): Promise<{ page: Page; server: TestServer }> {
-  const started = await startTestServer({ publicDir: built.publicDir });
+async function openCall(
+  speech = SPEECH_STAND_IN,
+  options: TestServerOptions = {},
+): Promise<{ page: Page; server: TestServer }> {
+  const started = await startTestServer({ ...options, publicDir: built.publicDir });
   server = started;
   context = await built.browser.newContext({ viewport: { width: 1440, height: 900 } });
   await context.addInitScript(speech);
@@ -121,9 +129,16 @@ describe("Given a call in a browser that can speak", () => {
       expect(started.agents[0]?.interrupts).toEqual([
         { spoken: "The contact is", approximate: false },
       ]);
+      await until(() => reports(started).length === 2);
       expect(reports(started)).toEqual([
         { id: "s1", complete: false, spoken: "The contact is", approximate: false },
         { id: "s2", complete: false, spoken: "", approximate: false },
+      ]);
+      // The interrupt comes first: a waiting reply's empty report would hide what was heard.
+      expect(started.agents[0]?.received).toEqual([
+        "interrupt:The contact is",
+        "speech_done:s1:false",
+        "speech_done:s2:false",
       ]);
       expect(await page.evaluate("window.speechStandIn.speaking()")).toBeNull();
       expect(await page.evaluate("window.speechStandIn.state.cancels")).toBe(1);
@@ -135,11 +150,48 @@ describe("Given a call in a browser that can speak", () => {
     });
   });
 
+  describe("when the browser fails to speak a sentence", () => {
+    it("then the sentence is reported, its line stays whole, and the next one is spoken", async () => {
+      const { page, server: started } = await openCall();
+      await page.evaluate("window.speechStandIn.hold()");
+      await agentSays(page, started, "s1", SENTENCE);
+      started.agents[0]?.context.port.say("s2", NEXT_SENTENCE);
+      await line(page, NEXT_SENTENCE).waitFor();
+
+      await page.evaluate("window.speechStandIn.fail()");
+
+      await pageUntil(page, `window.speechStandIn.speaking() === ${JSON.stringify(NEXT_SENTENCE)}`);
+      await until(() => reports(started).length === 1);
+      expect(reports(started)[0]).toMatchObject({ id: "s1", complete: true });
+      expect(await line(page, SENTENCE).count()).toBe(1);
+    });
+  });
+
+  describe("when the voice never says that a sentence has ended", () => {
+    it("then the page stops it, reports the sentence and speaks the next one", async () => {
+      const { page, server: started } = await openCall();
+      await page.clock.install();
+      await page.evaluate("window.speechStandIn.hold()");
+      await agentSays(page, started, "s1", SENTENCE);
+      started.agents[0]?.context.port.say("s2", NEXT_SENTENCE);
+      await line(page, NEXT_SENTENCE).waitFor();
+
+      await page.clock.fastForward("01:00");
+
+      await pageUntil(page, `window.speechStandIn.speaking() === ${JSON.stringify(NEXT_SENTENCE)}`);
+      await until(() => reports(started).length === 1);
+      expect(reports(started)[0]).toMatchObject({ id: "s1", complete: true });
+      expect(await page.evaluate("window.speechStandIn.state.cancels")).toBe(1);
+    });
+  });
+
   describe("when the user interrupts a voice that sends no boundary events", () => {
     it("then the server gets an estimate of whole words, marked as approximate", async () => {
       const { page, server: started } = await openCall();
       await page.evaluate("window.speechStandIn.hold()");
       await agentSays(page, started, "s1", SENTENCE);
+      // It marks the start of the sentence only, which is no word the user heard.
+      await page.evaluate('window.speechStandIn.boundary(0, "sentence")');
       await new Promise((resolve) => {
         setTimeout(resolve, 700);
       });
@@ -169,11 +221,22 @@ describe("Given a call in a browser that can speak", () => {
         () => started.agents[0]?.received.includes("user_text:Wait, it's Hanna") === true,
       );
       const received = started.agents[0]?.received ?? [];
-      expect(received.indexOf("interrupt:")).toBeGreaterThan(-1);
-      expect(received.indexOf("interrupt:")).toBeLessThan(
-        received.indexOf("user_text:Wait, it's Hanna"),
-      );
+      const interrupted = received.findIndex((entry) => entry.startsWith("interrupt:"));
+      expect(interrupted).toBeGreaterThan(-1);
+      expect(interrupted).toBeLessThan(received.indexOf("user_text:Wait, it's Hanna"));
       expect(await page.evaluate("window.speechStandIn.speaking()")).toBeNull();
+    });
+  });
+
+  describe("when the user sends a typed line while the agent is silent", () => {
+    it("then the server gets the line and no interrupt", async () => {
+      const { page, server: started } = await openCall();
+
+      await page.locator(`#${ids.textInput}`).fill("Anna Kovalenko");
+      await page.locator(`#${ids.textInput}`).press("Enter");
+
+      await until(() => started.agents[0]?.received.includes("user_text:Anna Kovalenko") === true);
+      expect(started.agents[0]?.interrupts).toEqual([]);
     });
   });
 
@@ -201,6 +264,23 @@ describe("Given a call in a browser that can speak", () => {
 
       await page.locator(`#${ids.startCall}:enabled`).waitFor();
       expect(await page.evaluate("window.speechStandIn.speaking()")).toBeNull();
+    });
+
+    it("then the goodbye is spoken at once, and the transcript keeps both sentences whole when the call closes over it", async () => {
+      const { page, server: started } = await openCall(SPEECH_STAND_IN, {
+        agentSaysGoodbye: true,
+        goodbyeTimeoutMs: 1500,
+      });
+      await page.evaluate("window.speechStandIn.hold()");
+      await agentSays(page, started, "s1", SENTENCE);
+
+      started.agents[0]?.context.requestEnd("idle");
+
+      await pageUntil(page, 'window.speechStandIn.speaking() === "Goodbye."');
+      await page.locator(`#${ids.startCall}:enabled`).waitFor();
+      expect(await page.evaluate("window.speechStandIn.speaking()")).toBeNull();
+      expect(await line(page, SENTENCE).count()).toBe(1);
+      expect(await line(page, "Goodbye.").count()).toBe(1);
     });
   });
 });

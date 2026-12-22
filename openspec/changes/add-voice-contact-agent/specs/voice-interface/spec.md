@@ -30,7 +30,7 @@ While the agent speaks, the page SHALL ignore recognition results, interim and f
 
 ### Requirement: Speech recognition and synthesis
 
-The page SHALL turn the user's speech into text with the browser's speech recognition and send each final result to the server, SHALL restart recognition when the browser ends it during a call, and SHALL speak the agent's sentences with the browser's speech synthesis in the order they arrive, preferring a voice that runs on the device.
+The page SHALL turn the user's speech into text with the browser's speech recognition and send each final result to the server, SHALL restart recognition when the browser ends it during a call, and SHALL speak the agent's sentences with the browser's speech synthesis in the order they arrive, with an English voice that runs on the device when the browser has one, and with the browser's default voice otherwise.
 
 #### Scenario: User speaks
 
@@ -49,7 +49,7 @@ The page SHALL turn the user's speech into text with the browser's speech recogn
 
 ### Requirement: Barge-in stops speech locally
 
-When the user starts speaking while the agent speaks, the page SHALL cancel the agent's speech at once, without waiting for the server, and SHALL send an interrupt message with the part of the agent's text already spoken. While the user keeps speaking, the page SHALL report recognition activity so the server knows words are coming.
+When the user starts speaking while the agent speaks, the page SHALL cancel the agent's speech at once, without waiting for the server, and SHALL send an interrupt message with the part of the agent's text already spoken, before the reports of the sentences it cut off. While the user keeps speaking, the page SHALL report recognition activity so the server knows words are coming.
 
 #### Scenario: User talks over the agent
 
@@ -68,7 +68,7 @@ When the user starts speaking while the agent speaks, the page SHALL cancel the 
 
 ### Requirement: Keyboard-operable controls
 
-Every enabled control SHALL be a button or input with an accessible name, reachable with Tab in the order it appears. When a call starts, focus SHALL move to the call's status; when the server listens (`call_open`), to the text input; when the user ends the call, to Start call; when the server ends it, to the call's status, where the keys of a line still being typed press nothing. The page SHALL release the microphone and stop speech when the call ends.
+Every enabled control SHALL be a button or input with an accessible name, reachable with Tab in the order it appears. When a call starts, focus SHALL move to the call's status; when the server listens (`call_open`), to the text input; when the user ends the call, to Start call; when the server ends it, to the call's status, where the keys of a line still being typed press nothing. The page SHALL release the microphone and stop speech when the call ends, and on `call_ending` SHALL drop the sentences before the goodbye, so the goodbye is spoken at once.
 
 #### Scenario: Moving through the controls
 
@@ -89,3 +89,8 @@ Every enabled control SHALL be a button or input with an accessible name, reacha
 
 - **WHEN** the user presses End call
 - **THEN** recognition stops, speech is cancelled, the WebSocket closes, and the browser's microphone indicator turns off
+
+#### Scenario: Goodbye over a sentence
+
+- **WHEN** the server sends `call_ending` while a sentence is being spoken, and the agent then says goodbye
+- **THEN** that sentence stops, and the goodbye is spoken without waiting for it

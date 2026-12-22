@@ -20,6 +20,7 @@ export const SPEECH_STAND_IN = `
   };
   let current;
   let queue = [];
+  let voicesRequested = false;
   class Utterance {
     constructor(text) {
       this.text = text;
@@ -58,7 +59,12 @@ export const SPEECH_STAND_IN = `
     pump();
   };
   const synthesis = {
-    getVoices: () => state.voices,
+    // As in Chrome: the first request returns no voice and makes the browser load them.
+    getVoices: () => {
+      const loaded = voicesRequested;
+      voicesRequested = true;
+      return loaded ? state.voices : [];
+    },
     speak: (utterance) => {
       queue.push(utterance);
       pump();
@@ -78,9 +84,16 @@ export const SPEECH_STAND_IN = `
     hold: () => {
       state.held = true;
     },
-    /** The voice starts the word at this position of the sentence being spoken. */
-    boundary: (charIndex) => {
-      current?.onboundary?.({ name: "word", charIndex });
+    /** The voice starts the word (or the sentence) at this position of the text being spoken. */
+    boundary: (charIndex, name = "word") => {
+      current?.onboundary?.({ name, charIndex });
+    },
+    /** The engine gives up on the sentence being spoken. */
+    fail: () => {
+      const failed = current;
+      current = undefined;
+      failed?.onerror?.({ error: "synthesis-failed" });
+      pump();
     },
     finish,
     speaking: () => current?.text ?? null,
