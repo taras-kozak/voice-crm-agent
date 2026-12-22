@@ -2,10 +2,11 @@
 import { fileURLToPath } from "node:url";
 
 import { createContactAgent } from "./agent/agent.ts";
-import { claudeModel } from "./agent/model.ts";
-import { claudeClient, connectClaude } from "./claude.ts";
+import { modelForCall } from "./agent/model-for.ts";
+import { connectClaude } from "./claude.ts";
 import { ConfigError, loadConfig } from "./config.ts";
 import { crmOpener } from "./crm/call.ts";
+import { geminiKeyCheck } from "./gemini.ts";
 import { CallSlots, DailyBudget } from "./limits.ts";
 import { consoleLogger } from "./log.ts";
 import { createCallServer } from "./server.ts";
@@ -21,12 +22,13 @@ async function main(): Promise<void> {
     slots: new CallSlots(config.maxConcurrentCalls),
     budget,
     claude: await connectClaude(log),
+    checkGeminiKey: geminiKeyCheck(log),
     openCrm: crm.open,
     createAgent: createContactAgent({
       config,
       log,
       budget,
-      modelFor: (visitorKey) => claudeModel(claudeClient(visitorKey), config),
+      modelFor: modelForCall(config),
     }),
     publicDir: fileURLToPath(new URL("../../public/", import.meta.url)),
   });

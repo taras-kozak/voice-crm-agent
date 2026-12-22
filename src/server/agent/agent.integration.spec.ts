@@ -319,6 +319,37 @@ describe("Given a call that has just opened", () => {
     });
   });
 
+  describe("when the API answers a request with an error", () => {
+    /** What the user hears after an error with this status. */
+    async function heardAfter(status: number, key?: string): Promise<string | undefined> {
+      const error = new APIError(status, undefined, "refused", new Headers());
+      const { page, say } = await openCall(new ScriptedModel(error), { key });
+      say("Create a contact");
+      const { text } = await page.sentence(2);
+      await server?.close();
+      return text;
+    }
+
+    it("then a limit reached on the visitor's key sounds different from a fault of the API", async () => {
+      const fault = await heardAfter(500, VISITOR_KEY);
+
+      expect(await heardAfter(429, VISITOR_KEY)).not.toBe(fault);
+      expect(await heardAfter(429)).toBe(fault);
+    });
+
+    it.each([400, 401, 402, 403])(
+      "then a visitor's key refused with %d is named as the reason, and the server's own is not",
+      async (status) => {
+        const fault = await heardAfter(500, VISITOR_KEY);
+        const refused = await heardAfter(status, VISITOR_KEY);
+
+        expect(refused).not.toBe(fault);
+        expect(refused).not.toBe(await heardAfter(429, VISITOR_KEY));
+        expect(await heardAfter(status)).toBe(fault);
+      },
+    );
+  });
+
   describe("when another model took over partway through a reply that asks for tools", () => {
     it("then only the tools after the switch run, and the reply is sent back without the first model's thinking and tool calls", async () => {
       const declined = toolUse("open_contacts", { say: SAY });
@@ -2366,7 +2397,7 @@ describe("Given a call near its limits", () => {
       await page.sentence(4);
 
       expect(started.budget.spent()).toBe(false);
-      expect(started.modelKeys).toEqual([VISITOR_KEY]);
+      expect(started.modelKeys).toEqual([{ provider: "claude", key: VISITOR_KEY }]);
       expect(page.messages.some((message) => message.type === "call_ended")).toBe(false);
     });
   });
@@ -2411,7 +2442,7 @@ describe("Given a call on a visitor's key", () => {
       second.send({ type: "start_call" });
 
       await second.next("key_required");
-      expect(started.modelKeys).toEqual([VISITOR_KEY]);
+      expect(started.modelKeys).toEqual([{ provider: "claude", key: VISITOR_KEY }]);
     });
   });
 });

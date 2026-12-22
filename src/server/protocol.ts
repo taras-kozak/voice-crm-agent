@@ -3,7 +3,7 @@
 // other way as binary messages and are not listed here.
 import { z } from "zod";
 
-import { MAX_ACCESS_CODE_LENGTH, VISITOR_KEY_RULE } from "./start-call-limits.ts";
+import { MAX_ACCESS_CODE_LENGTH, MODEL_PROVIDERS, VISITOR_KEY_RULE } from "./start-call-limits.ts";
 
 /** A WebSocket frame from the page may not be larger than this many bytes. */
 export const MAX_FRAME_BYTES = 16 * 1024;
@@ -16,13 +16,15 @@ const clientMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("start_call"),
     /** The access code from the link's fragment. */
     code: z.string().max(MAX_ACCESS_CODE_LENGTH).optional(),
-    /** The visitor's own Claude API key: printable characters only, no spaces. */
+    /** The visitor's own API key: printable characters only, no spaces. */
     key: z
       .string()
       .min(VISITOR_KEY_RULE.minLength)
       .max(VISITOR_KEY_RULE.maxLength)
       .regex(VISITOR_KEY_RULE.pattern)
       .optional(),
+    /** The API the key is for. Without it, Claude. */
+    provider: z.enum(MODEL_PROVIDERS).optional(),
   }),
   z.object({ type: z.literal("user_text"), text: z.string().trim().min(1).max(MAX_USER_TEXT) }),
   /** The user started talking over the agent; `spoken` is the part of the sentence they heard. */
@@ -59,7 +61,7 @@ export type ServerMessage =
   /** The link carries no access code, or a wrong one. */
   | { type: "denied" }
   | { type: "busy" }
-  /** The server has no Claude credential of its own: the visitor's key is needed. */
+  /** The server has no credential of its own: the visitor's key is needed. */
   | { type: "key_required" }
   | { type: "key_rejected" }
   | { type: "budget_spent"; videoUrl?: string }

@@ -12,7 +12,7 @@ const say = z
   .min(1)
   .max(200)
   .describe(
-    "One short sentence you say aloud while this action runs, in the present tense: what you are doing right now.",
+    "One short sentence, at most 200 characters, you say aloud while this action runs, in the present tense: what you are doing right now.",
   );
 
 const text = z.string().trim().max(MAX_VALUE_LENGTH);
@@ -32,7 +32,8 @@ const contactFields = z
             .max(MAX_VALUE_LENGTH, `is longer than ${MAX_VALUE_LENGTH} characters`),
         ]),
       )
-      .optional(),
+      .optional()
+      .describe("An address like name@example.com, or an empty string to empty the field."),
     phoneNumber: text.optional(),
     addressStreet: text.optional(),
     addressCity: text.optional(),
@@ -44,7 +45,7 @@ const contactFields = z
   .refine((fields) => Object.keys(fields).length > 0, "name at least one field to fill")
   .meta({ minProperties: 1 })
   .describe(
-    "The fields to fill, each with its whole new value. A field named here is replaced; an empty string empties it. Fields left out keep their value.",
+    "The fields to fill, at least one, each with its whole new value. A field named here is replaced; an empty string empties it. Fields left out keep their value.",
   );
 
 const toolSchemas = {
@@ -76,7 +77,8 @@ const toolSchemas = {
     say,
     id: z
       .string()
-      .regex(RECORD_ID, "is not a record id; use the id from save_contact or find_contacts"),
+      .regex(RECORD_ID, "is not a record id; use the id from save_contact or find_contacts")
+      .describe("The record id from the result of save_contact or find_contacts."),
   }),
   highlight: z.strictObject({ say, target: z.enum(HIGHLIGHT_TARGETS) }),
 } as const;

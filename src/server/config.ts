@@ -20,6 +20,7 @@ const environmentSchema = z.object({
   CLAUDE_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("low"),
   // Adaptive thinking shares this limit with the reply; a turn that thinks past it is discarded.
   CLAUDE_MAX_TOKENS: integer(16_000, 1024, 64_000),
+  GEMINI_MODEL: z.string().default("gemini-3.8-flash"),
   ALLOWED_ORIGINS: z.string().optional(),
   ACCESS_CODE: z
     .string()
@@ -44,6 +45,7 @@ export interface Config {
   model: string;
   effort: "low" | "medium" | "high" | "xhigh" | "max";
   maxTokens: number;
+  geminiModel: string;
   allowedOrigins: string[];
   accessCode: string | undefined;
   videoUrl: string | undefined;
@@ -129,6 +131,7 @@ export function loadConfig(environment: Record<string, string | undefined>): Con
     model: values.CLAUDE_MODEL,
     effort: values.CLAUDE_EFFORT,
     maxTokens: values.CLAUDE_MAX_TOKENS,
+    geminiModel: values.GEMINI_MODEL,
     allowedOrigins: parseOrigins(values.ALLOWED_ORIGINS, values.PORT),
     accessCode: values.ACCESS_CODE,
     videoUrl: values.VIDEO_URL,

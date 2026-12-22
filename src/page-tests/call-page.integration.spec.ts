@@ -16,9 +16,10 @@ import { NO_SPEECH_RECOGNITION, SPEECH_STAND_IN } from "./speech-stand-in.ts";
 
 const ACCESS_CODE = "c0de-for-the-reviewers-2026";
 const VISITOR_KEY = "sk-ant-visitor-key-for-this-test-only";
+const GEMINI_KEY = "AIza-visitor-key-for-this-test-only";
 const VIDEO_URL = "https://video.example.org/demo";
 const MARKUP = "<img src=x onerror=alert(1)>";
-/** Too short to be a Claude key: the page must not send it. */
+/** Too short to be a key: the page must not send it. */
 const MALFORMED_KEY = "sk-short";
 
 /** The page's address in production: requests to it are answered from the test server. */
@@ -962,7 +963,7 @@ describe("Given a call in progress", () => {
   });
 });
 
-describe("Given a server without a Claude credential of its own", () => {
+describe("Given a server without a credential of its own", () => {
   describe("when the user presses Start call", () => {
     it("then the field for their own key appears, as a password field with its notice", async () => {
       const { page } = await open({ hasServerCredential: false });
@@ -976,7 +977,7 @@ describe("Given a server without a Claude credential of its own", () => {
     });
   });
 
-  describe("when the user enters a key the Claude API refuses", () => {
+  describe("when the user enters a key its API refuses", () => {
     it("then the page says so and keeps the key in the open field, still masked", async () => {
       const { page, server: started } = await open({
         hasServerCredential: false,
@@ -995,11 +996,12 @@ describe("Given a server without a Claude credential of its own", () => {
       await $(page, ids.key).press("End");
       await $(page, ids.key).pressSequentially("x");
       expect(await $(page, ids.key).inputValue()).toBe(`${VISITOR_KEY}x`);
+      expect(await $(page, ids.startMessage).isVisible()).toBe(false);
       expect(await $(page, ids.key).getAttribute("aria-invalid")).toBeNull();
     });
   });
 
-  describe("when the user's key cannot be checked because the Claude API does not answer", () => {
+  describe("when the user's key cannot be checked because its API does not answer", () => {
     it("then the page says why no call started, without blaming the key, and Start call works again", async () => {
       const { page, server: started } = await open({ keyCheck: () => "unreachable" });
       await $(page, ids.ownKeyToggle).click();
@@ -1015,7 +1017,7 @@ describe("Given a server without a Claude credential of its own", () => {
     });
   });
 
-  describe("when the user enters something that cannot be a Claude key", () => {
+  describe("when the user enters something that cannot be a key", () => {
     it("then the page says so at once, keeps the field open and opens no connection", async () => {
       const { page, sockets } = await open({ hasServerCredential: false });
       await $(page, ids.ownKeyToggle).click();
@@ -1029,6 +1031,104 @@ describe("Given a server without a Claude credential of its own", () => {
       expect(await $(page, ids.key).getAttribute("aria-invalid")).toBe("true");
       expect(await focusedId(page)).toBe(ids.key);
       expect(sockets).toEqual([]);
+    });
+  });
+
+  describe("when the user chooses Gemini and enters a key for it", () => {
+    it("then the page shows what a Gemini key means, and the call runs on that key at Gemini", async () => {
+      const { page, server: started } = await open({ hasServerCredential: false });
+      await $(page, ids.ownKeyToggle).click();
+      expect(await $(page, ids.geminiNotice).isVisible()).toBe(false);
+
+      await $(page, ids.providerGemini).check();
+      expect(await $(page, ids.geminiNotice).isVisible()).toBe(true);
+      expect(await $(page, ids.claudeNotice).isVisible()).toBe(false);
+      expect(await $(page, ids.providerGemini).getAttribute("aria-describedby")).toBe(
+        ids.geminiNotice,
+      );
+      await $(page, ids.key).fill(GEMINI_KEY);
+      await startCall(page, started);
+
+      expect(started.agents[0]?.context.visitorKey).toEqual({
+        provider: "gemini",
+        key: GEMINI_KEY,
+      });
+    });
+  });
+
+  describe.each([
+    { title: "a Claude key while Gemini is chosen", choice: ids.providerGemini, key: VISITOR_KEY },
+    { title: "a Gemini key while Claude is chosen", choice: ids.providerClaude, key: GEMINI_KEY },
+    {
+      title: "a new Gemini key while Claude is chosen",
+      choice: ids.providerClaude,
+      key: "AQ.visitor-key-for-this-test-only",
+    },
+  ])("when the user enters $title", ({ choice, key }) => {
+    it("then the key never leaves the page, which marks the field", async () => {
+      const { page, sockets } = await open({ hasServerCredential: false });
+      await $(page, ids.ownKeyToggle).click();
+      await $(page, choice).check();
+      await $(page, ids.key).fill(key);
+
+      await $(page, ids.startCall).click();
+
+      await $(page, ids.startMessage).waitFor({ state: "visible", timeout: 1000 });
+      expect(await $(page, ids.key).getAttribute("aria-invalid")).toBe("true");
+      expect(sockets).toEqual([]);
+    });
+  });
+
+  describe("when the user enters each kind of key that cannot be right", () => {
+    it("then the page tells them apart: a key of the other provider either way, and no key at all", async () => {
+      const { page } = await open({ hasServerCredential: false });
+      await $(page, ids.ownKeyToggle).click();
+      const remarkOn = async (choice: string, key: string) => {
+        await $(page, choice).check();
+        await $(page, ids.key).fill(key);
+        await $(page, ids.startCall).click();
+        await $(page, ids.startMessage).waitFor({ state: "visible" });
+        return (await $(page, ids.startMessage).textContent()) ?? "";
+      };
+
+      const claudeKey = await remarkOn(ids.providerGemini, VISITOR_KEY);
+      const geminiKey = await remarkOn(ids.providerClaude, GEMINI_KEY);
+      const noKey = await remarkOn(ids.providerClaude, MALFORMED_KEY);
+
+      expect(new Set([claudeKey, geminiKey, noKey]).size).toBe(3);
+      // Each names first whose key it is.
+      expect(claudeKey.indexOf("Claude")).toBeLessThan(claudeKey.indexOf("Gemini"));
+      expect(geminiKey.indexOf("Gemini")).toBeLessThan(geminiKey.indexOf("Claude"));
+    });
+  });
+
+  describe("when the user closes the field after the page refused the key in it", () => {
+    it("then the page takes back what it said about that key", async () => {
+      const { page } = await open({ hasServerCredential: false });
+      await $(page, ids.ownKeyToggle).click();
+      await $(page, ids.key).fill(GEMINI_KEY);
+      await $(page, ids.startCall).click();
+      await $(page, ids.startMessage).waitFor({ state: "visible" });
+
+      await $(page, ids.ownKeyToggle).click();
+
+      expect(await $(page, ids.startMessage).isVisible()).toBe(false);
+    });
+  });
+
+  describe("when the user then chooses the provider the key belongs to", () => {
+    it("then the page takes back what it said, and the call starts on the same key", async () => {
+      const { page, server: started } = await open({ hasServerCredential: false });
+      await $(page, ids.ownKeyToggle).click();
+      await $(page, ids.key).fill(GEMINI_KEY);
+      await $(page, ids.startCall).click();
+      await $(page, ids.startMessage).waitFor({ state: "visible" });
+
+      await $(page, ids.providerGemini).check();
+
+      expect(await $(page, ids.startMessage).isVisible()).toBe(false);
+      expect(await $(page, ids.key).getAttribute("aria-invalid")).toBeNull();
+      await startCall(page, started);
     });
   });
 
@@ -1054,7 +1154,10 @@ describe("Given a server without a Claude credential of its own", () => {
       // The page follows its newest connection: once that one listens, every socket is counted.
       await untilListening(page);
       expect(sockets).toHaveLength(1);
-      expect(started.agents[0]?.context.visitorKey).toBe(VISITOR_KEY);
+      expect(started.agents[0]?.context.visitorKey).toEqual({
+        provider: "claude",
+        key: VISITOR_KEY,
+      });
     });
   });
 
@@ -1081,7 +1184,10 @@ describe("Given a server without a Claude credential of its own", () => {
       await $(page, ids.ownKeyToggle).click();
       await $(page, ids.key).fill(VISITOR_KEY);
       await startCall(page, started);
-      expect(started.agents[0]?.context.visitorKey).toBe(VISITOR_KEY);
+      expect(started.agents[0]?.context.visitorKey).toEqual({
+        provider: "claude",
+        key: VISITOR_KEY,
+      });
       expect(await $(page, ids.key).inputValue()).toBe("");
 
       await $(page, ids.endCall).click();

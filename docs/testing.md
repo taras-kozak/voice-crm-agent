@@ -65,6 +65,7 @@ Only what lies outside the process is faked, and a fake is passed in, never patc
 | Edge                                 | Fake                                                        |
 | ------------------------------------ | ----------------------------------------------------------- |
 | The Claude API                       | A scripted model that answers each request from a list      |
+| The Gemini API                       | A local HTTP server that streams prepared answers           |
 | The CRM in a browser                 | An in-memory CRM with the same interface as the real driver |
 | Time                                 | Vitest's fake timers                                        |
 | The agent (in server and page tests) | A recording agent behind the same interface as the real one |

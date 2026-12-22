@@ -1,5 +1,5 @@
 // Starts the real call server on a free port, with fakes at the edges only: the CRM browser,
-// the Claude API's credential check, and the agent's model. A test talks to it the way the
+// the model APIs' key checks, and the agent's model. A test talks to it the way the
 // page does, through a real WebSocket.
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
@@ -10,13 +10,13 @@ import { WebSocket, type ClientOptions as SocketOptions } from "ws";
 
 import { createContactAgent, type AgentTiming } from "../agent/agent.ts";
 import type { Model } from "../agent/model.ts";
-import type { AgentContext, CallAgent, CreateAgent } from "../call-agent.ts";
-import type { KeyCheck } from "../claude.ts";
+import type { AgentContext, CallAgent, CreateAgent, VisitorKey } from "../call-agent.ts";
 import { loadConfig, type Config } from "../config.ts";
 import type { CrmCall } from "../crm/call.ts";
 import { CallSlots, DailyBudget } from "../limits.ts";
 import type { Logger } from "../log.ts";
 import { messageText } from "../message-text.ts";
+import type { CheckKey, KeyCheck } from "../model-api.ts";
 import type { ClientMessage, EndReason, ServerMessage } from "../protocol.ts";
 import { FrameGate, type SendFrame } from "../screencast.ts";
 import { createCallServer } from "../server.ts";
@@ -194,7 +194,7 @@ export interface TestServerOptions {
   /** Changes to the parsed config that the environment cannot express (short timers). */
   config?: Partial<Config>;
   hasServerCredential?: boolean;
-  /** What the Claude API answers about a visitor's key. */
+  /** What the API it is for answers about a visitor's key. */
   keyCheck?: (key: string, signal: AbortSignal) => KeyCheck | Promise<KeyCheck>;
   crmUnreachable?: boolean;
   /** The CRM login finishes only once this settles. */
@@ -359,10 +359,10 @@ export interface TestServer {
   crmCalls: FakeCrmCall[];
   /** Every agent the server created, in order (with the default recording agent). */
   agents: RecordingAgent[];
-  /** The keys the Claude API was asked about. */
-  keysChecked: string[];
+  /** The keys that were checked, and the API each was sent to. */
+  keysChecked: VisitorKey[];
   /** For each call on the real agent: the visitor's key its model was made with, if any. */
-  modelKeys: (string | undefined)[];
+  modelKeys: (VisitorKey | undefined)[];
   /** Opens a WebSocket as the page would. Rejects with the HTTP status when refused. */
   connect: (origin?: string, socketOptions?: SocketOptions) => Promise<TestPage>;
   /** Everything the server logged, as one string, to search for values that must not be there. */
@@ -394,8 +394,8 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
   const logs: LogLine[] = [];
   const crmCalls: FakeCrmCall[] = [];
   const agents: RecordingAgent[] = [];
-  const keysChecked: string[] = [];
-  const modelKeys: (string | undefined)[] = [];
+  const keysChecked: VisitorKey[] = [];
+  const modelKeys: (VisitorKey | undefined)[] = [];
   const pages: TestPage[] = [];
   const budget = new DailyBudget(config.dailyTokenBudget);
   if (options.budgetSpent === true) {
@@ -420,6 +420,13 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
           },
         });
 
+  const keyCheckOf =
+    (provider: VisitorKey["provider"]): CheckKey =>
+    async (key, signal) => {
+      keysChecked.push({ provider, key });
+      return options.keyCheck?.(key, signal) ?? "ok";
+    };
+
   const server = createCallServer({
     config,
     publicDir,
@@ -433,11 +440,9 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     log,
     claude: {
       hasServerCredential: async () => options.hasServerCredential ?? true,
-      checkKey: async (key, signal) => {
-        keysChecked.push(key);
-        return options.keyCheck?.(key, signal) ?? "ok";
-      },
+      checkKey: keyCheckOf("claude"),
     },
+    checkGeminiKey: keyCheckOf("gemini"),
     openCrm: async () => {
       await options.crmLogin;
       if (options.crmUnreachable === true) {

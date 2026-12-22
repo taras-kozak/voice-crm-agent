@@ -68,7 +68,7 @@ Every check script SHALL pass on the repository before the agent change adds app
 
 ### Requirement: Tests run headless and offline by default
 
-`pnpm test` SHALL run the vitest suite without network access to EspoCRM or the Claude API. Checks that need the live EspoCRM demo or an API key SHALL live in separate, explicitly named scripts.
+`pnpm test` SHALL run the vitest suite without network access to EspoCRM or a model API. Checks that need the live EspoCRM demo or an API key SHALL live in separate, explicitly named scripts.
 
 #### Scenario: Running the default test suite without credentials
 
