@@ -174,7 +174,9 @@ function opensSentence(
     sentence[0] === words[index] &&
     (index === 0 ||
       words[index - 1] === before.at(-1) ||
-      (index > 1 && words[index - 2] === before.at(-2))) &&
+      (index > 1 &&
+        !said.includes(words[index - 1] ?? "") &&
+        words[index - 2] === before.at(-2))) &&
     (next === undefined || !said.includes(next) || sentence.slice(1, 3).includes(next))
   );
 }

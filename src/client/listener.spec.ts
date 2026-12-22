@@ -61,7 +61,7 @@ describe("Given results that the browser ends long after their words were heard"
 
   it("dates the rest of a result that is split late from the first words", () => {
     results(0, ["the last", false]);
-    results(900, ["the last name is Testenko shall I create", false]);
+    results(900, ["the last name is Testenko Shall I create", false]);
 
     results(3000, ["the last name is Testenko", true], ["shall I create this contact", true]);
 
