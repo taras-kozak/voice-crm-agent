@@ -409,7 +409,7 @@ describe("Given a local server without an access code", () => {
       const { connect, crmCalls } = await given({
         environment: { MAX_CONCURRENT_CALLS: "1" },
         createAgent: (context) => ({
-          ...createPlaceholderAgent(context),
+          ...greetingAgent(context),
           close: () => {
             throw new Error("agent bug");
           },
@@ -627,7 +627,7 @@ describe("Given a local server without an access code", () => {
     it("then that call ends with an error and the server takes the next call", async () => {
       const { connect } = await given({
         createAgent: (context) => ({
-          ...createPlaceholderAgent(context),
+          ...greetingAgent(context),
           [broken]: () => {
             throw new Error("agent bug");
           },

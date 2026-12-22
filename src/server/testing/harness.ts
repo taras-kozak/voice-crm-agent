@@ -283,6 +283,7 @@ class TestPage {
 
   /** The nth sentence sent for speech (from 1), already received or still to come. */
   async sentence(number: number): Promise<Extract<ServerMessage, { type: "say" }>> {
+    const deadline = Date.now() + WAIT_TIMEOUT_MS;
     for (;;) {
       const found = this.said()[number - 1];
       if (found !== undefined) {
@@ -291,7 +292,7 @@ class TestPage {
       if (this.socket.readyState === WebSocket.CLOSED) {
         throw new Error(`The socket closed before sentence ${number} arrived.`);
       }
-      await this.change();
+      await this.change(`sentence ${number}`, deadline);
     }
   }
 
