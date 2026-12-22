@@ -12,9 +12,8 @@ Groups 1 and 2 (supply-chain policy and code quality checks) are done and archiv
 
 ## 4. Continuous integration
 
-The workflow (4.1, 4.2, 4.3, 4.6) is done and archived as `2026-12-22-set-up-repository-ci`.
+The workflow and the Dependabot config (4.1, 4.2, 4.3, 4.4, 4.6) are done and archived as `2026-12-22-set-up-repository-ci`.
 
-- [ ] 4.4 Add `.github/dependabot.yml`: npm and github-actions, weekly, one group per ecosystem, `cooldown.default-days: 3`
 - [ ] 4.5 Turn on Dependabot alerts and security updates in the repository settings (maintainer; a setting, not a file)
 
 ## 5. Repository documents

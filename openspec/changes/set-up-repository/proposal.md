@@ -1,6 +1,6 @@
 ## Why
 
-Status: the supply-chain policy and the code quality checks are done and archived as `2026-12-21-set-up-repository-dependencies-and-checks`. The CI workflow is done and archived as `2026-12-22-set-up-repository-ci`. Git hooks, Dependabot and the repository documents are open.
+Status: the supply-chain policy and the code quality checks are done and archived as `2026-12-21-set-up-repository-dependencies-and-checks`. The CI workflow and the Dependabot config are done and archived as `2026-12-22-set-up-repository-ci`. Git hooks and the repository documents are open.
 
 This repository is a take-home demo for a hiring team that will read the code as well as run the agent. A well-run repository is part of the deliverable: safe dependency handling, consistent code, checks that run before code reaches `main`, and documents that explain how to work in it. Setting this up before the agent code means every later change goes through the same gates.
 
@@ -12,7 +12,7 @@ This repository is a take-home demo for a hiring team that will read the code as
 - Add formatting (oxfmt), type-aware linting (oxlint with oxlint-tsgolint) and a dependency check (knip), each with a script. The lint rules match the code rules in `.coderabbit.yaml` (PR #3), so CI and the review bot agree. (Done, archived.)
 - Add Git hooks with husky: commit messages checked by commitlint (Conventional Commits); a pre-push hook running format check, lint, dependency check, typecheck, tests, and an informational `pnpm audit`.
 - Add a GitHub Actions workflow that runs the same checks on every pull request, with read-only permissions and actions pinned to commit SHAs. (Done, archived.)
-- Add Dependabot for npm and GitHub Actions, weekly and grouped, with a 3-day cooldown that matches the pnpm release-age rule for version updates, and a documented way to handle a security update that is younger.
+- Add Dependabot for npm and GitHub Actions, weekly and grouped, with a 3-day cooldown that matches the pnpm release-age rule for version updates, and a documented way to handle a security update that is younger. (Done, archived; the alerts and security updates setting is open.)
 - Add repository documents: a README skeleton for reviewers, `CLAUDE.md` with rules for AI agents working in the repo, `docs/definition-of-done.md` (which `.coderabbit.yaml` already references), `.editorconfig`, `.env.example`, a pull request template with the headings CodeRabbit reads, and a license.
 
 ## Capabilities
@@ -24,7 +24,7 @@ This repository is a take-home demo for a hiring team that will read the code as
 
 ### Modified Capabilities
 
-- `dependency-supply-chain`: adds vulnerability reporting and Dependabot updates to the spec that `2026-12-21-set-up-repository-dependencies-and-checks` created.
+- `dependency-supply-chain`: adds vulnerability reporting to the spec that `2026-12-21-set-up-repository-dependencies-and-checks` created.
 
 ## Impact
 

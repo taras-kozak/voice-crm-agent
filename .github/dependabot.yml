@@ -1,0 +1,30 @@
+# Weekly version updates, one pull request for npm and one for GitHub Actions.
+#
+# The cooldown matches `minimumReleaseAge` in pnpm-workspace.yaml: keep the two equal. It does not
+# apply to security updates, so one can propose a version pnpm still refuses to install; its
+# checks then fail until the version is 3 days old.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    groups:
+      npm:
+        patterns: ["*"]
+    commit-message:
+      prefix: chore
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    groups:
+      github-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
