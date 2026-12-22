@@ -112,7 +112,9 @@ export const NO_SPEECH_SYNTHESIS = `
 
 /**
  * A recognizer that hears what the test tells it to. In the page: `window.recognitionStandIn`.
- * `hear(text, isFinal)` delivers a result, `end()` ends the run as the browser does after a
+ * `hear(text, isFinal)` delivers a result: as in the browser, a run's results stay in the list
+ * and the words that were not final are replaced. `hearAll(parts, changedFrom)` replaces them
+ * with several interim results and names the first that changed. `end()` ends the run as the browser does after a
  * silence, `fail(error)` ends it with an error, `block()` makes every start fail as it does
  * when the user refuses the microphone.
  */
@@ -120,6 +122,9 @@ export const RECOGNITION_STAND_IN = `
 (() => {
   const state = { starts: 0, running: false, blocked: false, settings: null };
   let active;
+  let results = [];
+  const resultOf = (text, isFinal) =>
+    Object.assign([{ transcript: text, confidence: 1 }], { isFinal });
   const stop = (recognition) => {
     if (active === recognition) {
       active = undefined;
@@ -136,6 +141,7 @@ export const RECOGNITION_STAND_IN = `
       this.onend = null;
     }
     start() {
+      results = [];
       state.starts += 1;
       if (state.blocked) {
         setTimeout(() => {
@@ -166,8 +172,15 @@ export const RECOGNITION_STAND_IN = `
       state.blocked = true;
     },
     hear: (text, isFinal) => {
-      const result = Object.assign([{ transcript: text, confidence: 1 }], { isFinal });
-      active?.onresult?.({ resultIndex: 0, results: [result] });
+      results = results.filter((result) => result.isFinal);
+      results.push(resultOf(text, isFinal));
+      active?.onresult?.({ resultIndex: results.length - 1, results });
+    },
+    hearAll: (parts, changedFrom) => {
+      results = results.filter((result) => result.isFinal);
+      const resultIndex = results.length + changedFrom;
+      results.push(...parts.map((text) => resultOf(text, false)));
+      active?.onresult?.({ resultIndex, results });
     },
     end: () => {
       const ended = active;

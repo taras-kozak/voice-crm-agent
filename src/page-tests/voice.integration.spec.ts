@@ -4,7 +4,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { pageLocators as ids } from "../client/locators.ts";
 import { startTestServer, until, type TestServer } from "../server/testing/harness.ts";
 import { buildPageAndBrowser, type BuiltPage } from "./page-harness.ts";
-import { NO_SPEECH_RECOGNITION, RECOGNITION_STAND_IN, SPEECH_STAND_IN } from "./speech-stand-in.ts";
+import {
+  NO_SPEECH_RECOGNITION,
+  NO_SPEECH_SYNTHESIS,
+  RECOGNITION_STAND_IN,
+  SPEECH_STAND_IN,
+} from "./speech-stand-in.ts";
 
 const SENTENCE = "The contact is Anna Kovalenko";
 const QUESTION = "Shall I save it?";
@@ -22,8 +27,12 @@ let context: BrowserContext | undefined;
 async function openPage(
   recognition = RECOGNITION_STAND_IN,
   start = true,
+  saysGoodbye = false,
 ): Promise<{ page: Page; server: TestServer }> {
-  const started = await startTestServer({ publicDir: built.publicDir });
+  const started = await startTestServer({
+    publicDir: built.publicDir,
+    agentSaysGoodbye: saysGoodbye,
+  });
   server = started;
   context = await built.browser.newContext({ viewport: { width: 1440, height: 900 } });
   await context.addInitScript(SPEECH_STAND_IN + recognition);
@@ -51,6 +60,20 @@ async function hear(page: Page, text: string, kind: "interim" | "final"): Promis
   await page.evaluate(
     `window.recognitionStandIn.hear(${JSON.stringify(text)}, ${String(kind === "final")})`,
   );
+}
+
+/** The recognizer returns several interim results, and only those from `changedFrom` on changed. */
+async function hearAll(page: Page, parts: string[], changedFrom: number): Promise<void> {
+  await page.evaluate(
+    `window.recognitionStandIn.hearAll(${JSON.stringify(parts)}, ${String(changedFrom)})`,
+  );
+}
+
+/** What the server got as the user's words, in order. */
+function userTexts(started: TestServer): string[] {
+  return (started.agents[0]?.received ?? [])
+    .filter((entry) => entry.startsWith("user_text:"))
+    .map((entry) => entry.slice("user_text:".length));
 }
 
 /** The agent says a sentence that lasts until the test ends it; resolves once it is being spoken. */
@@ -153,6 +176,60 @@ describe("Given a call with the microphone on", () => {
     });
   });
 
+  describe("when the user says two sentences in one run", () => {
+    it("then each is sent once: the recognizer repeats the first in its list of results", async () => {
+      const { page, server: started } = await openPage();
+
+      await hear(page, "The first name is Anna", "final");
+      await hear(page, "The last name is Kovalenko", "final");
+
+      await received(page, started);
+      expect(userTexts(started)).toEqual([
+        "The first name is Anna",
+        "The last name is Kovalenko",
+        "marker",
+      ]);
+    });
+  });
+
+  describe("when the recognizer changes only the last of the words it is still hearing", () => {
+    it("then the line keeps the earlier words too", async () => {
+      const { page } = await openPage();
+      await hearAll(page, ["create a", "contact"], 0);
+
+      await hearAll(page, ["create a", "contact called Anna"], 1);
+
+      expect(await userWords(page)).toEqual(["create a contact called Anna"]);
+    });
+  });
+
+  describe("when the recognizer takes back words that never became final", () => {
+    it("then their line is removed, and a line that is final stays", async () => {
+      const { page } = await openPage();
+      await hear(page, "Create a contact", "final");
+      await hear(page, "called", "interim");
+      expect(await userWords(page)).toEqual(["Create a contact", "called"]);
+
+      await hearAll(page, [], 0);
+
+      expect(await userWords(page)).toEqual(["Create a contact"]);
+    });
+  });
+
+  describe("when the user says more than one message can carry", () => {
+    it("then the line shows what the agent received, and that something is missing", async () => {
+      const { page, server: started } = await openPage();
+
+      await hear(page, "word ".repeat(300).trim(), "final");
+
+      await until(() => userTexts(started).length === 1);
+      const sent = userTexts(started)[0] ?? "";
+      expect(sent.length).toBeGreaterThan(900);
+      expect(sent.endsWith("word")).toBe(true);
+      expect(await userWords(page)).toEqual([`${sent}…`]);
+    });
+  });
+
   describe("when the browser ends recognition after a silence", () => {
     it("then the page starts it again and the microphone still shows as on", async () => {
       const { page } = await openPage();
@@ -195,6 +272,92 @@ describe("Given a call with the microphone on", () => {
     });
   });
 
+  describe("when recognition loses its service again and again, each time after a while", () => {
+    it("then the page stops trying all the same", async () => {
+      const { page } = await openPage();
+
+      for (let run = 1; run <= 3; run += 1) {
+        await pageUntil(page, `window.recognitionStandIn.state.starts === ${run}`);
+        await new Promise((resolve) => {
+          setTimeout(resolve, 1100);
+        });
+        await page.evaluate('window.recognitionStandIn.fail("network")');
+      }
+
+      await page.locator(`#${ids.microphoneReason}:not(:empty)`).waitFor();
+      expect(await microphone(page).getAttribute("aria-pressed")).toBe("false");
+      expect(await recognizer(page)).toMatchObject({ starts: 3, running: false });
+    });
+  });
+
+  describe("when the browser finds no microphone", () => {
+    it("then the microphone shows as off with the reason, and recognition is not retried", async () => {
+      const { page } = await openPage();
+
+      await page.evaluate('window.recognitionStandIn.fail("audio-capture")');
+
+      await page.locator(`#${ids.microphoneReason}:not(:empty)`).waitFor();
+      expect(await microphone(page).getAttribute("aria-pressed")).toBe("false");
+      await new Promise((resolve) => {
+        setTimeout(resolve, 500);
+      });
+      expect(await recognizer(page)).toMatchObject({ starts: 1, running: false });
+    });
+  });
+
+  describe("when recognition cannot even start", () => {
+    it("then the microphone shows as off with the reason", async () => {
+      const { page } = await openPage(
+        `${RECOGNITION_STAND_IN} window.SpeechRecognition.prototype.start = () => {
+          throw new Error("cannot start");
+        };`,
+      );
+
+      expect(await microphone(page).getAttribute("aria-pressed")).toBe("false");
+      expect(await page.locator(`#${ids.microphoneReason}`).textContent()).not.toBe("");
+    });
+  });
+
+  describe("when the user turns the microphone off in the middle of a sentence", () => {
+    it("then the unfinished words are removed, and turning it on again at once listens in one run", async () => {
+      const { page } = await openPage();
+      await hear(page, "create a", "interim");
+
+      await page.evaluate(
+        `(() => {
+          const button = document.getElementById(${JSON.stringify(ids.microphone)});
+          button.click();
+          button.click();
+        })()`,
+      );
+
+      expect(await userWords(page)).toEqual([]);
+      // Longer than the pause before a retry: the first run's late end must start nothing.
+      await new Promise((resolve) => {
+        setTimeout(resolve, 500);
+      });
+      expect(await recognizer(page)).toMatchObject({ starts: 2, running: true });
+      expect(await microphone(page).getAttribute("aria-pressed")).toBe("true");
+    });
+  });
+
+  describe("when the server ends the call and the agent still says goodbye", () => {
+    it("then the microphone is released at once, unfinished words are removed, and focus moves to End call", async () => {
+      const { page, server: started } = await openPage(RECOGNITION_STAND_IN, true, true);
+      await page.evaluate("window.speechStandIn.hold()");
+      await hear(page, "create a", "interim");
+      await microphone(page).focus();
+
+      started.agents[0]?.context.requestEnd("turns");
+
+      await pageUntil(page, "window.speechStandIn.speaking() !== null");
+      expect(await recognizer(page)).toMatchObject({ starts: 1, running: false });
+      expect(await microphone(page).isDisabled()).toBe(true);
+      expect(await userWords(page)).toEqual([]);
+      expect(await page.evaluate("document.activeElement.id")).toBe(ids.endCall);
+    });
+  });
+
   describe("when the user presses the Microphone button", () => {
     it("then recognition stops with a visible note, and a second press starts it again", async () => {
       const { page } = await openPage();
@@ -219,6 +382,24 @@ describe("Given a call with the microphone on", () => {
       await page.keyboard.press("Shift+Tab");
 
       expect(await page.evaluate("document.activeElement.id")).toBe(ids.microphone);
+    });
+  });
+
+  describe("when the call ends in the middle of a sentence and the user starts the next one", () => {
+    it("then the new call listens, and its first words get a line of their own", async () => {
+      const { page, server: started } = await openPage();
+      await hear(page, "create a", "interim");
+      await page.locator(`#${ids.endCall}`).click();
+      await until(() => started.crmCalls[0]?.closed === true);
+
+      await page.locator(`#${ids.startCall}`).click();
+      await page.locator(`#${ids.interrupt}:enabled`).waitFor();
+      await hear(page, "Create a contact", "final");
+
+      await until(
+        () => started.agents[1]?.received.includes("user_text:Create a contact") === true,
+      );
+      expect(await userWords(page)).toEqual(["Create a contact"]);
     });
   });
 
@@ -316,6 +497,37 @@ describe("Given a call in which the agent has just asked a question", () => {
     });
   });
 
+  describe("when the recognizer returns the sentence before the question together with it", () => {
+    it("then it is taken for the agent's echo: nothing is sent", async () => {
+      const { page, server: started } = await openPage();
+      await agentSaid(started, "s1", SENTENCE);
+      await agentSaid(started, "s2", QUESTION);
+
+      await hear(page, "the contact is Anna Kovalenko shall I save it", "final");
+
+      await received(page, started);
+      expect(userTexts(started)).toEqual(["marker"]);
+    });
+  });
+
+  describe.each(["interim", "final"] as const)(
+    "when words that passed the guard turn out to be the question as %s words",
+    (kind) => {
+      it("then their line is removed and nothing is sent", async () => {
+        const { page, server: started } = await openPage();
+        await agentSaid(started, "s1", QUESTION);
+        await hear(page, "should we save it", "interim");
+        expect(await userWords(page)).toEqual(["should we save it"]);
+
+        await hear(page, "shall I save it", kind);
+
+        expect(await userWords(page)).toEqual([]);
+        await received(page, started);
+        expect(userTexts(started)).toEqual(["marker"]);
+      });
+    },
+  );
+
   describe("when the user answers at once with the question's last words", () => {
     it("then the answer reaches the server", async () => {
       const { page, server: started } = await openPage();
@@ -374,6 +586,19 @@ describe("Given a browser in which the user refuses the microphone", () => {
       });
       expect((await recognizer(page)).starts).toBe(1);
       expect(await received(page, started)).toEqual([]);
+    });
+  });
+});
+
+describe("Given a browser with speech recognition and no speech output", () => {
+  describe("when the user answers with the words of the question shown", () => {
+    it("then the answer reaches the server: a shown sentence has no echo", async () => {
+      const { page, server: started } = await openPage(RECOGNITION_STAND_IN + NO_SPEECH_SYNTHESIS);
+      await agentSaid(started, "s1", QUESTION);
+
+      await hear(page, "shall I save it", "final");
+
+      await until(() => userTexts(started).includes("shall I save it"));
     });
   });
 });

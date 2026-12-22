@@ -15,7 +15,7 @@ Each PR archives the requirements its group completes, so the specs in `main` gr
 - [x] 1.1 Add a throwaway page under `scripts/voice-spike/`: it speaks a sentence, listens at the same time, and shows interim and final results, boundary events, the voice in use (`localService` or not) and every recognition `end` and `error`
 - [ ] 1.2 Run it in Chrome on laptop speakers and on headphones: record how often the agent's own speech comes back as a result, how late its final result arrives, and whether talking over the agent is recognized; on speakers, speak "Shall I create this contact?" in silence several times and record whether an echo final comes back split into its last words ("create this contact"), since such an echo passes the echo guard's tail and reaches the agent as text; the Save gate refuses it whatever the result
 - [ ] 1.3 Record which voices send boundary events, and after how long recognition ends by itself
-- [ ] 1.4 Write the findings in the PR and decide with the maintainer: browser speech as designed, or the Deepgram upgrade; set the echo guard's tail length and its "mostly" threshold from the measured delays and overlaps; if split echoes occurred, decide whether the tail rule must drop them too, since each costs a turn; update `design.md` and the voice-interface spec where the findings change them
+- [ ] 1.4 Write the findings in the PR and decide with the maintainer: browser speech as designed, or the Deepgram upgrade; set the echo guard's tail length and its "mostly" threshold from the measured delays and overlaps; if split echoes occurred, decide whether the tail rule must drop them too, since each costs a turn; decide also whether a correction made mostly of the agent's words, which the guard drops now while the agent speaks ("the contact is Hanna Kovalenko" over "The contact is Anna Kovalenko"; an interim "no, Hanna" in one result with the echo before it), must pass; update `design.md` and the voice-interface spec where the findings change them
 
 ## 2. Browser driver and live check
 
@@ -35,7 +35,7 @@ The agent check (`pnpm check:agent`) is archived as `2026-12-21-add-voice-contac
 
 ## 5. Voice
 
-Done and archived in two slices. `2026-12-21-add-voice-contact-agent-voice-speech`: speech output. `2026-12-21-add-voice-contact-agent-voice-recognition`: speech recognition, barge-in by voice, the echo guard and the microphone control. The echo guard's two numbers (the share of words that counts as "mostly", 0.7, and the one-second tail) are the spike page's defaults until task 1.4 sets them from measurements.
+Done and archived in two slices. `2026-12-21-add-voice-contact-agent-voice-speech`: speech output. `2026-12-21-add-voice-contact-agent-voice-recognition`: speech recognition, barge-in by voice, the echo guard and the microphone control. The echo guard's share of words that counts as "mostly" (0.7) is the spike page's default and its one-second tail a choice of that slice; neither is measured until task 1.4 sets them.
 
 - [ ] 5.7 Run the reviewer scenarios by voice in Chrome, on speakers and on headphones (create and open the record, correct a name before Save, correct it while the agent types in silence, say "wait" as the cursor reaches Save, ask a question halfway, cough over the agent) and attach a recording to the PR
 

@@ -1,7 +1,7 @@
 // What the page does with the words the recognizer hears: drop the agent's own echo, stop the
 // agent when the user talks over it, show the words and send the final ones to the server.
 import type { ClientMessage } from "../server/protocol.ts";
-import { isEcho } from "./echo-guard.ts";
+import { ECHO_SPAN_MS, isEcho } from "./echo-guard.ts";
 import type { Speaker } from "./speaker.ts";
 import type { Transcript, TranscriptLine } from "./transcript.ts";
 
@@ -9,6 +9,15 @@ import type { Transcript, TranscriptLine } from "./transcript.ts";
 const MAX_SPOKEN_TEXT = 1000;
 /** While the user speaks the server hears about it this often, not on every result. */
 const ACTIVITY_EVERY_MS = 500;
+
+/** The words that fit into one message, cut after a whole word. */
+function withinLimit(text: string): string {
+  if (text.length <= MAX_SPOKEN_TEXT) {
+    return text;
+  }
+  const end = text.lastIndexOf(" ", MAX_SPOKEN_TEXT);
+  return text.slice(0, end > 0 ? end : MAX_SPOKEN_TEXT);
+}
 
 export interface VoiceInputDeps {
   speaker: Speaker;
@@ -24,7 +33,8 @@ export class VoiceInput {
   private readonly deps: VoiceInputDeps;
   /** The line that shows words still being recognized. */
   private pending: TranscriptLine | undefined;
-  private ended: { text: string; at: number } | undefined;
+  /** The sentences whose echo may still arrive, the last one at the end. */
+  private ended: { text: string; at: number }[] = [];
   private activityAt = -ACTIVITY_EVERY_MS;
 
   constructor(deps: VoiceInputDeps) {
@@ -34,12 +44,20 @@ export class VoiceInput {
   /** The agent's voice stopped after these words: its echo may still arrive. */
   sentenceEnded(spoken: string): void {
     if (spoken !== "") {
-      this.ended = { text: spoken, at: performance.now() };
+      const now = performance.now();
+      this.ended = this.ended.filter((sentence) => now - sentence.at <= ECHO_SPAN_MS);
+      this.ended.push({ text: spoken, at: now });
     }
   }
 
+  /** All the words still being recognized; none when the recognizer took them back. */
   interim(text: string): void {
-    if (!this.deps.listening() || this.isEcho(text)) {
+    if (!this.deps.listening()) {
+      return;
+    }
+    if (text === "" || this.isEcho(text)) {
+      // What an earlier version of these words showed is not the user's either.
+      this.dropPending();
       return;
     }
     this.bargeIn();
@@ -63,9 +81,11 @@ export class VoiceInput {
     this.bargeIn();
     const line = this.pending ?? this.deps.transcript.add("user", text);
     this.pending = undefined;
-    line.setText(text);
+    const sent = withinLimit(text);
+    // The line shows what the agent receives, and that something is missing.
+    line.setText(sent === text ? text : `${sent}…`);
     line.setPending(false);
-    this.deps.send({ type: "user_text", text: text.slice(0, MAX_SPOKEN_TEXT) });
+    this.deps.send({ type: "user_text", text: sent });
   }
 
   /** Words that were shown and never became final are taken back. */
@@ -77,7 +97,7 @@ export class VoiceInput {
   /** A new call starts with nothing remembered from the last one. */
   reset(): void {
     this.dropPending();
-    this.ended = undefined;
+    this.ended = [];
   }
 
   private bargeIn(): void {
@@ -89,10 +109,10 @@ export class VoiceInput {
   private isEcho(text: string): boolean {
     return isEcho(text, {
       speaking: this.deps.speaker.current,
-      ended:
-        this.ended === undefined
-          ? undefined
-          : { text: this.ended.text, agoMs: performance.now() - this.ended.at },
+      ended: this.ended.map(({ text: spoken, at }) => ({
+        text: spoken,
+        agoMs: performance.now() - at,
+      })),
     });
   }
 }

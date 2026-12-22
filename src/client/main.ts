@@ -164,7 +164,14 @@ function toggleMicrophone(): void {
     voice.dropPending();
     showMicrophone("off");
   } else {
-    listener.start();
+    startListening();
+  }
+}
+
+function startListening(): void {
+  listener?.start();
+  // A start that failed at once has already shown why.
+  if (listener === undefined || listener.on) {
     showMicrophone("on");
   }
 }
@@ -223,7 +230,9 @@ function refuse(type: keyof typeof REFUSALS, videoUrl?: string): void {
 function sayAloud(id: string, text: string): void {
   const line = transcript.add("agent", text);
   speaker.say(text, (result) => {
-    voice.sentenceEnded(result.spoken);
+    if (speaker.audible) {
+      voice.sentenceEnded(result.spoken);
+    }
     // Only an interruption shortens the line. A sentence the end of the call cut off stays whole:
     // a goodbye may be the only word on whether the contact was saved.
     if (!result.complete && listening) {
@@ -254,8 +263,7 @@ function onServerMessage(message: ServerMessage): void {
       listening = true;
       setControls("listening");
       setStatus("In call.");
-      listener?.start();
-      showMicrophone("on");
+      startListening();
       ui.textInput.focus();
       break;
     case "call_ending": {
@@ -263,11 +271,20 @@ function onServerMessage(message: ServerMessage): void {
       listening = false;
       // The goodbye comes next and has a time limit: it does not wait behind older sentences.
       speaker.cancel();
+      // The server takes no more words, so no more audio goes to the recognition service.
+      listener?.stop();
+      voice.dropPending();
+      showMicrophone("idle");
       setControls("ending");
       setStatus("Ending the call…");
       // A disabled control keeps no focus. The status takes it, not End call: the user may be in
       // the middle of a line, and a space there would press the button.
-      if (active === ui.textInput || active === ui.sendText || active === ui.interrupt) {
+      if (
+        active === ui.textInput ||
+        active === ui.sendText ||
+        active === ui.interrupt ||
+        active === ui.microphone
+      ) {
         ui.status.focus();
       }
       break;

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { ECHO_TAIL_MS, isEcho, type AgentSpeech } from "./echo-guard.ts";
+import { ECHO_SPAN_MS, ECHO_TAIL_MS, isEcho, type AgentSpeech } from "./echo-guard.ts";
 
 function speaking(sentence: string): AgentSpeech {
-  return { speaking: sentence, ended: undefined };
+  return { speaking: sentence, ended: [] };
 }
 
 function ended(sentence: string, agoMs: number): AgentSpeech {
-  return { speaking: undefined, ended: { text: sentence, agoMs } };
+  return { speaking: undefined, ended: [{ text: sentence, agoMs }] };
 }
 
 describe("while the agent speaks", () => {
@@ -30,7 +30,7 @@ describe("while the agent speaks", () => {
   it("takes a result that spans the previous sentence and this one for an echo", () => {
     const agent: AgentSpeech = {
       speaking: "Now I'm opening a new contact form.",
-      ended: { text: "I'm opening the Contacts list.", agoMs: 200 },
+      ended: [{ text: "I'm opening the Contacts list.", agoMs: 200 }],
     };
 
     expect(isEcho("the contacts list now I'm opening", agent)).toBe(true);
@@ -39,7 +39,7 @@ describe("while the agent speaks", () => {
   it("does not count a sentence that ended long ago", () => {
     const agent: AgentSpeech = {
       speaking: "Now I'm opening a new contact form.",
-      ended: { text: "Shall I save it?", agoMs: ECHO_TAIL_MS + 1 },
+      ended: [{ text: "Shall I save it?", agoMs: ECHO_TAIL_MS + 1 }],
     };
 
     expect(isEcho("save it", agent)).toBe(false);
@@ -64,6 +64,47 @@ describe("right after a sentence ended", () => {
   });
 });
 
+describe("when one result spans several sentences", () => {
+  const READ_BACK = "First name: Anna. Last name: Kovalenko.";
+  const agent: AgentSpeech = {
+    speaking: undefined,
+    ended: [
+      { text: "Okay.", agoMs: 6000 },
+      { text: READ_BACK, agoMs: 2000 },
+      { text: "Shall I save it?", agoMs: 500 },
+    ],
+  };
+
+  it("takes a read-back with its question for a late echo", () => {
+    expect(isEcho("first name Anna last name Kovalenko shall I save it", agent)).toBe(true);
+  });
+
+  it("takes the read-back with the start of the question for an echo while the question is spoken", () => {
+    const asking: AgentSpeech = {
+      speaking: "Shall I save it?",
+      ended: [{ text: READ_BACK, agoMs: ECHO_TAIL_MS + 1 }],
+    };
+
+    expect(isEcho("first name Anna last name Kovalenko shall", asking)).toBe(true);
+  });
+
+  it.each(["save it", "okay", "okay save it"])("lets the short answer %j pass", (answer) => {
+    expect(isEcho(answer, agent)).toBe(false);
+  });
+
+  it("does not count a sentence that ended too long ago for one result", () => {
+    const later: AgentSpeech = {
+      speaking: undefined,
+      ended: [
+        { text: READ_BACK, agoMs: ECHO_SPAN_MS + 1 },
+        { text: "Shall I save it?", agoMs: 500 },
+      ],
+    };
+
+    expect(isEcho("first name Anna last name Kovalenko", later)).toBe(false);
+  });
+});
+
 describe("once the tail has passed", () => {
   it("lets the same words pass: the user may repeat the agent", () => {
     expect(isEcho("shall I save it", ended("Shall I save it?", ECHO_TAIL_MS + 1))).toBe(false);
@@ -72,6 +113,6 @@ describe("once the tail has passed", () => {
 
 describe("when the agent has said nothing", () => {
   it("lets every result pass", () => {
-    expect(isEcho("create a contact", { speaking: undefined, ended: undefined })).toBe(false);
+    expect(isEcho("create a contact", { speaking: undefined, ended: [] })).toBe(false);
   });
 });

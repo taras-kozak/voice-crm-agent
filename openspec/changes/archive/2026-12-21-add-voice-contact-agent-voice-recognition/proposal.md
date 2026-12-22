@@ -4,8 +4,8 @@ Slice 8 of `add-voice-contact-agent`, the plan for the voice-driven agent that c
 
 ## What Changes
 
-- `src/client/listener.ts`: the browser's speech recognition (continuous, interim results, English), running while a call is open. The browser ends a run after a silence; the page starts the next one. A refused microphone, a missing one, or three runs in a row that end within a second turn the microphone off with a visible reason, and nothing retries until the user presses the control.
-- `src/client/echo-guard.ts`: a result made mostly (70 %) of the words of the sentence being spoken is the agent's echo and is dropped. For one second after a sentence, a result is an echo only if it is mostly that sentence and also holds most of it, so "save it" right after "Shall I save it?" still counts as the user.
+- `src/client/listener.ts`: the browser's speech recognition (continuous, interim results, English), running while a call is open. The browser ends a run after a silence; the page starts the next one. A refused microphone, a missing one, or three runs in a row that end within a second or lose the recognition service turn the microphone off with a visible reason, and nothing retries until the user presses the control.
+- `src/client/echo-guard.ts`: a result made mostly (70 %) of the words of the sentence being spoken is the agent's echo and is dropped. For one second after a sentence, a result is an echo only if it is mostly that sentence and also holds most of it, so "save it" right after "Shall I save it?" still counts as the user. A result that spans several sentences, such as a read-back and its question, is an echo too.
 - `src/client/voice-input.ts`: a result that passes the guard stops the agent's speech on the page (the same path as Interrupt and Escape), reports recognition activity to the server at most twice a second, shows the words in the transcript while they are recognized, and sends the final text as `user_text`.
 - The microphone control: off before a call and after it, on during a call, a toggle for the user, disabled with a reason in a browser without speech recognition. The microphone is released when the call ends, whoever ends it.
 
@@ -20,4 +20,4 @@ Slice 8 of `add-voice-contact-agent`, the plan for the voice-driven agent that c
 - New code in `src/client/`; no new dependency.
 - The page tests install a stand-in recognizer, since a test cannot speak into a microphone.
 - External system: the browser's speech recognition. In Chrome it sends the audio to Google; the page says so before the call.
-- Not run with a real microphone: that needs a person, and it is tasks 1.2 to 1.4 and 5.7 of the parent change. The guard's two numbers are the voice spike page's defaults until those runs give measured ones.
+- Not run with a real microphone: that needs a person, and it is tasks 1.2 to 1.4 and 5.7 of the parent change. The guard's share of words (70 %) is the voice spike page's default and its one-second tail a choice of this slice, until those runs give measured numbers.

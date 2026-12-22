@@ -19,7 +19,7 @@ type RecognitionConstructor = new () => Recognition;
 export type ListenerFailure = "blocked" | "no_microphone" | "failing";
 
 export interface ListenerEvents {
-  /** Words the recognizer may still change. */
+  /** Comes with every result: all the words that may still change, or "" when none are left. */
   interim(text: string): void;
   final(text: string): void;
   /** A run ended: words that were shown and never became final are gone. */
@@ -29,8 +29,8 @@ export interface ListenerEvents {
 
 /** A run that ends this soon after its start did not listen at all. */
 const QUICK_END_MS = 1000;
-/** After this many such runs in a row the listener gives up. */
-const MAX_QUICK_ENDS = 3;
+/** After this many runs in a row that failed the listener gives up. */
+const MAX_FAILED_RUNS = 3;
 const RETRY_AFTER_MS = 300;
 
 /** Chrome and Edge still name it with a prefix. Undefined in a browser without recognition. */
@@ -48,7 +48,9 @@ export class Listener {
   private recognition: Recognition | undefined;
   private wanted = false;
   private startedAt = 0;
-  private quickEnds = 0;
+  private failedRuns = 0;
+  /** This run lost the recognition service, which can take longer than a quick end. */
+  private lostService = false;
   private retry: ReturnType<typeof setTimeout> | undefined;
 
   constructor(Recognition: RecognitionConstructor, events: ListenerEvents) {
@@ -66,7 +68,7 @@ export class Listener {
       return;
     }
     this.wanted = true;
-    this.quickEnds = 0;
+    this.failedRuns = 0;
     this.run();
   }
 
@@ -97,8 +99,10 @@ export class Listener {
         this.fail("blocked");
       } else if (event.error === "audio-capture") {
         this.fail("no_microphone");
+      } else if (event.error === "network") {
+        this.lostService = true;
       }
-      // Anything else ("no-speech", "network", "aborted") ends the run; `onend` decides.
+      // Anything else ("no-speech", "aborted") ends the run; `onend` decides.
     };
     recognition.onend = () => {
       if (this.recognition === recognition) {
@@ -107,6 +111,7 @@ export class Listener {
     };
     this.recognition = recognition;
     this.startedAt = performance.now();
+    this.lostService = false;
     try {
       recognition.start();
     } catch {
@@ -120,13 +125,13 @@ export class Listener {
     if (!this.wanted) {
       return;
     }
-    if (performance.now() - this.startedAt >= QUICK_END_MS) {
-      this.quickEnds = 0;
+    if (!this.lostService && performance.now() - this.startedAt >= QUICK_END_MS) {
+      this.failedRuns = 0;
       this.run();
       return;
     }
-    this.quickEnds += 1;
-    if (this.quickEnds >= MAX_QUICK_ENDS) {
+    this.failedRuns += 1;
+    if (this.failedRuns >= MAX_FAILED_RUNS) {
       this.fail("failing");
       return;
     }
@@ -143,22 +148,20 @@ export class Listener {
     this.events.failed(reason);
   }
 
+  /** `resultIndex` is the first result that changed: earlier ones may still be interim. */
   private results(event: SpeechRecognitionEvent): void {
     const interim: string[] = [];
-    for (let index = event.resultIndex; index < event.results.length; index += 1) {
-      const result = event.results[index];
-      const text = result?.[0]?.transcript.trim() ?? "";
+    for (const [index, result] of [...event.results].entries()) {
+      const text = result[0]?.transcript.trim() ?? "";
       if (text === "") {
         continue;
       }
-      if (result?.isFinal === true) {
-        this.events.final(text);
-      } else {
+      if (!result.isFinal) {
         interim.push(text);
+      } else if (index >= event.resultIndex) {
+        this.events.final(text);
       }
     }
-    if (interim.length > 0) {
-      this.events.interim(interim.join(" "));
-    }
+    this.events.interim(interim.join(" "));
   }
 }

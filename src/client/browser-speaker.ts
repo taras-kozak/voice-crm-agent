@@ -24,6 +24,7 @@ function longestSpeechMs(text: string): number {
 }
 
 export class BrowserSpeaker implements Speaker {
+  readonly audible = true;
   private readonly synthesis: SpeechSynthesis;
   private readonly queue: { text: string; done: Done }[] = [];
   private sentence: Sentence | undefined;

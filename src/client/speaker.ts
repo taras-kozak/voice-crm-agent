@@ -25,12 +25,15 @@ export interface Speaker {
   readonly speaking: boolean;
   /** The sentence being spoken aloud now, if any. */
   readonly current: string | undefined;
+  /** False when sentences are only shown: the microphone cannot hear them. */
+  readonly audible: boolean;
 }
 
 /** Speaks nothing and reports every sentence as heard: for a browser without speech output. */
 export class SilentSpeaker implements Speaker {
   readonly speaking = false;
   readonly current = undefined;
+  readonly audible = false;
 
   say(text: string, done: (result: SpeechResult) => void): void {
     queueMicrotask(() => {
