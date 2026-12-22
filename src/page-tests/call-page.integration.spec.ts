@@ -1,6 +1,7 @@
 import type { BrowserContext, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
+import type { KeyCheck } from "../server/model-api.ts";
 import { pageLocators as ids } from "../client/locators.ts";
 import { MAX_USER_TEXT, type EndReason } from "../server/protocol.ts";
 import {
@@ -1014,6 +1015,35 @@ describe("Given a server without a credential of its own", () => {
       expect(await $(page, ids.startMessage).isVisible()).toBe(true);
       expect(await $(page, ids.key).getAttribute("aria-invalid")).toBeNull();
       expect(started.crmCalls).toHaveLength(0);
+    });
+  });
+
+  describe("when a refused key is tried again and its API does not answer", () => {
+    it("then the field is no longer marked, and what the page says stays while the key is edited and the field closed", async () => {
+      const checks: KeyCheck[] = ["rejected", "unreachable"];
+      const { page } = await open({ keyCheck: () => checks.shift() ?? "ok" });
+      await $(page, ids.ownKeyToggle).click();
+      await $(page, ids.key).fill(VISITOR_KEY);
+      await $(page, ids.startCall).click();
+      await $(page, ids.startMessage).waitFor({ state: "visible" });
+      const refusal = await $(page, ids.startMessage).textContent();
+      await untilStartCallWorks(page);
+
+      await $(page, ids.startCall).click();
+      await expect
+        .poll(async () => (await $(page, ids.startMessage).textContent()) ?? "")
+        .not.toMatch(/^$/);
+      await untilStartCallWorks(page);
+      const unanswered = await $(page, ids.startMessage).textContent();
+
+      expect(unanswered).not.toBe(refusal);
+      expect(await $(page, ids.key).getAttribute("aria-invalid")).toBeNull();
+      await $(page, ids.key).press("End");
+      await $(page, ids.key).pressSequentially("x");
+      expect(await $(page, ids.startMessage).textContent()).toBe(unanswered);
+      await $(page, ids.ownKeyToggle).click();
+      expect(await $(page, ids.startMessage).isVisible()).toBe(true);
+      expect(await $(page, ids.startMessage).textContent()).toBe(unanswered);
     });
   });
 
