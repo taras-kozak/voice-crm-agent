@@ -1,7 +1,7 @@
 // What the page does with the words the recognizer hears: drop the agent's own echo, stop the
 // agent when the user talks over it, show the words and send the final ones to the server.
 import type { ClientMessage } from "../server/protocol.ts";
-import { ECHO_SPAN_MS, isEcho } from "./echo-guard.ts";
+import { ECHO_SPAN_MS, interruptsAgent, userWords, type AgentSpeech } from "./echo-guard.ts";
 import type { Speaker } from "./speaker.ts";
 import type { Transcript, TranscriptLine } from "./transcript.ts";
 
@@ -34,21 +34,26 @@ export class VoiceInput {
   /** The line that shows words still being recognized. */
   private pending: TranscriptLine | undefined;
   /** The sentences whose echo may still arrive, the last one at the end. */
-  private ended: { text: string; at: number }[] = [];
+  private ended: { text: string; whole: string; at: number }[] = [];
   /** Whether a sentence was shown without a voice after the last of those. */
   private shownAfter = false;
   private activityAt = -ACTIVITY_EVERY_MS;
+  /**
+   * When the words being recognized now were first heard. The final result can come seconds
+   * later: what the agent said is compared with this moment, not with that one.
+   */
+  private heardSince: number | undefined;
 
   constructor(deps: VoiceInputDeps) {
     this.deps = deps;
   }
 
   /** The agent's voice stopped after these words: its echo may still arrive. */
-  sentenceEnded(spoken: string): void {
+  sentenceEnded(spoken: string, whole: string): void {
     if (spoken !== "") {
       const now = performance.now();
       this.ended = this.ended.filter((sentence) => now - sentence.at <= ECHO_SPAN_MS);
-      this.ended.push({ text: spoken, at: now });
+      this.ended.push({ text: spoken, whole, at: now });
       this.shownAfter = false;
     }
   }
@@ -60,43 +65,59 @@ export class VoiceInput {
 
   /** All the words still being recognized; none when the recognizer took them back. */
   interim(text: string): void {
+    const now = performance.now();
+    this.heardSince = text === "" ? undefined : (this.heardSince ?? now);
     if (!this.deps.listening()) {
       return;
     }
-    if (text === "" || this.isEcho(text)) {
+    const agent = this.agentSpeech();
+    const words = userWords(text, agent);
+    if (words === "") {
       // What an earlier version of these words showed is not the user's either.
       this.dropPending();
       return;
     }
+    if (this.deps.speaker.speaking && !interruptsAgent(words, agent)) {
+      return;
+    }
     this.bargeIn();
-    const now = performance.now();
     if (now - this.activityAt >= ACTIVITY_EVERY_MS) {
       this.activityAt = now;
       this.deps.send({ type: "activity" });
     }
     if (this.pending === undefined) {
-      this.pending = this.deps.transcript.add("user", text);
+      this.pending = this.deps.transcript.add("user", words);
       this.pending.setPending(true);
     } else {
-      this.pending.setText(text);
+      this.pending.setText(words);
     }
   }
 
   final(text: string): void {
-    if (!this.deps.listening() || this.isEcho(text)) {
+    if (!this.deps.listening()) {
+      return;
+    }
+    const words = userWords(text, this.agentSpeech());
+    this.heardSince = undefined;
+    if (words === "") {
       return;
     }
     this.bargeIn();
-    const line = this.pending ?? this.deps.transcript.add("user", text);
+    const line = this.pending ?? this.deps.transcript.add("user", words);
     this.pending = undefined;
-    const sent = withinLimit(text);
+    const sent = withinLimit(words);
     // The line shows what the agent receives, and that something is missing.
-    line.setText(sent === text ? text : `${sent}…`);
+    line.setText(sent === words ? words : `${sent}…`);
     line.setPending(false);
     this.deps.send({ type: "user_text", text: sent });
   }
 
-  /** Words that were shown and never became final are taken back. */
+  /** The recognizer ended a run: words that never became final are taken back. */
+  runEnded(): void {
+    this.heardSince = undefined;
+    this.dropPending();
+  }
+
   dropPending(): void {
     this.pending?.remove();
     this.pending = undefined;
@@ -105,6 +126,7 @@ export class VoiceInput {
   /** A new call starts with nothing remembered from the last one. */
   reset(): void {
     this.dropPending();
+    this.heardSince = undefined;
     this.ended = [];
     this.shownAfter = false;
   }
@@ -115,14 +137,17 @@ export class VoiceInput {
     }
   }
 
-  private isEcho(text: string): boolean {
-    return isEcho(text, {
+  /** What the agent said, as seen when the words being recognized were first heard. */
+  private agentSpeech(): AgentSpeech {
+    const since = this.heardSince ?? performance.now();
+    return {
       speaking: this.deps.speaker.current,
-      ended: this.ended.map(({ text: spoken, at }) => ({
-        text: spoken,
-        agoMs: performance.now() - at,
+      ended: this.ended.map(({ text, whole, at }) => ({
+        text,
+        whole,
+        agoMs: Math.max(0, since - at),
       })),
       shownAfter: this.shownAfter,
-    });
+    };
   }
 }

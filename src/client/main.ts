@@ -159,7 +159,7 @@ const listener =
           voice.final(text);
         },
         runEnded: () => {
-          voice.dropPending();
+          voice.runEnded();
         },
         failed: (reason) => {
           showMicrophone(reason);
@@ -254,7 +254,7 @@ function sayAloud(id: string, text: string): void {
   const line = transcript.add("agent", text);
   speaker.say(text, (result, aloud) => {
     if (aloud) {
-      voice.sentenceEnded(result.spoken);
+      voice.sentenceEnded(result.spoken, text);
     } else if (result.complete) {
       voice.sentenceShown();
     }

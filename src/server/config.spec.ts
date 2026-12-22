@@ -24,7 +24,7 @@ describe("loadConfig", () => {
     expect(config.host).toBe("127.0.0.1");
     expect(config.port).toBe(3000);
     expect(config.model).toBe("claude-opus-5-5");
-    expect(config.geminiModel).toBe("gemini-3.8-flash");
+    expect(config.geminiModel).toBe("gemini-3.5-flash-lite");
     expect(config.effort).toBe("low");
     expect(config.maxTokens).toBe(16_000);
     expect(config.espoUrl).toBe("https://demo.us.espocrm.com/");
@@ -37,7 +37,7 @@ describe("loadConfig", () => {
     expect(config.maxConcurrentCalls).toBe(2);
     expect(config.idleMs).toBe(120_000);
     expect(config.maxCallMs).toBe(600_000);
-    expect(config.maxTurns).toBe(40);
+    expect(config.maxTurns).toBe(150);
     expect(config.dailyTokenBudget).toBe(2_000_000);
   });
 

@@ -295,6 +295,8 @@ When the user starts speaking while the agent speaks, presses Interrupt or the E
 
 While the agent speaks, the page SHALL ignore recognition results, interim and final, whose words are mostly in the sentence being spoken, so the agent's own voice from the speakers does not count as the user; the sentence that ended less than a second before counts as part of it, since one result can span both. For one second after a sentence ends, it SHALL ignore only results whose words are mostly in that sentence and that also hold most of the sentence's words, so a short answer to the sentence still reaches the server. In both cases it SHALL also ignore a result that spans several sentences: one whose words are mostly in the sentences of the last ten seconds and that repeats at least four words in a row of one of them; after a sentence has ended, only the sentences before it count for those four words, unless a later sentence was only shown. A result that holds a word of an answer (such as "yes", "okay", "no" or "don't") that none of those sentences holds is the user's and SHALL NOT be ignored. A sentence that was only shown, because the browser has no speech synthesis or its voice never started, has no echo: once the page has reported it, it SHALL NOT make the page ignore a result. A sentence whose voice started and then failed counts as spoken. When a later version of words already shown is ignored, the page SHALL remove their line.
 
+When a result begins with the agent's words from the start of a sentence on and goes on with others, the page SHALL cut the agent's words off and take only the rest as the user's; after a sentence has ended, it SHALL do so only when those words hold most of the sentence. Whether a sentence ended recently SHALL be measured from the moment the words were first heard, since their final version can come seconds later. The voice can get further than the spoken part the page reported, so a cut-off sentence counts whole. While the agent speaks, words that may still change SHALL NOT stop it unless they hold an answer (such as "no", "stop" or "wait") or at least two words the agent did not say; a final result that passes the guard always stops it.
+
 #### Scenario: Answer spoken over the question
 
 - **WHEN** the agent is saying "Shall I create this contact?" and the first result is "yes create this contact"
@@ -354,6 +356,21 @@ While the agent speaks, the page SHALL ignore recognition results, interim and f
 
 - **WHEN** the agent is saying "The contact is Anna Kovalenko" and the recognizer returns "no, Hanna Kovalenko"
 - **THEN** the result passes the guard, because "no" and "Hanna" are not in the sentence being spoken
+
+#### Scenario: First words of an echo, misheard
+
+- **WHEN** the agent is speaking and the recognizer returns the interim word "hear", which the sentence does not hold
+- **THEN** the agent keeps speaking, and nothing is added to the transcript
+
+#### Scenario: The agent's sentence and the answer in one result
+
+- **WHEN** the agent is saying "The contact is Anna Kovalenko" and the recognizer returns the final result "the contact is Anna Kovalenko no Hanna"
+- **THEN** speech stops, and the server receives "no Hanna"
+
+#### Scenario: Echo that becomes final late
+
+- **WHEN** the recognizer first returns "the contact" while the agent is saying "The contact is Anna Kovalenko", and the final result "the contact is Anna Kovalenko" more than a second after the sentence ended
+- **THEN** no `user_text` is sent
 
 ### Requirement: Field for the visitor's own key
 

@@ -97,7 +97,7 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   reads the stored record back through EspoCRM's REST API and compares it with the form.
 - **The agent** (`src/server/agent/`) is a streaming tool loop on the Claude Messages API
   (`claude-opus-5-5`, effort `low`). Its tools are the driver's actions and the read-back. On a
-  visitor's Gemini key the same loop runs on `gemini-3.8-flash`, translated at the edge.
+  visitor's Gemini key the same loop runs on `gemini-3.5-flash-lite`, translated at the edge.
 
 ## Decisions
 

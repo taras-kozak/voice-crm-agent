@@ -205,7 +205,10 @@ describe("Given the tools as Gemini gets them", () => {
 
 describe("Given one API address for each provider", () => {
   describe.each([
-    { provider: "gemini", path: "/gemini/models/gemini-3.8-flash:streamGenerateContent?alt=sse" },
+    {
+      provider: "gemini",
+      path: "/gemini/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse",
+    },
     { provider: "claude", path: "/claude/v1/messages" },
   ] as const)("when a call runs on a visitor's key for $provider", ({ provider, path }) => {
     it("then its request goes there and nowhere else", async () => {

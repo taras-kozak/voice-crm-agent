@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { readBackSentence, SAVE_QUESTION } from "../server/agent/read-back.ts";
-import { ECHO_SPAN_MS, ECHO_TAIL_MS, isEcho, type AgentSpeech } from "./echo-guard.ts";
+import {
+  ECHO_SPAN_MS,
+  ECHO_TAIL_MS,
+  interruptsAgent,
+  isEcho,
+  userWords,
+  type AgentSpeech,
+} from "./echo-guard.ts";
 
 function speaking(sentence: string): AgentSpeech {
   return { speaking: sentence, ended: [] };
@@ -206,5 +213,94 @@ describe("once the tail has passed", () => {
 describe("when the agent has said nothing", () => {
   it("lets every result pass", () => {
     expect(isEcho("create a contact", { speaking: undefined, ended: [] })).toBe(false);
+  });
+});
+
+// Results from a call on loudspeakers. The agent heard itself, stopped, and took its own words
+// for the user's.
+describe("when one result holds the agent's voice and the user's", () => {
+  /** The voice was cut off, and the recognizer heard a little more than was reported. */
+  function cutOff(text: string, whole: string): AgentSpeech {
+    return { speaking: undefined, ended: [{ text, whole, agoMs: 0 }] };
+  }
+  const GREETING =
+    "Hi! I can create a contact in the CRM for you while you watch. Who is the contact?";
+  const READ_BACK = "Here is what the form holds. First name: Anna. Last name: Testenko.";
+
+  it.each([
+    {
+      result:
+        "High I can create a contact in the CRM for you while you watch who is the contact create a contact Anna",
+      agent: ended(GREETING, 0),
+      words: "create a contact Anna",
+    },
+    {
+      result:
+        "It sounds like something needs to change what would you like to update on the form no remove please Tesla",
+      agent: ended(
+        "It sounds like something needs to change. What would you like to update on the form?",
+        0,
+      ),
+      words: "no remove please Tesla",
+    },
+    {
+      result: "Here is what the form holds no no",
+      agent: cutOff("Here is what the form holds. First", READ_BACK),
+      words: "no no",
+    },
+    {
+      result: "Here is what the Forum holds first name Anna last name chistenko no stop",
+      agent: speaking(READ_BACK),
+      words: "chistenko no stop",
+    },
+    {
+      result:
+        "Here's what the form holds first name Anna last name Testenko shall I create this contact no the email",
+      agent: {
+        speaking: SAVE_QUESTION,
+        ended: [{ text: READ_BACK, agoMs: ECHO_TAIL_MS + 1 }],
+      },
+      words: "no the email",
+    },
+  ])("keeps only the user's part of $result", ({ result, agent, words }) => {
+    expect(userWords(result, agent)).toBe(words);
+  });
+
+  it.each([
+    ["I am opening the contact", "I am opening the", "I am opening the Contacts list."],
+    ["I am updating the last", "I am updating the", "I am updating the last name."],
+  ])("takes %j for an echo of a sentence cut off a word earlier", (result, text, whole) => {
+    expect(userWords(result, cutOff(text, whole))).toBe("");
+  });
+
+  it("leaves a result whole that starts inside the read-back: it corrects it", () => {
+    const correction = "last name Shevchenko with a V";
+
+    expect(userWords(correction, speaking(READ_BACK))).toBe(correction);
+  });
+
+  it.each([
+    ["Create a new one or open the existing one?", "create a new one"],
+    ["The email is anna@example.com. Is that right?", "the email is hanna@example.com"],
+  ])("leaves the answer to %j whole: a late echo would hold most of it", (question, answer) => {
+    expect(userWords(answer, ended(question, 300))).toBe(answer);
+  });
+
+  it("leaves a result whole that the user began after a silence", () => {
+    const repeated = "I am updating the form myself";
+
+    expect(userWords(repeated, ended("I am updating the form.", ECHO_TAIL_MS + 1))).toBe(repeated);
+  });
+});
+
+describe("when the first words of a result arrive while the agent speaks", () => {
+  const agent = speaking("I am opening the Contacts list.");
+
+  it.each(["I'm", "I'm opening", "hear", "a"])("does not stop the agent for %j", (words) => {
+    expect(interruptsAgent(words, agent)).toBe(false);
+  });
+
+  it.each(["no", "stop", "wait", "add a phone"])("stops the agent for %j", (words) => {
+    expect(interruptsAgent(words, agent)).toBe(true);
   });
 });
