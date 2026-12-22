@@ -6,7 +6,7 @@ import { estimateSpoken, pickVoice, spokenBefore } from "./speech-progress.ts";
 interface Sentence {
   text: string;
   done: SpeechDone;
-  /** When the voice started, or undefined while the browser has not started it yet. */
+  /** When the voice was first heard of: its start event, or a boundary from one that sends none. */
   startedAt: number | undefined;
   /** The position of the last boundary event, when the voice sends them. */
   boundary: number | undefined;
@@ -89,6 +89,7 @@ export class BrowserSpeaker implements Speaker {
       sentence.startedAt = performance.now();
     };
     utterance.onboundary = (event) => {
+      sentence.startedAt ??= performance.now();
       // A voice may also mark where a sentence starts, which says nothing about the words.
       if (event.name === "word") {
         sentence.boundary = Math.max(sentence.boundary ?? 0, event.charIndex);
@@ -128,7 +129,7 @@ export class BrowserSpeaker implements Speaker {
 
 /** Whether the browser has spoken any of this sentence yet. */
 function voiceStarted(sentence: Sentence): boolean {
-  return sentence.startedAt !== undefined || sentence.boundary !== undefined;
+  return sentence.startedAt !== undefined;
 }
 
 /** What the user heard of a sentence that is cut off now. */

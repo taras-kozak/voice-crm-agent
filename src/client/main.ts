@@ -232,6 +232,8 @@ function sayAloud(id: string, text: string): void {
   speaker.say(text, (result, aloud) => {
     if (aloud) {
       voice.sentenceEnded(result.spoken);
+    } else if (result.complete) {
+      voice.sentenceShown();
     }
     // Only an interruption shortens the line. A sentence the end of the call cut off stays whole:
     // a goodbye may be the only word on whether the contact was saved.

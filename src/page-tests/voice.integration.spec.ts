@@ -758,6 +758,37 @@ describe("Given a call in which the browser cannot voice the agent's question", 
     });
   });
 
+  describe("when the voice starts and then never ends, and the page gives up on it", () => {
+    it("then the late echo of the question is dropped", async () => {
+      const { page, server: started } = await openPage();
+      await page.clock.install();
+      await agentSpeaks(page, started, "s1", QUESTION);
+      await page.clock.fastForward(20_000);
+      await until(() => started.agents[0]?.received.includes("speech_done:s1:true") === true);
+
+      await hear(page, answer, "final");
+
+      expect(await received(page, started)).toEqual(["speech_done:s1:true"]);
+    });
+  });
+
+  describe("when the voice fails for the question after a read-back", () => {
+    it("then a piece of the read-back is still taken for its echo", async () => {
+      const { page, server: started } = await openPage();
+      const readBack = "Here is what the form holds. First name: Anna. Last name: Kovalenko.";
+      await agentSpeaks(page, started, "s1", readBack);
+      started.agents[0]?.context.port.say("s2", QUESTION);
+      await page.locator(`#${ids.transcript} li`).filter({ hasText: QUESTION }).waitFor();
+      await page.evaluate('window.speechStandIn.loseVoice("fails")');
+      await page.evaluate("window.speechStandIn.finish()");
+      await until(() => started.agents[0]?.received.includes("speech_done:s2:true") === true);
+
+      await hear(page, "first name Anna last name Kovalenko", "final");
+
+      expect(await received(page, started)).toEqual(["speech_done:s1:true", "speech_done:s2:true"]);
+    });
+  });
+
   describe("when the voice fails for a question that waited behind a spoken sentence", () => {
     it("then the late echo of the spoken sentence is still dropped, and the answer still passes", async () => {
       const { page, server: started } = await openPage();

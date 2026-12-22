@@ -35,6 +35,8 @@ export class VoiceInput {
   private pending: TranscriptLine | undefined;
   /** The sentences whose echo may still arrive, the last one at the end. */
   private ended: { text: string; at: number }[] = [];
+  /** Whether a sentence was shown without a voice after the last of those. */
+  private shownAfter = false;
   private activityAt = -ACTIVITY_EVERY_MS;
 
   constructor(deps: VoiceInputDeps) {
@@ -47,7 +49,13 @@ export class VoiceInput {
       const now = performance.now();
       this.ended = this.ended.filter((sentence) => now - sentence.at <= ECHO_SPAN_MS);
       this.ended.push({ text: spoken, at: now });
+      this.shownAfter = false;
     }
+  }
+
+  /** A sentence was only shown: it has no echo, but the one before it is no longer the last. */
+  sentenceShown(): void {
+    this.shownAfter = true;
   }
 
   /** All the words still being recognized; none when the recognizer took them back. */
@@ -98,6 +106,7 @@ export class VoiceInput {
   reset(): void {
     this.dropPending();
     this.ended = [];
+    this.shownAfter = false;
   }
 
   private bargeIn(): void {
@@ -113,6 +122,7 @@ export class VoiceInput {
         text: spoken,
         agoMs: performance.now() - at,
       })),
+      shownAfter: this.shownAfter,
     });
   }
 }

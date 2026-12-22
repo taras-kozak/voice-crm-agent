@@ -36,6 +36,8 @@ export interface AgentSpeech {
   speaking: string | undefined;
   /** The sentences that ended, the last one at the end. */
   ended: readonly EndedSentence[];
+  /** Whether a sentence was shown after the last of those without a voice. */
+  shownAfter?: boolean;
 }
 
 function wordsOf(text: string): string[] {
@@ -74,6 +76,7 @@ function repeatsPieceOf(sentence: string[], words: string[]): boolean {
  * it: it is an echo when it is mostly the last sentences' words and repeats a piece of an
  * earlier one. A piece is enough: the recognizer can split a long read-back anywhere. A piece
  * of the sentence that has just ended is not: it can be the answer to a question with options.
+ * It is one again when a later sentence was only shown: that one is what the user answers.
  * A result with an answer in it that none of these sentences holds is never an echo: "yes
  * create this contact" over that very question.
  */
@@ -99,9 +102,9 @@ export function isEcho(result: string, agent: AgentSpeech): boolean {
   if (recent === undefined) {
     return false;
   }
+  const earlier = agent.shownAfter === true ? spanned : spanned.slice(0, -1);
   return (
     (mostlyIn(words, recent) && mostlyIn(recent, words)) ||
-    (mostlyIn(words, spanned.flat()) &&
-      spanned.slice(0, -1).some((sentence) => repeatsPieceOf(sentence, words)))
+    (mostlyIn(words, spanned.flat()) && earlier.some((sentence) => repeatsPieceOf(sentence, words)))
   );
 }

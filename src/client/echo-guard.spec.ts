@@ -170,6 +170,18 @@ describe("when one result spans several sentences", () => {
     expect(isEcho("first name Anna last name Kovalenko", later)).toBe(false);
   });
 
+  it("takes a piece of the read-back for an echo when the question after it was only shown", () => {
+    const shown: AgentSpeech = {
+      speaking: undefined,
+      ended: [{ text: READ_BACK, agoMs: 500 }],
+      shownAfter: true,
+    };
+
+    expect(isEcho("first name Anna last name Kovalenko", shown)).toBe(true);
+    expect(isEcho("create this contact", shown)).toBe(false);
+    expect(isEcho(CORRECTION, shown)).toBe(false);
+  });
+
   it("does not count a sentence that ended too long ago for one result", () => {
     const later: AgentSpeech = {
       speaking: undefined,
