@@ -8,12 +8,22 @@ The GitHub Actions workflow that runs the check scripts on every pull request, a
 
 ### Requirement: Pull requests run the checks
 
-A GitHub Actions workflow SHALL run on every pull request that is not a draft, whatever branch it targets (opened, synchronized, reopened, marked ready for review) and on manual dispatch. It SHALL install with the frozen lockfile, install the Chromium build that the locked `playwright` version expects, and run `format:check`, `lint`, `deps:check`, `typecheck` and `test`; any failure SHALL fail the workflow.
+A GitHub Actions workflow SHALL run on every pull request that is not a draft, whatever branch it targets (opened, synchronized, reopened, marked ready for review) and on manual dispatch. It SHALL install with the frozen lockfile, install the Chromium build that the locked `playwright` version expects, and run `format:check`, `lint`, `deps:check`, `typecheck` and `test`, then build the page with `build:client` when the branch has that script; any failure SHALL fail the workflow.
 
 #### Scenario: A ready pull request with a lint warning
 
 - **WHEN** a non-draft pull request contains a lint warning
 - **THEN** the workflow fails on the lint step
+
+#### Scenario: A failing test
+
+- **WHEN** a test fails
+- **THEN** the workflow fails and the build does not run
+
+#### Scenario: The page does not build
+
+- **WHEN** every check passes and `build:client` fails
+- **THEN** the workflow fails on the build step
 
 #### Scenario: A stacked pull request
 
@@ -41,7 +51,7 @@ The workflow SHALL read the Node version from `.nvmrc` and the pnpm version from
 
 ### Requirement: The workflow runs with least privilege and pinned actions
 
-The workflow SHALL declare `permissions: contents: read` only, SHALL pin every third-party action to a full commit SHA with the version in a comment, SHALL set a job timeout (`timeout-minutes`), and SHALL cancel an older run of the same branch when a new commit arrives (`cancel-in-progress: true`).
+The workflow SHALL declare `permissions: contents: read` only, SHALL pin every third-party action to a full commit SHA with the version in a comment, SHALL set a job timeout (`timeout-minutes`), and SHALL cancel an older run of the same pull request when a new commit arrives (`cancel-in-progress: true`).
 
 #### Scenario: The workflow file is inspected
 
@@ -50,5 +60,5 @@ The workflow SHALL declare `permissions: contents: read` only, SHALL pin every t
 
 #### Scenario: A new commit arrives while the checks run
 
-- **WHEN** a commit is pushed to a branch whose previous run has not finished
+- **WHEN** a commit is pushed to a pull request whose previous run has not finished
 - **THEN** the previous run is cancelled

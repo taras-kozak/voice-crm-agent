@@ -5,6 +5,7 @@ The CI slice of `set-up-repository`. The check scripts exist, but nothing runs t
 ## What Changes
 
 - Add a GitHub Actions workflow that runs the format, lint, dependency, type and test checks on every pull request that is not a draft, with read-only permissions and actions pinned to commit SHAs.
+- Build the page after the checks pass.
 - Install Chromium in the job, for the tests that drive the page.
 - Add Dependabot for npm and GitHub Actions: weekly, one grouped pull request each, 3-day cooldown.
 
