@@ -1,5 +1,6 @@
 // What the page does with the words the recognizer hears: drop the agent's own echo, stop the
 // agent when the user talks over it, show the words and send the final ones to the server.
+import { permits } from "../server/agent/save-gate.ts";
 import type { ClientMessage } from "../server/protocol.ts";
 import {
   ECHO_SPAN_MS,
@@ -19,6 +20,8 @@ const MAX_SPOKEN_TEXT = 1000;
 const ACTIVITY_EVERY_MS = 500;
 /** The recognizer ends an utterance after a silence: the next one may begin within this. */
 const SILENCE_MS = 300;
+/** A save on the user's permission can still be on its way this long after it. */
+const SAVE_MAY_RUN_MS = 30_000;
 
 /** The words that fit into one message, cut after a whole word. */
 function withinLimit(text: string): string {
@@ -69,6 +72,8 @@ export class VoiceInput {
   /** In the order they were said: a quick "yes" does not overtake the correction before it. */
   private outgoing: Utterance[] = [];
   private waiting: ReturnType<typeof setInterval> | undefined;
+  /** When the server last got words that permit a save. */
+  private permittedAt = -Infinity;
 
   constructor(deps: VoiceInputDeps) {
     this.deps = deps;
@@ -146,8 +151,7 @@ export class VoiceInput {
     if (recorded !== undefined) {
       this.utteranceEnd = performance.now();
       if (!speaking) {
-        // The agent waits for these words: a save on an earlier "yes" must not overtake them.
-        this.deps.send({ type: "interrupt", spoken: "", approximate: false });
+        this.holdSave();
       }
       line.setText(words);
       line.setPending(true);
@@ -162,6 +166,30 @@ export class VoiceInput {
     this.sendReady();
   }
 
+  /** A typed line. What was said before it goes first. */
+  sendTyped(text: string): void {
+    this.sendNow();
+    this.deps.transcript.add("user", text);
+    this.sendText(text);
+  }
+
+  private sendText(text: string): void {
+    if (permits(text)) {
+      this.permittedAt = performance.now();
+    }
+    this.deps.send({ type: "user_text", text });
+  }
+
+  /**
+   * Words are on their way that can take back an earlier "yes": the save on it must not overtake
+   * them. Without such a "yes" the agent goes on, since the words can still turn out to be its own.
+   */
+  private holdSave(): void {
+    if (performance.now() - this.permittedAt < SAVE_MAY_RUN_MS) {
+      this.deps.send({ type: "interrupt", spoken: "", approximate: false });
+    }
+  }
+
   /** Something the user does now comes after what they said: that goes first, as it is. */
   sendNow(): void {
     for (const utterance of this.outgoing) {
@@ -172,6 +200,7 @@ export class VoiceInput {
 
   /** Sends what is ready, up to the first utterance that still waits for its text. */
   private sendReady(): void {
+    const { permittedAt } = this;
     while (this.outgoing[0]?.words !== undefined) {
       const { line, words } = this.outgoing[0];
       this.outgoing.shift();
@@ -182,13 +211,16 @@ export class VoiceInput {
         // The line shows what the agent receives, and that something is missing.
         line.setText(sent === words ? words : `${sent}…`);
         line.setPending(false);
-        this.deps.send({ type: "user_text", text: sent });
+        this.sendText(sent);
       }
     }
     if (this.outgoing.length === 0) {
       clearInterval(this.waiting);
       this.waiting = undefined;
     } else {
+      if (this.permittedAt !== permittedAt) {
+        this.holdSave();
+      }
       // The server learns that words are on their way: it would go on without them.
       this.waiting ??= setInterval(() => {
         this.deps.send({ type: "activity" });
@@ -228,6 +260,7 @@ export class VoiceInput {
   reset(): void {
     this.dropAll();
     this.utteranceEnd = 0;
+    this.permittedAt = -Infinity;
     this.heardSince = undefined;
     this.ended = [];
     this.shownAfter = false;

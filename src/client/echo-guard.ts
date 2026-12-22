@@ -40,6 +40,8 @@ const ANSWER_WORDS = new Set([
 const REFUSALS = new Set([
   "no",
   "nope",
+  "nah",
+  "incorrect",
   "not",
   "stop",
   "wait",
@@ -285,8 +287,8 @@ function restStart(
  * The user's words in the text of a recording. A recording begins a moment before the first word
  * the browser heard, so it can open with the end of the agent's sentence, which `userWords` keeps
  * as a correction. The browser's own version tells the two apart: it did not hear those words.
- * The browser's version is used when only it holds a refusal: a recording can lack its first word,
- * and "don't save it" must not become "save it".
+ * The browser's version is used when only it holds a refusal, or when the recording lost words and
+ * only permission to save is left: "don't save it" must not become "save it".
  */
 export function userWordsRecorded(
   recorded: string,
@@ -294,7 +296,10 @@ export function userWordsRecorded(
   agent: AgentSpeech,
 ): string {
   const text = withoutLeadIn(userWords(recorded, agent), browserHeard, agent);
-  return refuses(browserHeard) && !refuses(text) ? browserHeard : text;
+  const refusalLost = refuses(browserHeard) && !refuses(text);
+  const wordsLost = wordsOf(text).length < wordsOf(browserHeard).length;
+  const onlyPermissionLeft = wordsLost && permits(text) && !permits(browserHeard);
+  return refusalLost || onlyPermissionLeft ? browserHeard : text;
 }
 
 function refuses(text: string): boolean {

@@ -468,8 +468,19 @@ describe("when the text comes from a recording", () => {
   it.each([
     ["don't save it", "Save it."],
     ["no shall I create this contact okay", "Shall I create this contact? Okay."],
-  ])("keeps the browser's %j when the recording lost the refusal", (heard, recorded) => {
-    expect(userWordsRecorded(recorded, heard, ended(SAVE_QUESTION, 300))).toBe(heard);
+    ["hold on save it", "Save it."],
+    ["change the email save it", "Save it."],
+  ])(
+    "keeps the browser's %j when the recording lost what stood before the permission",
+    (heard, recorded) => {
+      expect(userWordsRecorded(recorded, heard, ended(SAVE_QUESTION, 300))).toBe(heard);
+    },
+  );
+
+  it("takes the recording's permission when the browser misheard a word of it", () => {
+    const agent = ended(SAVE_QUESTION, 300);
+
+    expect(userWordsRecorded("Yes, save it.", "yes safe it", agent)).toBe("Yes, save it.");
   });
 
   it("cuts nothing for a sentence that ended before the recording", () => {

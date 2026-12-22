@@ -468,9 +468,7 @@ function sendTypedText(): void {
   if (speaker.speaking) {
     interrupt();
   }
-  voice.sendNow();
-  transcript.add("user", text);
-  send({ type: "user_text", text });
+  voice.sendTyped(text);
   ui.textInput.value = "";
 }
 
