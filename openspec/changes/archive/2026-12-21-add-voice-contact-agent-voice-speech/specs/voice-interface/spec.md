@@ -46,7 +46,7 @@ When the user presses Interrupt or the Escape key, or sends a typed line, while 
 
 ### Requirement: Transcript
 
-The transcript SHALL show the user's lines, the agent's spoken sentences and short action lines ("Filled first name, last name, email"), SHALL mark an agent sentence that was cut off, and SHALL be announced to screen readers. Every line MUST be inserted as text, never as markup. A new call SHALL start with an empty transcript.
+The transcript SHALL show the user's lines, the agent's spoken sentences and short action lines ("Filled first name, last name, email"), SHALL mark an agent sentence that was cut off, and SHALL be announced to screen readers. The text of a user's or agent's line SHALL tell who spoke, also where colour and side are not seen. Every line MUST be inserted as text, never as markup. A new call SHALL start with an empty transcript and an empty text input.
 
 #### Scenario: Cut-off sentence
 
@@ -56,7 +56,7 @@ The transcript SHALL show the user's lines, the agent's spoken sentences and sho
 #### Scenario: Screen reader
 
 - **WHEN** a new transcript line appears
-- **THEN** it is inside an `aria-live="polite"` region
+- **THEN** it is inside an `aria-live="polite"` region, and its text names the speaker when the user or the agent spoke
 
 #### Scenario: Markup in CRM text
 
@@ -66,7 +66,7 @@ The transcript SHALL show the user's lines, the agent's spoken sentences and sho
 #### Scenario: Second call
 
 - **WHEN** the user starts a call after an earlier one ended
-- **THEN** the transcript holds only the new call's lines
+- **THEN** the transcript holds only the new call's lines, and a line left half typed in the earlier call is gone
 
 ### Requirement: Keyboard-operable controls
 
