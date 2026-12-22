@@ -2,7 +2,7 @@
 
 Status: the voice spike page and the browser driver are built; the driver is archived as `2026-12-21-add-voice-contact-agent-crm-driver`. The call server, the agent loop, the voice code and the reviewers' link are open.
 
-The repository exists to answer one request: build a small voice-driven agent that operates EspoCRM's public demo through the browser and completes one workflow end to end. The setup work (supply chain, checks, hooks, CI) is in place or planned; nothing yet talks, listens or touches the CRM. This change builds the agent itself.
+The repository exists to answer one request: build a small voice-driven agent that operates EspoCRM's public demo through the browser and completes one workflow end to end. The setup work (supply chain, checks, hooks, CI) is in place or planned. When this change began, nothing talked, listened or touched the CRM; the browser driver and its live check now touch it, and nothing yet talks or listens. This change builds the agent itself.
 
 The reviewers will judge it in three ways, and each one shapes the design:
 
