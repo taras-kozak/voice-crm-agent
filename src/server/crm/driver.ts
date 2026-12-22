@@ -626,8 +626,8 @@ export class EspoDriver implements CrmDriver {
 
   /**
    * For the live and agent checks only: the ids of the contacts with exactly this last name,
-   * through the REST API. Each row's last name is checked here too, so a filter the CRM ignored can never
-   * hand the cleanup somebody else's contact.
+   * through the REST API. Each row's last name is checked here too, so a filter the CRM ignored
+   * can never hand the cleanup somebody else's contact.
    */
   async contactsNamed(lastName: string): Promise<ActionResult<{ ids: string[] }>> {
     try {

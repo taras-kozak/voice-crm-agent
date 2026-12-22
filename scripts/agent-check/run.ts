@@ -275,7 +275,7 @@ class AgentCheck {
     this.print(`\n== ${title}`);
     const closedBefore = this.events.closedCalls;
     const before = { requests: this.usage.requests, tokens: this.usage.tokens };
-    const call = await TypedCall.open({
+    const opening = TypedCall.open({
       url: this.url,
       origin: this.deps.config.allowedOrigins[0] ?? "",
       accessCode: this.deps.config.accessCode,
@@ -286,6 +286,10 @@ class AgentCheck {
       onAction: (text) => {
         this.print(`          (${text})`);
       },
+    });
+    const call = await opening.catch((error: unknown) => {
+      this.throwIfStopped();
+      throw error;
     });
     try {
       await call.quiet(this.settleMs);
@@ -478,10 +482,24 @@ function report(check: AgentCheck): void {
   check.print(`\n== Usage: ${check.usage.requests} requests, ${check.usage.tokens} tokens.`);
 }
 
+/** The contacts with one of these last names, and the searches that failed. */
+async function searchNames(inspector: Inspector, names: string[]) {
+  const ids: string[] = [];
+  const problems: string[] = [];
+  for (const name of names) {
+    try {
+      ids.push(...(await inspector.contacts(name)));
+    } catch (error) {
+      problems.push(messageOf(error));
+    }
+  }
+  return { ids, problems };
+}
+
 /**
  * Every contact the check made: the ones its saves named, and any with exactly one of the
  * check's names. A save nothing confirmed may still store its contact, so while one is not
- * found, the search is repeated until `timeoutMs` passes.
+ * found, or a search fails, the search is repeated until `timeoutMs` passes.
  */
 async function createdContacts(
   check: AgentCheck,
@@ -489,30 +507,29 @@ async function createdContacts(
   names: string[],
   timeoutMs: number,
 ): Promise<Set<string>> {
-  const named = check.events.savedIds();
+  const named = new Set(check.events.savedIds());
   const ids = new Set(named);
   const until = Date.now() + timeoutMs;
   for (;;) {
-    for (const name of names) {
-      try {
-        for (const id of await inspector.contacts(name)) {
-          ids.add(id);
-        }
-      } catch (error) {
-        check.verify(false, messageOf(error));
-        return ids;
-      }
+    const found = await searchNames(inspector, names);
+    for (const id of found.ids) {
+      ids.add(id);
     }
-    const missing = check.events.unnamedSaves() - (ids.size - new Set(named).size);
-    if (missing <= 0) {
+    const missing = check.events.unnamedSaves() - (ids.size - named.size);
+    if (missing <= 0 && found.problems.length === 0) {
       return ids;
     }
     if (Date.now() >= until) {
-      check.verify(
-        false,
-        `${missing} save(s) were not confirmed and their contacts were not found: ` +
-          `search the CRM for ${names.join(" and ")}`,
-      );
+      for (const problem of found.problems) {
+        check.verify(false, problem);
+      }
+      if (missing > 0) {
+        check.verify(
+          false,
+          `${missing} save(s) were not confirmed and their contacts were not found: ` +
+            `search the CRM for ${names.join(" and ")}`,
+        );
+      }
       return ids;
     }
     await sleep(SEARCH_AGAIN_MS);

@@ -26,8 +26,8 @@ What the CRM holds is a fact, so the script checks it through a second login of 
 
 ### Clean-up finds what was saved
 
-The check deletes every contact the log reports as saved in the demo, and any other contact whose last name is exactly one of the run's (`CheckA<stamp>`, `CheckB<stamp>`, with a random part in the stamp). A save nothing confirmed (`save_unconfirmed`) may still store its contact: the search is repeated for the action timeout, and the check fails with the name to look for when none turns up. The clean-up starts once the call has closed its browser, so a save cut off by the end has reported by then. A delete the CRM does not confirm fails the check. Each clean-up step stands alone, so one failure does not skip the others.
-Ctrl+C or SIGTERM stops the conversation, not the clean-up. Playwright by default closes the browser on these signals and exits, so the check opens its browser without that.
+The check deletes every contact the log reports as saved in the demo, and any other contact whose last name is exactly one of the run's (`CheckA<stamp>`, `CheckB<stamp>`, with a random part in the stamp). A save nothing confirmed (`save_unconfirmed`) may still store its contact: the search is repeated for the action timeout, as after a search that failed, and the check fails with the name to look for when none turns up. The clean-up starts once the call has closed its browser, so a save cut off by the end has reported by then. A delete the CRM does not confirm fails the check. Each clean-up step stands alone, so one failure does not skip the others.
+Ctrl+C, SIGTERM or a closed terminal (SIGHUP) stops the conversation, not the clean-up. Playwright by default closes the browser on these signals, so the check opens its browser without that.
 
 ### The odd account name stays out of the public demo
 

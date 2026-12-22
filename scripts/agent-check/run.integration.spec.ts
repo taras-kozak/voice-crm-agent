@@ -11,6 +11,8 @@ import { calls, replies, ScriptedModel, toolUse } from "../../src/server/testing
 import { runAgentCheck, type InspectedCrm } from "./run.ts";
 
 const SETTLE_MS = 60;
+/** Long enough for the clean-up to search a second time. */
+const SEARCH_WINDOW_MS = 900;
 const LAST_WORDS_OF_SECOND_CALL = "Cancelled.";
 const SAID_AFTER_THE_SAVE = "It is saved.";
 
@@ -65,6 +67,8 @@ interface Scenario {
   script?: Record<string, ModelReply[]>;
   crm?: CheckedCrm;
   keep?: boolean;
+  /** How many of the clean-up's searches, after the last conversation, fail at first. */
+  failedSearches?: number;
   /** The CRM refuses every delete. */
   deleteFails?: boolean;
   onPrint?: (line: string, controls: { stop: () => void; loseCrm: () => void }) => void;
@@ -74,6 +78,7 @@ async function runCheck({
   script = {},
   crm = new CheckedCrm(),
   keep = false,
+  failedSearches = 0,
   deleteFails = false,
   onPrint,
 }: Scenario = {}) {
@@ -82,14 +87,18 @@ async function runCheck({
   let loseCrm: () => void = () => undefined;
   const answers = Object.entries({ ...goodReplies(), ...script });
   let pending: ModelReply[] = [];
+  let cleaningUp = false;
+  let searchesToFail = failedSearches;
 
   const inspected: InspectedCrm = {
-    contactsNamed: async (lastName) => ({
-      ok: true,
-      ids: crm.saved
-        .filter(({ contact }) => contact.fields.lastName === lastName)
-        .map(({ id }) => id),
-    }),
+    contactsNamed: async (lastName) => {
+      if (cleaningUp && searchesToFail > 0) {
+        searchesToFail -= 1;
+        return { ok: false, error: "The CRM answered 503 to the search." };
+      }
+      const named = crm.saved.filter(({ contact }) => contact.fields.lastName === lastName);
+      return { ok: true, ids: named.map(({ id }) => id) };
+    },
     openRecord: (id, signal) => crm.openRecord(id, signal),
     deleteContact: async (id) => {
       if (deleteFails) {
@@ -104,7 +113,7 @@ async function runCheck({
   };
 
   const passed = await runAgentCheck({
-    config: { ...loadConfig({}), actionTimeoutMs: 100 },
+    config: { ...loadConfig({}), actionTimeoutMs: SEARCH_WINDOW_MS },
     claude: { hasServerCredential: async () => true, checkKey: async () => "ok" },
     openCrm: async () => {
       const call: CrmCall = {
@@ -129,6 +138,8 @@ async function runCheck({
     settleMs: SETTLE_MS,
     print: (line) => {
       lines.push(line);
+      // The report comes right before the clean-up.
+      cleaningUp ||= line.includes("== Usage");
       if (line.startsWith("  you:")) {
         pending = [...(answers.find(([words]) => line.includes(words))?.[1] ?? [])];
         const details = /Anna (\w+), her email is ([^,]+),/.exec(line);
@@ -146,7 +157,12 @@ async function runCheck({
       });
     },
   });
-  return { passed, left: crm.saved, failed: lines.filter((line) => line.startsWith("  FAILED")) };
+  return {
+    passed,
+    left: crm.saved,
+    lines,
+    failed: lines.filter((line) => line.startsWith("  FAILED")),
+  };
 }
 
 describe.concurrent("Given the agent check", { timeout: 30_000 }, () => {
@@ -255,12 +271,22 @@ describe.concurrent("Given the agent check", { timeout: 30_000 }, () => {
       expect(left).toEqual([]);
     });
 
+    it("then the contact is found and deleted even when the first searches fail", async () => {
+      const crm = new CheckedCrm();
+      crm.savesUnconfirmed = true;
+      const { left } = await runCheck({ crm, failedSearches: 2 });
+
+      expect(left).toEqual([]);
+    });
+
     it("then, when no contact turns up, a failure names the last name to search for", async () => {
       const crm = new CheckedCrm();
       crm.storeFails = true;
-      const { passed, failed } = await runCheck({ crm });
+      const { passed, lines, failed } = await runCheck({ crm });
 
       expect(passed).toBe(false);
+      // A second yes could store the contact twice.
+      expect(lines.filter((line) => line.startsWith("  you:    Yes"))).toHaveLength(1);
       expect(failed.filter((line) => line.includes(crm.form.fields.lastName))).toHaveLength(1);
     });
   });

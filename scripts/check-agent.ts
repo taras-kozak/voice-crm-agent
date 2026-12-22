@@ -10,12 +10,15 @@ import { crmOpener } from "../src/server/crm/call.ts";
 import { EspoDriver } from "../src/server/crm/driver.ts";
 import { runAgentCheck } from "./agent-check/run.ts";
 
-/** Ctrl+C stops the conversation and still cleans up; a second one ends the process at once. */
+/**
+ * Ctrl+C or a closed terminal stops the conversation, and the check still cleans up. A second
+ * signal ends the process at once.
+ */
 function stopOnSignal(): AbortSignal {
   const stop = new AbortController();
-  for (const name of ["SIGINT", "SIGTERM"] as const) {
+  for (const name of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     process.once(name, () => {
-      console.log("\nStopping. The contacts the check saved are cleaned up first.");
+      console.log("\nStopping. The check first deals with the contacts it saved.");
       stop.abort();
     });
   }

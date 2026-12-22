@@ -20,8 +20,8 @@ export type LoginResult = { ok: true; session: CrmSession } | { ok: false; error
 
 export interface LaunchOptions {
   /**
-   * Playwright's default: SIGINT and SIGTERM close the browser and exit the process. False for
-   * a caller that still needs the browser after the signal, to clean up.
+   * Playwright's default: SIGINT, SIGTERM and SIGHUP close the browser. False for a caller
+   * that still needs the browser after the signal, to clean up.
    */
   closeOnSignals?: boolean;
 }
@@ -39,6 +39,7 @@ export async function launchBrowser(
     chromiumSandbox: true,
     handleSIGINT: closeOnSignals,
     handleSIGTERM: closeOnSignals,
+    handleSIGHUP: closeOnSignals,
   });
 }
 
