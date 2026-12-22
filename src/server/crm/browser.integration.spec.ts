@@ -42,7 +42,8 @@ function page(response: ServerResponse, title: string): void {
 describe("Given a call's browser, whose CRM lives on one site, and another site", () => {
   let outside: Site;
   let crm: Site;
-  let browser: Browser;
+  // Undefined when Chromium did not start: that failure is the one to report.
+  let browser: Browser | undefined;
   let context: BrowserContext;
   let tab: Page;
   let nextAnswers = 0;
@@ -74,7 +75,7 @@ describe("Given a call's browser, whose CRM lives on one site, and another site"
   });
 
   afterAll(async () => {
-    await browser.close();
+    await browser?.close();
     await Promise.all([crm.close(), outside.close()]);
   });
 
@@ -83,6 +84,9 @@ describe("Given a call's browser, whose CRM lives on one site, and another site"
     outside.asked.length = 0;
     crm.asked.length = 0;
     const config = loadConfig({ ESPOCRM_URL: `${crm.origin}/espo/`, ACTION_TIMEOUT_MS: "5000" });
+    if (browser === undefined) {
+      throw new Error("Chromium did not start");
+    }
     ({ context, page: tab } = await openContext(browser, config));
   });
 
