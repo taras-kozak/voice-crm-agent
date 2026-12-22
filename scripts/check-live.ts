@@ -26,20 +26,19 @@ const SEARCH_AGAIN_MS = 1000;
 interface RunSaves {
   /** Every record id a save reported, stored or possibly stored. */
   ids: Set<string>;
-  /** A save ended as `unknown`: an empty search proves nothing. */
-  unknown: boolean;
+  /** Saves that ended as `unknown` without naming a record: each may still store one. */
+  unnamed: number;
 }
 
-const saves: RunSaves = { ids: new Set(), unknown: false };
+const saves: RunSaves = { ids: new Set(), unnamed: 0 };
 
 /** Saves, and keeps what the outcome says about a stored contact for the cleanup. */
 async function save(driver: EspoDriver, signal: AbortSignal): Promise<SaveOutcome> {
   const outcome = await driver.save(signal);
   if (outcome.id !== undefined) {
     saves.ids.add(outcome.id);
-  }
-  if (!outcome.ok && outcome.reason === "unknown") {
-    saves.unknown = true;
+  } else if (!outcome.ok && outcome.reason === "unknown") {
+    saves.unnamed += 1;
   }
   return outcome;
 }
@@ -274,60 +273,80 @@ async function exercise(driver: EspoDriver, base: string, unique: string): Promi
   await findAndMeetErrors(driver, unique, id);
 }
 
+/** The contacts found under the run's name, and what the search left unsettled. */
+interface Search {
+  ids: string[];
+  problem?: string;
+}
+
 /**
- * The run's contacts: those its saves named and those under its name. After an unknown save
- * that named no record, the search is repeated until it finds one or the action timeout passes.
+ * Searches the contacts under the run's name. Each save that ended as `unknown` without naming
+ * a record is settled only by a contact no save named, so while one is not, the search is
+ * repeated until the action timeout passes.
  */
-async function runContacts(
+async function searchRunName(
   driver: EspoDriver,
   unique: string,
   timeoutMs: number,
-): Promise<{ ids: string[] } | { problem: string }> {
+): Promise<Search> {
   const until = performance.now() + timeoutMs;
+  const found = new Set<string>();
   for (;;) {
-    const found = await driver.contactsNamed(unique);
-    if (!found.ok) {
-      return { problem: `Could not look for the contacts named ${unique}: ${found.error}` };
+    const answer = await driver.contactsNamed(unique);
+    if (!answer.ok) {
+      return {
+        ids: [...found],
+        problem: `Could not look for the contacts named ${unique}: ${answer.error}`,
+      };
     }
-    const ids = [...new Set([...saves.ids, ...found.ids])];
-    if (ids.length > 0 || !saves.unknown) {
-      return { ids };
+    for (const id of answer.ids) {
+      found.add(id);
+    }
+    const unsettled = saves.unnamed - [...found].filter((id) => !saves.ids.has(id)).length;
+    if (unsettled <= 0) {
+      return { ids: [...found] };
     }
     if (performance.now() >= until) {
       return {
-        problem: `A save ended unknown and no contact named ${unique} was found: search the demo for ${unique}.`,
+        ids: [...found],
+        problem: `${unsettled} save(s) ended unknown and none of their contacts was found: search the demo for ${unique}.`,
       };
     }
     await new Promise((resolve) => setTimeout(resolve, SEARCH_AGAIN_MS));
   }
 }
 
-/** Deletes the run's contacts, or names them with --keep. Returns a problem. */
+/**
+ * Deletes the contacts the saves named and those found under the run's name, or names them
+ * with --keep. The named ones are deleted even when the search fails. Returns the problems.
+ */
 async function cleanUp(
   driver: EspoDriver,
   unique: string,
   config: Config,
 ): Promise<string | undefined> {
   const base = config.espoUrl;
-  const contacts = await runContacts(driver, unique, config.actionTimeoutMs);
-  if ("problem" in contacts) {
-    return contacts.problem;
-  }
+  const search = await searchRunName(driver, unique, config.actionTimeoutMs);
+  const ids = [...new Set([...saves.ids, ...search.ids])];
+  const problems = search.problem === undefined ? [] : [search.problem];
   if (keep) {
-    for (const id of contacts.ids) {
+    for (const id of ids) {
       console.log(`Kept the record: ${base}#Contact/view/${id}`);
     }
-    return undefined;
-  }
-  const failed: string[] = [];
-  for (const id of contacts.ids) {
-    const deleted = await driver.deleteContact(id);
-    if (!deleted.ok) {
-      failed.push(`${base}#Contact/view/${id} (${deleted.error})`);
+  } else {
+    const failed: string[] = [];
+    for (const id of ids) {
+      const deleted = await driver.deleteContact(id);
+      if (!deleted.ok) {
+        failed.push(`${base}#Contact/view/${id} (${deleted.error})`);
+      }
+    }
+    step(`${ids.length - failed.length} record(s) deleted`);
+    if (failed.length > 0) {
+      problems.push(`Left in the demo: ${failed.join(", ")}`);
     }
   }
-  step(`${contacts.ids.length - failed.length} record(s) deleted`);
-  return failed.length === 0 ? undefined : `Left in the demo: ${failed.join(", ")}`;
+  return problems.length === 0 ? undefined : problems.join(" ");
 }
 
 /** Runs the check, then cleans up; the check's own error is reported first and kept. */

@@ -175,7 +175,7 @@ The driver SHALL show a cursor overlay inside the page that moves to each elemen
 
 ### Requirement: Live check leaves the demo clean
 
-The live check SHALL create its contact under a last name that is unique to the run, and SHALL delete every contact a save reported and every contact with that last name through EspoCRM's REST API at the end, whether the check passed or failed, unless it is asked to keep the records. After a save that ended as `unknown` and named no record, the check SHALL repeat the search until it finds a contact or the action timeout has passed, and SHALL NOT take an empty search as proof that nothing was stored. When the cleanup fails or stays unproven, the check SHALL fail and name what is left, or the name to search for.
+The live check SHALL create its contact under a last name that is unique to the run, and SHALL delete every contact a save reported and every contact with that last name through EspoCRM's REST API at the end, whether the check passed or failed, unless it is asked to keep the records. After a save that ended as `unknown` and named no record, the check SHALL repeat the search until it finds, for each such save, a contact no save reported, or the action timeout has passed, and SHALL NOT take an empty search, or a search that finds only contacts other saves reported, as proof that nothing was stored. The contacts the saves reported SHALL be deleted even when the search fails. When the cleanup fails or stays unproven, the check SHALL fail and name what is left, or the name to search for.
 
 #### Scenario: Three runs in a row
 
@@ -201,6 +201,16 @@ The live check SHALL create its contact under a last name that is unique to the 
 
 - **WHEN** the save ended as `unknown` and no search finds the contact before the action timeout passes
 - **THEN** the check fails and prints the run's last name to look for
+
+#### Scenario: Unknown save after a reported one
+
+- **WHEN** one save reported its contact, a later save ended as `unknown` without an id, and EspoCRM stores that second contact a moment after the first search
+- **THEN** the search is repeated past the reported contact, finds the second one, and both are deleted
+
+#### Scenario: Search fails
+
+- **WHEN** the search under the run's name fails after a save reported its contact
+- **THEN** the reported contact is still deleted, and the check fails naming the failed search
 
 #### Scenario: Delete fails
 
