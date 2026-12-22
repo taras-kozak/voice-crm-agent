@@ -372,7 +372,7 @@ describe("Given a call with the microphone on", () => {
   });
 
   describe("when the server ends the call and the agent still says goodbye", () => {
-    it("then the microphone is released at once, unfinished words are removed, and focus moves to End call", async () => {
+    it("then the microphone is released at once, unfinished words are removed, and focus moves to the call's status", async () => {
       const { page, server: started } = await openPage(RECOGNITION_STAND_IN, true, true);
       await page.evaluate("window.speechStandIn.hold()");
       await hear(page, "create a", "interim");
@@ -384,7 +384,7 @@ describe("Given a call with the microphone on", () => {
       expect(await recognizer(page)).toMatchObject({ starts: 1, running: false });
       expect(await microphone(page).isDisabled()).toBe(true);
       expect(await userWords(page)).toEqual([]);
-      expect(await page.evaluate("document.activeElement.id")).toBe(ids.endCall);
+      expect(await page.evaluate("document.activeElement.id")).toBe(ids.callStatus);
     });
   });
 
