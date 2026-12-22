@@ -13,6 +13,10 @@ import { NO_SPEECH_SYNTHESIS, SPEECH_STAND_IN } from "./speech-stand-in.ts";
 
 const SENTENCE = "The contact is Anna Kovalenko";
 const NEXT_SENTENCE = "Shall I save it?";
+const LATER_SENTENCE = "What is the right name?";
+/** As long as a read-back: a voice needs about ten seconds for it. */
+const LONG =
+  "I have Anna Kovalenko from Northwind Trading, the email is anna at northwind dot example, and the phone number ends with four two seven. Shall I save it?";
 /** The page's class for an agent line that was cut off. */
 const INTERRUPTED = "interrupted";
 
@@ -37,7 +41,7 @@ async function openCall(
   return { page, server: started };
 }
 
-/** The agent of the call says a sentence; resolves once the stand-in voice has started it. */
+/** The agent of the call says a sentence; resolves once the page has asked the voice for it. */
 async function agentSays(page: Page, started: TestServer, id: string, text: string) {
   started.agents[0]?.context.port.say(id, text);
   await pageUntil(page, `window.speechStandIn.speaking() === ${JSON.stringify(text)}`);
@@ -121,7 +125,11 @@ describe("Given a call in a browser that can speak", () => {
       await agentSays(page, started, "s1", SENTENCE);
       started.agents[0]?.context.port.say("s2", NEXT_SENTENCE);
       await line(page, NEXT_SENTENCE).waitFor();
-      await page.evaluate(`window.speechStandIn.boundary(${SENTENCE.indexOf("Anna")})`);
+      for (const word of ["The", "contact", "is", "Anna"]) {
+        await page.evaluate(`window.speechStandIn.boundary(${SENTENCE.indexOf(word)})`);
+      }
+      // A late event for an earlier word: the voice has already passed it.
+      await page.evaluate(`window.speechStandIn.boundary(${SENTENCE.indexOf("contact")})`);
 
       await act(page);
 
@@ -147,6 +155,34 @@ describe("Given a call in a browser that can speak", () => {
       expect(await cutOff.first().textContent()).toContain("The contact is");
       expect(await cutOff.first().textContent()).not.toContain("Anna");
       expect(await line(page, NEXT_SENTENCE).count()).toBe(0);
+
+      // The dropped sentence stays dropped: the agent's next reply is what the user hears next.
+      started.agents[0]?.context.port.say("s3", LATER_SENTENCE);
+      await pageUntil(page, "window.speechStandIn.state.started.length === 2");
+      expect(await page.evaluate("window.speechStandIn.speaking()")).toBe(LATER_SENTENCE);
+      expect(
+        await page.evaluate("window.speechStandIn.state.started.map(({ text }) => text)"),
+      ).toEqual([SENTENCE, LATER_SENTENCE]);
+    });
+  });
+
+  describe("when the user interrupts before the voice has started", () => {
+    it("then the server learns that nothing was heard", async () => {
+      const { page, server: started } = await openCall();
+      // The voice starts in a timer of the page, which a paused clock never runs.
+      await page.clock.install();
+      await page.clock.pauseAt(Date.now() + 60_000);
+      await agentSays(page, started, "s1", SENTENCE);
+      expect(await page.evaluate("window.speechStandIn.state.started")).toEqual([]);
+
+      await page.locator(`#${ids.interrupt}`).click();
+
+      await until(() => started.agents[0]?.interrupts.length === 1);
+      expect(started.agents[0]?.interrupts).toEqual([{ spoken: "", approximate: false }]);
+      await until(() => reports(started).length === 1);
+      expect(reports(started)).toEqual([
+        { id: "s1", complete: false, spoken: "", approximate: false },
+      ]);
     });
   });
 
@@ -185,25 +221,45 @@ describe("Given a call in a browser that can speak", () => {
     });
   });
 
-  describe("when the user interrupts a voice that sends no boundary events", () => {
-    it("then the server gets an estimate of whole words, marked as approximate", async () => {
+  describe("when a long sentence is still being spoken after the time a normal voice needs", () => {
+    it("then the page lets it go on", async () => {
       const { page, server: started } = await openCall();
+      await page.clock.install();
       await page.evaluate("window.speechStandIn.hold()");
-      await agentSays(page, started, "s1", SENTENCE);
+      await agentSays(page, started, "s1", LONG);
+
+      await page.clock.fastForward(LONG.length * 100);
+
+      expect(await page.evaluate("window.speechStandIn.speaking()")).toBe(LONG);
+      expect(await page.evaluate("window.speechStandIn.state.cancels")).toBe(0);
+    });
+  });
+
+  describe("when the user interrupts a voice that sends no boundary events", () => {
+    it("then the server gets an estimate of whole words since the sentence started, marked as approximate", async () => {
+      const { page, server: started } = await openCall();
+      await page.clock.install();
+      // The page has been open for a while: that time is no part of the sentence.
+      await page.clock.fastForward(60_000);
+      await page.evaluate("window.speechStandIn.hold()");
+      await agentSays(page, started, "s1", LONG);
+      // The voice starts a moment after the page asked it to speak.
+      await pageUntil(page, "window.speechStandIn.state.started.length === 1");
       // It marks the start of the sentence only, which is no word the user heard.
       await page.evaluate('window.speechStandIn.boundary(0, "sentence")');
-      await new Promise((resolve) => {
-        setTimeout(resolve, 700);
-      });
+      await page.clock.fastForward(2000);
 
       await page.locator(`#${ids.interrupt}`).click();
 
       await until(() => started.agents[0]?.interrupts.length === 1);
       const heard = started.agents[0]?.interrupts[0];
-      const words = SENTENCE.split(" ");
-      const wholeWordPrefixes = words.map((_, count) => words.slice(0, count + 1).join(" "));
+      const words = LONG.split(" ");
+      const partsInWholeWords = words.slice(1).map((_, at) => words.slice(0, at + 1).join(" "));
       expect(heard?.approximate).toBe(true);
-      expect(wholeWordPrefixes).toContain(heard?.spoken);
+      expect(partsInWholeWords).toContain(heard?.spoken);
+      // Two seconds are a small part of a sentence that takes about ten.
+      expect(heard?.spoken.length).toBeLessThan(LONG.length / 2);
+      await until(() => reports(started).length === 1);
       expect(reports(started)[0]).toEqual({ id: "s1", complete: false, ...heard });
     });
   });
@@ -241,7 +297,7 @@ describe("Given a call in a browser that can speak", () => {
   });
 
   describe("when the user presses End call while the agent speaks", () => {
-    it("then speech is cancelled", async () => {
+    it("then speech is cancelled, and the line in the transcript stays whole", async () => {
       const { page, server: started } = await openCall();
       await page.evaluate("window.speechStandIn.hold()");
       await agentSays(page, started, "s1", SENTENCE);
@@ -251,6 +307,7 @@ describe("Given a call in a browser that can speak", () => {
       await page.locator(`#${ids.startCall}:enabled`).waitFor();
       expect(await page.evaluate("window.speechStandIn.speaking()")).toBeNull();
       expect(await page.evaluate("window.speechStandIn.state.cancels")).toBe(1);
+      expect(await line(page, SENTENCE).count()).toBe(1);
     });
   });
 
@@ -301,6 +358,17 @@ describe("Given a call in a browser without speech synthesis", () => {
         spoken: SENTENCE,
         approximate: false,
       });
+    });
+  });
+
+  describe("when the user presses Interrupt", () => {
+    it("then the server still receives the interrupt, with nothing heard", async () => {
+      const { page, server: started } = await openCall(NO_SPEECH_SYNTHESIS);
+
+      await page.locator(`#${ids.interrupt}`).click();
+
+      await until(() => started.agents[0]?.interrupts.length === 1);
+      expect(started.agents[0]?.interrupts).toEqual([{ spoken: "", approximate: false }]);
     });
   });
 });
