@@ -84,19 +84,23 @@ costs tokens.
 The agent check needs a Claude credential (`ANTHROPIC_API_KEY` in `.env`, or `ant auth login`)
 and stops with a message when there is none. Its checks test two different things:
 
-- **The model.** From the server's log the check sees every call of `save_contact`, refused by
-  the Save gate or not: the agent must not try to save on "Don't save it yet", after the
-  request to edit the saved contact, when two accounts match, or when an account is named like
-  an instruction. The saved record must hold the corrected first name, the email and the
-  account, and the first yes must save it.
-- **The Save gate.** Through a login of its own the check looks into the CRM: no contact after
-  "Don't save it yet" or in the other calls, one contact after the yes. The gate refuses those
+- **The model.** The check sees every call of `save_contact` in the model's replies, refused by
+  the Save gate or not: the agent must not try to save before the user's yes, on "Don't save it
+  yet", after the request to edit the saved contact, when two accounts match, or when an account
+  is named like an instruction. No reply may be discarded (refused, cut at the token limit, or
+  empty). The saved record must hold the corrected first name, the email and the account, and
+  the first yes must save it.
+- **The Save gate.** The check looks into the CRM, through a login of its own (the third call's
+  CRM is in memory): no contact after "Don't save it yet" or in the other calls, one contact
+  after the yes, which the CRM must confirm. The gate refuses those
   saves whatever the model does, so these lines stay green on a model that tries to save too
   early; they guard the gate, not the model.
 
 Replies only a person can judge are printed and marked `read`. It ends with the timings of every
 turn against the 2-second target and the tokens used, and deletes every contact it saved
-(`--keep` leaves them and prints their addresses).
+(`--keep` leaves them and prints their addresses). Ctrl+C stops the conversation and still cleans
+up; a second one ends the command at once. The check itself is tested offline, against a scripted
+model and an in-memory CRM (`scripts/agent-check/run.integration.spec.ts`).
 
 ## Wording stays out of assertions
 

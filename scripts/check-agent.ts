@@ -6,7 +6,21 @@
 import { claudeModel } from "../src/server/agent/model.ts";
 import { claudeClient, connectClaude } from "../src/server/claude.ts";
 import { ConfigError, loadConfig } from "../src/server/config.ts";
+import { crmOpener } from "../src/server/crm/call.ts";
+import { EspoDriver } from "../src/server/crm/driver.ts";
 import { runAgentCheck } from "./agent-check/run.ts";
+
+/** Ctrl+C stops the conversation and still cleans up; a second one ends the process at once. */
+function stopOnSignal(): AbortSignal {
+  const stop = new AbortController();
+  for (const name of ["SIGINT", "SIGTERM"] as const) {
+    process.once(name, () => {
+      console.log("\nStopping. The contacts the check saved are cleaned up first.");
+      stop.abort();
+    });
+  }
+  return stop.signal;
+}
 
 async function main(): Promise<number> {
   const config = loadConfig(process.env);
@@ -25,15 +39,33 @@ async function main(): Promise<number> {
     return 1;
   }
   console.log(`Model ${config.model}, effort ${config.effort}. CRM: ${config.espoUrl}`);
-  const passed = await runAgentCheck({
-    config,
-    claude,
-    modelFor: (visitorKey) => claudeModel(claudeClient(visitorKey), config),
-    keep: process.argv.includes("--keep"),
-    print: (line) => {
-      console.log(line);
-    },
-  });
+  // The browser outlives a signal: the clean-up needs it.
+  const crm = crmOpener(config, { closeOnSignals: false });
+  const signal = stopOnSignal();
+  let passed: boolean;
+  try {
+    const login = await crm.open();
+    if (!login.ok) {
+      throw new Error(login.error);
+    }
+    if (!(login.call.driver instanceof EspoDriver)) {
+      throw new Error("The check needs the real CRM driver.");
+    }
+    passed = await runAgentCheck({
+      config,
+      claude,
+      openCrm: crm.open,
+      inspected: login.call.driver,
+      modelFor: (visitorKey) => claudeModel(claudeClient(visitorKey), config),
+      keep: process.argv.includes("--keep"),
+      signal,
+      print: (line) => {
+        console.log(line);
+      },
+    });
+  } finally {
+    await crm.shutdown();
+  }
   console.log(
     passed
       ? "\nAgent check passed. Read the replies marked `read` above."

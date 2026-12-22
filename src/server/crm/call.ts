@@ -4,7 +4,7 @@ import type { Browser } from "playwright";
 
 import type { Config } from "../config.ts";
 import { startScreencast, type ScreenStream, type SendFrame } from "../screencast.ts";
-import { firstLine, launchBrowser, openCrmSession } from "./browser.ts";
+import { firstLine, launchBrowser, openCrmSession, type LaunchOptions } from "./browser.ts";
 import { EspoDriver } from "./driver.ts";
 import type { CrmDriver } from "./types.ts";
 
@@ -23,7 +23,10 @@ export type OpenCrm = () => Promise<{ ok: true; call: CrmCall } | { ok: false; e
  * no cookies and no form. The process starts with the first call and is started again if it
  * has died.
  */
-export function crmOpener(config: Config): { open: OpenCrm; shutdown(): Promise<void> } {
+export function crmOpener(
+  config: Config,
+  options?: LaunchOptions,
+): { open: OpenCrm; shutdown(): Promise<void> } {
   let browser: Promise<Browser> | undefined;
 
   async function connected(): Promise<Browser> {
@@ -36,7 +39,7 @@ export function crmOpener(config: Config): { open: OpenCrm; shutdown(): Promise<
       // Another call found it dead too and already started the replacement: share that one.
       return connected();
     }
-    browser = launchBrowser(config);
+    browser = launchBrowser(config, options);
     return browser;
   }
 

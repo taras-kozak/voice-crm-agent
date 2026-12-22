@@ -8,6 +8,8 @@ import type { ClientMessage, ServerMessage } from "../../src/server/protocol.ts"
 const OPEN_TIMEOUT_MS = 90_000;
 const CLOSE_TIMEOUT_MS = 20_000;
 const POLL_MS = 50;
+/** `ended` while the agent says its goodbye: the reason follows it. */
+const ENDING = "no reason given yet";
 
 export interface CallOptions {
   /** The address of the server's WebSocket. */
@@ -15,13 +17,15 @@ export interface CallOptions {
   /** The origin the script claims: one the server allows. */
   origin: string;
   accessCode: string | undefined;
+  /** Stops waiting for the greeting. */
+  signal: AbortSignal;
   /** Called with every sentence the agent says. */
   onSentence(text: string): void;
   /** Called with every transcript line about an action on screen. */
   onAction(text: string): void;
 }
 
-function sleep(ms: number): Promise<void> {
+export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
@@ -73,7 +77,10 @@ export class TypedCall {
   /** Starts a call and waits for the agent's greeting. */
   static async open(options: CallOptions): Promise<TypedCall> {
     const call = new TypedCall(options);
-    await waitFor(() => call.sentences.length > 0 || call.ended !== undefined, OPEN_TIMEOUT_MS);
+    await waitFor(
+      () => call.sentences.length > 0 || call.ended !== undefined || options.signal.aborted,
+      OPEN_TIMEOUT_MS,
+    );
     if (call.sentences.length === 0) {
       call.socket.terminate();
       throw new Error(`The call did not start: ${call.ended ?? "no greeting arrived"}.`);
@@ -88,6 +95,15 @@ export class TypedCall {
   /** Waits until the server has sent nothing for this long. */
   async quiet(ms: number): Promise<void> {
     await waitFor(() => Date.now() - this.lastMessageAt >= ms, ms * 20);
+  }
+
+  /** Why the call is over, once the server has said it; undefined while the call is open. */
+  async endReason(): Promise<string | undefined> {
+    await waitFor(
+      () => this.ended !== ENDING || this.socket.readyState === WebSocket.CLOSED,
+      CLOSE_TIMEOUT_MS,
+    );
+    return this.ended;
   }
 
   /** Ends the call the way the End call button does, and waits for the connection to close. */
@@ -123,8 +139,13 @@ export class TypedCall {
       case "call_started":
       case "call_open":
         return;
+      case "call_ending":
+        this.ended ??= ENDING;
+        return;
       case "call_ended":
-        this.ended ??= message.reason;
+        if (this.ended === undefined || this.ended === ENDING) {
+          this.ended = message.reason;
+        }
         return;
       default:
         this.ended ??= message.type;

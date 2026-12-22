@@ -1003,6 +1003,10 @@ class ContactAgent implements CallAgent {
       this.formChanged(false);
     } else if (outcome.reason === "unknown") {
       this.saveUnconfirmed = true;
+      this.deps.log("save_unconfirmed", {
+        session: this.context.sessionId,
+        ...(outcome.id === undefined ? {} : { id: outcome.id }),
+      });
     }
     return describeSave(outcome);
   }
