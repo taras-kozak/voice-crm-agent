@@ -38,16 +38,34 @@ describe("readBackSentence", () => {
   });
 
   it.each(["", "   "])("leaves out a field that holds %j", (blank) => {
-    const without = readBackSentence(form({ lastName: "Kovalenko" }));
+    const spokenLabel = "City";
+    const filled = readBackSentence(form({ lastName: "Kovalenko", addressCity: "Lviv" }));
+    const sentence = readBackSentence(form({ lastName: "Kovalenko", addressCity: blank }));
 
-    expect(readBackSentence(form({ lastName: "Kovalenko", addressCity: blank }))).toBe(without);
+    expect(filled).toContain(spokenLabel);
+    expect(sentence).not.toContain(spokenLabel);
   });
 
-  it("says a value that ends in a full stop with only one", () => {
-    const sentence = readBackSentence(form({ lastName: "Kovalenko" }, ["Acme Inc."]));
+  it.each(["Acme Inc.", "Really?", "Yes!", "Call me…"])(
+    "adds no full stop after %j, which closes the sentence itself",
+    (value) => {
+      const sentence = readBackSentence(form({ description: value }, [value]));
 
-    expect(sentence).toContain("Acme Inc.");
-    expect(sentence).not.toContain("..");
+      expect(sentence.split(value)).toHaveLength(3);
+      expect(sentence).not.toContain(`${value}.`);
+    },
+  );
+
+  it("does not leave out a value made only of full stops", () => {
+    const sentence = readBackSentence(form({ lastName: "." }));
+
+    expect(sentence).not.toBe(readBackSentence(form({})));
+  });
+
+  it("says a value of several lines on one line", () => {
+    const sentence = readBackSentence(form({ description: "Met in Lviv\n\nCall in May" }));
+
+    expect(sentence).toContain("Met in Lviv Call in May");
   });
 
   it("says a whole sentence for an empty form", () => {
