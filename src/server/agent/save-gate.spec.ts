@@ -322,6 +322,22 @@ describe("checkSave", () => {
       ["Okay", "Description: O.K."],
       ["O.K.", "Description: Okay."],
       ["Yes, create it", "Description: Yes."],
+      // Names and words the recognizer writes as the word of consent they sound like.
+      ["Right", "Last name: Wright."],
+      ["That's right", "Last name: Cartwright."],
+      ["Right", "Description: Write to her in May."],
+      ["Sure", "Street: 5 Shore Road."],
+      ["Do it", "Last name: DeWitt."],
+      ["Do it", "Last name: De Witt."],
+      ["Alright", "Description: All right."],
+      ["Right", "Description: All right."],
+      ["Right", "Description: Alright."],
+      ["Alright", "Account: Al Wright."],
+      ["Right", "Description: Rite of spring."],
+      ["Sure", "Account: Shure."],
+      ["Sure", "Last name: Schur."],
+      ["Do it", "Last name: De Wit."],
+      ["OK", "Account: O K Motors."],
     ])("refuses %j when the read-back holds %j", (said, value) => {
       expect(reasonFor(afterAgentSaid(`${VALUES} ${value}`, [], said), said)).toBe("own_words");
     });
@@ -329,6 +345,8 @@ describe("checkSave", () => {
     it.each([
       ["Yes, save it", "Description: Save the date for May."],
       ["Yes, that's right", "Street: 5 Right Lane."],
+      ["Yes, that's right", "Last name: Wright."],
+      ["Yes", "Last name: Wright."],
     ])("allows %j when only a part of it is in the read-back's %j", (said, value) => {
       expect(reasonFor(afterAgentSaid(`${VALUES} ${value}`, [], said), said)).toBe("allowed");
     });

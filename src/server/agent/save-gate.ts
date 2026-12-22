@@ -98,6 +98,15 @@ const REQUESTS = [
  */
 const WEAK_REQUESTS = ["go on", "create it", "create the contact", "create this contact"];
 const THANKS = ["thanks", "thank you"];
+/**
+ * Words the agent may say, a name above all, that the recognizer can write as a phrase above
+ * because they sound the same.
+ */
+const SOUND_ALIKES: readonly [RegExp, string][] = [
+  [/\b(?:\w*wright|write|rite)\b/g, "right"],
+  [/\b(?:shore|shure|schur)\b/g, "sure"],
+  [/\bde ?witt?\b/g, "do it"],
+];
 /** The word that asks for the save itself, whatever the agent said last. */
 const SAVE_WORD = "save";
 
@@ -144,14 +153,29 @@ function wordsOf(text: string): string[] {
   return plain.match(/[\p{L}\p{N}]+(?:'\p{L}+)*/gu) ?? [];
 }
 
-/** "O.K.", which would else be read as the two words "o" and "k". */
-const DOTTED_OK = /(?<![\p{L}\p{N}])o\.\s?k(?![\p{L}\p{N}])/giu;
+/** "O.K.", "O K" and "O-K", which would else be read as the two words "o" and "k". */
+const SPELLED_OK = /(?<![\p{L}\p{N}])o(?:\.\s?|[\s-])k(?![\p{L}\p{N}])/giu;
 
 /** The words as the lists of phrases write them; the recognizer spells "okay" in several ways. */
 function plainWords(text: string): string[] {
-  return wordsOf(text.replaceAll(DOTTED_OK, "ok")).map((word) =>
+  return wordsOf(text.replaceAll(SPELLED_OK, "ok")).map((word) =>
     word === "ok" ? "okay" : word.replaceAll("'", ""),
   );
+}
+
+/** A sentence of the agent as its own words, and as the recognizer may write them. */
+function heardAs(sentence: string): string[][] {
+  const words = plainWords(sentence);
+  const alike = SOUND_ALIKES.reduce(
+    (text, [sound, phrase]) => text.replaceAll(sound, phrase),
+    words.join(" "),
+  );
+  return [
+    words,
+    alike.split(" "),
+    alike.replaceAll(/\ball? right\b/g, "alright").split(" "),
+    alike.replaceAll(/\balright\b/g, "all right").split(" "),
+  ];
 }
 
 function containsSequence(words: string[], sequence: string[]): boolean {
@@ -180,11 +204,12 @@ function permits(text: string): boolean {
 /**
  * The words of consent in a message that must be the user's own. The microphone can return the
  * agent's voice, and the page's echo guard lets a short piece of a sentence pass, so a phrase
- * does not count when the agent said it, or a listed phrase inside it.
+ * does not count when the agent said it, or a listed phrase inside it, or words that sound the
+ * same: the surname "Wright" comes back as "right".
  */
 function ownConsent(message: string, agentSentences: readonly string[]): string[] {
   const said = plainWords(message);
-  const spoken = agentSentences.map(plainWords);
+  const spoken = agentSentences.flatMap(heardAs);
   const phrases = [...ANSWERS, ...REQUESTS].filter((phrase) =>
     containsSequence(said, plainWords(phrase)),
   );
@@ -213,7 +238,8 @@ function refuse(reason: RefusalReason): SaveDecision {
  * 4. it holds no question mark and no symbol such as an emoji;
  * 5. it is plain permission: answers, requests and courtesy from the lists, in that order, and
  *    nothing else; the quote is too;
- * 6. some of its consent is not in anything the agent said since that read-back began;
+ * 6. some of its consent is nothing the agent said, or that sounds like what it said, since that
+ *    read-back began;
  * 7. that consent asks for the save itself ("save"), or it answers the read-back's save question: the
  *    agent said nothing after that question, and every user message since is plain permission
  *    or a piece of the question, returned by the microphone.

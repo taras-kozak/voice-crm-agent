@@ -154,7 +154,7 @@ The server SHALL decide in code whether a save may run, from the form's changes,
 
 ### Requirement: The agent's own words are no confirmation
 
-A confirmation can be the agent's own voice, returned by the microphone. The question that ends a read-back SHALL be "Shall I create this contact?", which holds no word that counts as a confirmation. The Save check SHALL NOT count an answer or a request of a message when it, or a listed phrase inside it, is in a sentence the agent sent for speech from the read-back on, the read-back included. It SHALL refuse a message with nothing left to count, and the `tool_result` SHALL say that the message repeats the agent's own words and needs a new read-back. No refusal SHALL tell the model to ask for words that count as a confirmation, since the agent would say them first: every refusal SHALL say to ask through a new read-back. The system prompt SHALL tell the model never to ask whether to save itself and never to tell the user which words to say.
+A confirmation can be the agent's own voice, returned by the microphone. The question that ends a read-back SHALL be "Shall I create this contact?", which holds no word that counts as a confirmation. The Save check SHALL NOT count an answer or a request of a message when it, or a listed phrase inside it, is in a sentence the agent sent for speech from the read-back on, the read-back included. A word of such a sentence that sounds like a listed phrase SHALL count as that phrase, since the recognizer may write it so: "Wright" (also at the end of a name), "write" and "rite" as "right", "shore", "Shure" and "Schur" as "sure", "DeWitt" as "do it", "all right" and "Al Wright" as "alright", and "alright" as "all right". It SHALL refuse a message with nothing left to count, and the `tool_result` SHALL say that the message repeats the agent's own words and needs a new read-back. No refusal SHALL tell the model to ask for words that count as a confirmation, since the agent would say them first: every refusal SHALL say to ask through a new read-back. The system prompt SHALL tell the model never to ask whether to save itself and never to tell the user which words to say.
 
 #### Scenario: Part of the save question comes back as an echo
 
@@ -175,6 +175,11 @@ A confirmation can be the agent's own voice, returned by the microphone. The que
 
 - **WHEN** the form's description holds "save it", the read-back and its question were heard to their end, the page then sends `user_text` "save it", and the model calls `save_contact` with that quote
 - **THEN** the save does not run, and the `tool_result` says the message repeats the agent's own words and needs a new read-back
+
+#### Scenario: A name that sounds like a word of consent
+
+- **WHEN** the form's last name is "Wright", the read-back and its question were heard to their end, the page then sends `user_text` "right", and the model calls `save_contact` with that quote
+- **THEN** the save does not run, and the `tool_result` says the message repeats the agent's own words and needs a new read-back; a "yes" from the user still saves
 
 #### Scenario: The user's own yes beside a word of the read-back
 
