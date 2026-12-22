@@ -149,6 +149,9 @@ describe("Given a call's browser, whose CRM lives on one site, and another site"
   describe("when a second call opens on the same CRM", () => {
     it("then it shares no login and no stored data with the first", async () => {
       const config = loadConfig({ ESPOCRM_URL: `${crm.origin}/espo/` });
+      if (browser === undefined) {
+        throw new Error("Chromium did not start");
+      }
       const second = await openContext(browser, config);
       try {
         await Promise.all([tab, second.page].map((each) => each.goto(`${crm.origin}/espo/b`)));
