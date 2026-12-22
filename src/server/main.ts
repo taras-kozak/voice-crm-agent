@@ -6,7 +6,7 @@ import { modelForCall } from "./agent/model-for.ts";
 import { connectClaude } from "./claude.ts";
 import { ConfigError, loadConfig } from "./config.ts";
 import { crmOpener } from "./crm/call.ts";
-import { geminiKeyCheck } from "./gemini.ts";
+import { geminiKeyCheck, geminiTranscribe } from "./gemini.ts";
 import { CallSlots, DailyBudget } from "./limits.ts";
 import { consoleLogger } from "./log.ts";
 import { createCallServer } from "./server.ts";
@@ -23,6 +23,7 @@ async function main(): Promise<void> {
     budget,
     claude: await connectClaude(log),
     checkGeminiKey: geminiKeyCheck(log),
+    transcribe: geminiTranscribe(config.geminiTranscribeModel),
     openCrm: crm.open,
     createAgent: createContactAgent({
       config,

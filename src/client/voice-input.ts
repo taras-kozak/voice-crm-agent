@@ -1,7 +1,14 @@
 // What the page does with the words the recognizer hears: drop the agent's own echo, stop the
 // agent when the user talks over it, show the words and send the final ones to the server.
 import type { ClientMessage } from "../server/protocol.ts";
-import { ECHO_SPAN_MS, interruptsAgent, userWords, type AgentSpeech } from "./echo-guard.ts";
+import {
+  ECHO_SPAN_MS,
+  interruptsAgent,
+  isShortAnswer,
+  userWords,
+  userWordsRecorded,
+  type AgentSpeech,
+} from "./echo-guard.ts";
 import type { Speaker } from "./speaker.ts";
 import type { Transcript, TranscriptLine } from "./transcript.ts";
 
@@ -9,6 +16,10 @@ import type { Transcript, TranscriptLine } from "./transcript.ts";
 const MAX_SPOKEN_TEXT = 1000;
 /** While the user speaks the server hears about it this often, not on every result. */
 const ACTIVITY_EVERY_MS = 500;
+/** The recognizer notices a word this long after it was said, at most. */
+const RECOGNIZER_DELAY_MS = 1500;
+/** The recognizer ends an utterance after a silence: the next one may begin within this. */
+const SILENCE_MS = 300;
 
 /** The words that fit into one message, cut after a whole word. */
 function withinLimit(text: string): string {
@@ -27,6 +38,15 @@ export interface VoiceInputDeps {
   /** The page's one interrupt path: stops speech and tells the server what was heard. */
   interrupt(): void;
   send(message: ClientMessage): void;
+  /** A better text of what was said since this moment; undefined when there is no recording. */
+  recordedText(from: number): Promise<string | undefined> | undefined;
+}
+
+/** Words on their way to the server. */
+interface Utterance {
+  line: TranscriptLine;
+  /** Undefined while the recording is being written down; "" when it held only the agent. */
+  words: string | undefined;
 }
 
 export class VoiceInput {
@@ -43,6 +63,11 @@ export class VoiceInput {
    * later: what the agent said is compared with this moment, not with that one.
    */
   private heardSince: number | undefined;
+  /** When the last utterance ended: the next recording does not repeat it. */
+  private utteranceEnd = 0;
+  /** In the order they were said: a quick "yes" does not overtake the correction before it. */
+  private outgoing: Utterance[] = [];
+  private waiting: ReturnType<typeof setInterval> | undefined;
 
   constructor(deps: VoiceInputDeps) {
     this.deps = deps;
@@ -97,19 +122,64 @@ export class VoiceInput {
     if (!this.deps.listening()) {
       return;
     }
-    const words = userWords(text, this.agentSpeech());
+    const agent = this.agentSpeech();
+    const words = userWords(text, agent);
+    const from = this.recordingStart();
     this.heardSince = undefined;
+    this.utteranceEnd = performance.now();
     if (words === "") {
       return;
     }
     this.bargeIn();
     const line = this.pending ?? this.deps.transcript.add("user", words);
     this.pending = undefined;
-    const sent = withinLimit(words);
-    // The line shows what the agent receives, and that something is missing.
-    line.setText(sent === words ? words : `${sent}…`);
-    line.setPending(false);
-    this.deps.send({ type: "user_text", text: sent });
+    const recorded = isShortAnswer(words) ? undefined : this.deps.recordedText(from);
+    const utterance: Utterance = { line, words: recorded === undefined ? words : undefined };
+    this.outgoing.push(utterance);
+    if (recorded !== undefined) {
+      line.setText(words);
+      line.setPending(true);
+      recorded
+        .then((better) => {
+          utterance.words = better === undefined ? words : userWordsRecorded(better, words, agent);
+          this.sendReady();
+        })
+        .catch(() => undefined);
+    }
+    this.sendReady();
+  }
+
+  /** Sends what is ready, up to the first utterance that still waits for its text. */
+  private sendReady(): void {
+    while (this.outgoing[0]?.words !== undefined) {
+      const { line, words } = this.outgoing[0];
+      this.outgoing.shift();
+      if (words === "") {
+        line.remove();
+      } else {
+        const sent = withinLimit(words);
+        // The line shows what the agent receives, and that something is missing.
+        line.setText(sent === words ? words : `${sent}…`);
+        line.setPending(false);
+        this.deps.send({ type: "user_text", text: sent });
+      }
+    }
+    if (this.outgoing.length === 0) {
+      clearInterval(this.waiting);
+      this.waiting = undefined;
+    } else {
+      // The server learns that words are on their way: it would go on without them.
+      this.waiting ??= setInterval(() => {
+        this.deps.send({ type: "activity" });
+      }, ACTIVITY_EVERY_MS);
+    }
+  }
+
+  /** Not before the end of the agent's last sentence when the user began after it. */
+  private recordingStart(): number {
+    const heardAt = this.heardSince ?? performance.now() - RECOGNIZER_DELAY_MS;
+    const agentEnd = this.ended.findLast((sentence) => sentence.at <= heardAt)?.at ?? 0;
+    return Math.max(heardAt - RECOGNIZER_DELAY_MS, this.utteranceEnd - SILENCE_MS, agentEnd);
   }
 
   /** The recognizer ended a run: words that never became final are taken back. */
@@ -123,9 +193,20 @@ export class VoiceInput {
     this.pending = undefined;
   }
 
+  /** The server takes no more words: those that did not reach it are taken back. */
+  dropAll(): void {
+    this.dropPending();
+    for (const { line } of this.outgoing) {
+      line.remove();
+    }
+    this.outgoing = [];
+    this.sendReady();
+  }
+
   /** A new call starts with nothing remembered from the last one. */
   reset(): void {
-    this.dropPending();
+    this.dropAll();
+    this.utteranceEnd = 0;
     this.heardSince = undefined;
     this.ended = [];
     this.shownAfter = false;

@@ -578,6 +578,7 @@ export async function runAgentCheck(given: AgentCheckDeps): Promise<boolean> {
     claude: deps.claude,
     // The check runs on the server's credential: no call of it brings a key.
     checkGeminiKey: async () => "rejected",
+    transcribe: async () => "",
     openCrm: async () =>
       check.memory === undefined ? deps.openCrm() : { ok: true, call: memoryCall(check.memory) },
     createAgent: createContactAgent({

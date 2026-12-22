@@ -11,7 +11,7 @@ import { SYSTEM_PROMPT } from "./agent/prompt.ts";
 import { TOOL_DEFINITIONS, TOOL_NAMES } from "./agent/tools.ts";
 import { loadConfig } from "./config.ts";
 import { CONTACT_FIELDS, HIGHLIGHT_TARGETS } from "./crm/types.ts";
-import { geminiKeyCheck } from "./gemini.ts";
+import { geminiKeyCheck, geminiTranscribe } from "./gemini.ts";
 import { describeApiError } from "./model-api.ts";
 import { startTestServer, until, type TestServer } from "./testing/harness.ts";
 
@@ -37,6 +37,8 @@ type Answer =
   | { status: number; type: string; reason?: string }
   /** `tail` is sent as it is, after the pieces. */
   | { chunks: object[]; staysOpen?: boolean; tail?: string }
+  /** A whole body, as the Interactions API answers. */
+  | { status: number; json: unknown }
   | { drops: true }
   | { silent: true }
   | { redirectTo: string };
@@ -73,6 +75,11 @@ async function givenApi(...answers: Answer[]): Promise<{ url: string; requests: 
       }
       if ("drops" in answer) {
         response.destroy();
+        return;
+      }
+      if ("json" in answer) {
+        response.writeHead(answer.status, { "Content-Type": "application/json" });
+        response.end(JSON.stringify(answer.json));
         return;
       }
       if ("status" in answer) {
@@ -582,6 +589,62 @@ describe("Given an API that never answers", () => {
 
       expect(await check(KEY, AbortSignal.any([]))).toBe("unreachable");
       expect(await reply).toEqual({ errorType: "TimeoutError", status: 0 });
+    });
+  });
+});
+
+describe("Given an utterance of a visitor with a Gemini key", () => {
+  const PCM = Buffer.from([1, 0, 2, 0, 3, 0]);
+
+  function transcribeAt(url: string): Promise<string> {
+    return geminiTranscribe("gemini-transcribe-1", url)(KEY, PCM, AbortSignal.any([]));
+  }
+
+  describe("when it is written down", () => {
+    it("then the API gets it as a WAV file, with the key in a header, and is asked not to store it", async () => {
+      const { url, requests } = await givenApi({
+        status: 200,
+        json: {
+          status: "completed",
+          steps: [
+            { type: "user_input", content: [{ type: "audio" }] },
+            { type: "model_output", content: [{ type: "text", text: "Anna Testenko." }] },
+          ],
+        },
+      });
+
+      expect(await transcribeAt(url)).toBe("Anna Testenko.");
+
+      const [request] = requests;
+      expect(request).toMatchObject({
+        method: "POST",
+        url: "/interactions",
+        body: {
+          model: "gemini-transcribe-1",
+          store: false,
+          generation_config: { transcription_config: { language_codes: ["en-US"] } },
+        },
+      });
+      expect(request?.headers["x-goog-api-key"]).toBe(KEY);
+      const [input] = (request?.body["input"] ?? []) as { mime_type: string; data: string }[];
+      const file = Buffer.from(input?.data ?? "", "base64");
+      expect(input?.mime_type).toBe("audio/wav");
+      expect(file.toString("latin1", 0, 4)).toBe("RIFF");
+      expect(file.readUInt32LE(24)).toBe(16_000);
+      expect(file.subarray(44)).toEqual(PCM);
+    });
+  });
+
+  describe("when the API refuses it", () => {
+    it("then it is asked once, and the error names the kind and holds none of the API's text", async () => {
+      const error = { code: 429, status: "RESOURCE_EXHAUSTED", message: API_ERROR_TEXT };
+      const { url, requests } = await givenApi({ status: 429, json: [{ error }] });
+
+      const outcome = await transcribeAt(url).catch((failure: unknown) => failure);
+
+      expect(describeApiError(outcome)).toEqual({ errorType: "RESOURCE_EXHAUSTED", status: 429 });
+      expect(String(outcome)).not.toContain(API_ERROR_TEXT);
+      expect(requests).toHaveLength(1);
     });
   });
 });

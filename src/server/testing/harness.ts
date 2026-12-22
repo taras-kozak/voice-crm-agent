@@ -20,6 +20,7 @@ import type { CheckKey, KeyCheck } from "../model-api.ts";
 import type { ClientMessage, EndReason, ServerMessage } from "../protocol.ts";
 import { FrameGate, type SendFrame } from "../screencast.ts";
 import { createCallServer } from "../server.ts";
+import type { Transcribe } from "../transcriber.ts";
 import { InMemoryCrm } from "./in-memory-crm.ts";
 
 /** The origin the test page claims; the server under test allows exactly this one. */
@@ -196,6 +197,8 @@ export interface TestServerOptions {
   hasServerCredential?: boolean;
   /** What the API it is for answers about a visitor's key. */
   keyCheck?: (key: string, signal: AbortSignal) => KeyCheck | Promise<KeyCheck>;
+  /** What the transcription model answers; without it, that nothing was said. */
+  transcribe?: Transcribe;
   crmUnreachable?: boolean;
   /** The CRM login finishes only once this settles. */
   crmLogin?: Promise<void>;
@@ -254,8 +257,8 @@ class TestPage {
     this.socket.send(JSON.stringify(message));
   }
 
-  /** For messages the schema would refuse. */
-  sendRaw(data: string): void {
+  /** For audio, and for messages the schema would refuse. */
+  sendRaw(data: string | Buffer): void {
     this.socket.send(data);
   }
 
@@ -443,6 +446,7 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
       checkKey: keyCheckOf("claude"),
     },
     checkGeminiKey: keyCheckOf("gemini"),
+    transcribe: options.transcribe ?? (async () => ""),
     openCrm: async () => {
       await options.crmLogin;
       if (options.crmUnreachable === true) {

@@ -1167,3 +1167,124 @@ describe("Given the page's files", () => {
     });
   });
 });
+
+describe("Given a call on a visitor's Gemini key", () => {
+  const SPOKEN = "Anna Testenko";
+  const KEYS = { claude: VISITOR_KEY, gemini: "AIza-visitor-key-for-this-test-only" };
+  const PIECES = [Buffer.from([1, 0, 2, 0]), Buffer.from([3, 0])];
+
+  async function callOn(provider: "claude" | "gemini", options: TestServerOptions = {}) {
+    const started = await given(options);
+    const page = await started.connect();
+    page.send({ type: "start_call", key: KEYS[provider], provider });
+    const { transcribes } = await page.next("call_open");
+    return { ...started, page, transcribes };
+  }
+
+  describe("when the page sends an utterance and asks for its text", () => {
+    it("then it gets what the model wrote, and no log holds the words or the key", async () => {
+      const asked: { key: string; pcm: Buffer }[] = [];
+      const { page, transcribes, logs, logText } = await callOn("gemini", {
+        transcribe: async (key, pcm) => {
+          asked.push({ key, pcm });
+          return SPOKEN;
+        },
+      });
+      expect(transcribes).toBe(true);
+
+      for (const piece of PIECES) {
+        page.sendRaw(piece);
+      }
+      page.send({ type: "transcribe", id: "u1" });
+
+      expect(await page.next("transcribed")).toEqual({
+        type: "transcribed",
+        id: "u1",
+        text: SPOKEN,
+      });
+      expect(asked).toEqual([{ key: KEYS.gemini, pcm: Buffer.concat(PIECES) }]);
+      expect(logs.some((line) => line.event === "speech_transcribed")).toBe(true);
+      expect(logText()).not.toContain(SPOKEN);
+      expect(logText()).not.toContain(KEYS.gemini);
+    });
+  });
+
+  describe("when the model fails", () => {
+    it("then the page learns there is no text, and the call goes on", async () => {
+      const { page, agents, logs } = await callOn("gemini", {
+        transcribe: async () => {
+          throw new Error("no");
+        },
+      });
+
+      page.sendRaw(Buffer.concat(PIECES));
+      page.send({ type: "transcribe", id: "u1" });
+
+      expect(await page.next("transcribed")).toEqual({ type: "transcribed", id: "u1" });
+      expect(logs.some((line) => line.event === "transcription_failed")).toBe(true);
+      page.send({ type: "user_text", text: SPOKEN });
+      await until(() => agents[0]?.received.includes(`user_text:${SPOKEN}`) === true);
+    });
+  });
+
+  describe("when an utterance is longer than the limit", () => {
+    it("then it is not sent to the model, and the next one is", async () => {
+      const lengths: number[] = [];
+      const { page } = await callOn("gemini", {
+        transcribe: async (_key, pcm) => {
+          lengths.push(pcm.length);
+          return SPOKEN;
+        },
+      });
+
+      for (let sent = 0; sent <= 31 * 32_000; sent += 16_000) {
+        page.sendRaw(Buffer.alloc(16_000));
+      }
+      page.send({ type: "transcribe", id: "long" });
+      expect(await page.next("transcribed")).toEqual({ type: "transcribed", id: "long" });
+      page.sendRaw(Buffer.concat(PIECES));
+      page.send({ type: "transcribe", id: "next" });
+
+      await until(() => page.messages.filter(({ type }) => type === "transcribed").length === 2);
+      expect(lengths).toEqual([Buffer.concat(PIECES).length]);
+    });
+  });
+
+  describe("when the page leaves while an utterance is being written down", () => {
+    it("then the request is cancelled", async () => {
+      const signals: AbortSignal[] = [];
+      const { page } = await callOn("gemini", {
+        transcribe: (_key, _pcm, signal) => {
+          signals.push(signal);
+          return new Promise(() => undefined);
+        },
+      });
+      page.sendRaw(Buffer.concat(PIECES));
+      page.send({ type: "transcribe", id: "u1" });
+      await until(() => signals.length === 1);
+
+      page.close();
+
+      await until(() => signals[0]?.aborted === true);
+    });
+  });
+
+  describe("when the key is for Claude instead", () => {
+    it("then the page is told not to record, and speech it sends goes nowhere", async () => {
+      let asked = 0;
+      const { page, transcribes } = await callOn("claude", {
+        transcribe: async () => {
+          asked += 1;
+          return SPOKEN;
+        },
+      });
+      expect(transcribes).toBe(false);
+
+      page.sendRaw(Buffer.concat(PIECES));
+      page.send({ type: "transcribe", id: "u1" });
+
+      expect(await page.next("transcribed")).toEqual({ type: "transcribed", id: "u1" });
+      expect(asked).toBe(0);
+    });
+  });
+});

@@ -6,7 +6,9 @@ import {
   ECHO_TAIL_MS,
   interruptsAgent,
   isEcho,
+  isShortAnswer,
   userWords,
+  userWordsRecorded,
   type AgentSpeech,
 } from "./echo-guard.ts";
 
@@ -302,5 +304,48 @@ describe("when the first words of a result arrive while the agent speaks", () =>
 
   it.each(["no", "stop", "wait", "add a phone"])("stops the agent for %j", (words) => {
     expect(interruptsAgent(words, agent)).toBe(true);
+  });
+});
+
+// A recording begins a moment before the browser heard the first word.
+describe("when the text comes from a recording", () => {
+  const agent = ended("Here is what the form holds. First name: Anna. Last name: Testenko.", 0);
+
+  it("drops the end of the agent's sentence, which the browser did not hear", () => {
+    const recorded = "Name: Anna. Last name: Testenko. The email is anna.testenko@example.com.";
+
+    expect(userWordsRecorded(recorded, "a male is on dot testenko@example.com", agent)).toBe(
+      "The email is anna.testenko@example.com.",
+    );
+  });
+
+  it("keeps a correction in the agent's words, which the browser heard too", () => {
+    const recorded = "Last name Shevchenko.";
+
+    expect(userWordsRecorded(recorded, "last name chef chenko", agent)).toBe(recorded);
+  });
+
+  it("keeps an answer made of the agent's words only", () => {
+    const question = ended("Should I open the existing one or create a new one?", 300);
+
+    expect(userWordsRecorded("Create a new one.", "great a new one", question)).toBe(
+      "Create a new one.",
+    );
+  });
+
+  it("finds nothing of the user's when it holds only the agent's voice", () => {
+    expect(
+      userWordsRecorded("Shall I create this contact?", "Charlotte", ended(SAVE_QUESTION, 300)),
+    ).toBe("");
+  });
+});
+
+describe("when the user answers", () => {
+  it.each(["yes", "No.", "okay yes", "stop"])("takes %j for a short answer", (words) => {
+    expect(isShortAnswer(words)).toBe(true);
+  });
+
+  it.each(["Anna", "no the email", "Kovalenko Hanna"])("does not take %j for one", (words) => {
+    expect(isShortAnswer(words)).toBe(false);
   });
 });

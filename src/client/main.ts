@@ -18,8 +18,10 @@ import {
   NOT_SECURE,
   REFUSALS,
 } from "./messages.ts";
+import { canRecord, Recorder } from "./recorder.ts";
 import { SilentSpeaker, type Speaker } from "./speaker.ts";
 import { Transcript } from "./transcript.ts";
+import { Transcription } from "./transcription.ts";
 import { VoiceInput } from "./voice-input.ts";
 
 function byId<T extends HTMLElement>(id: string, kind: new () => T): T {
@@ -139,12 +141,17 @@ function send(message: ClientMessage): void {
   connection?.send(message);
 }
 
+/** Set while the call's server writes speech down and this browser can record it. */
+let transcription: Transcription | undefined;
+const recorder = new Recorder();
+
 const voice = new VoiceInput({
   speaker,
   transcript,
   listening: () => listening,
   interrupt,
   send,
+  recordedText: (from) => transcription?.textSince(from),
 });
 
 const Recognition = recognitionOf(window);
@@ -183,7 +190,7 @@ function toggleMicrophone(): void {
     return;
   }
   if (listener.on) {
-    listener.stop();
+    stopListening();
     voice.dropPending();
     showMicrophone("off");
   } else {
@@ -191,7 +198,16 @@ function toggleMicrophone(): void {
   }
 }
 
+/** Releases the microphone: the browser's indicator goes off. */
+function stopListening(): void {
+  listener?.stop();
+  recorder.stop();
+}
+
 function startListening(): void {
+  if (transcription !== undefined && listener !== undefined) {
+    recorder.start().catch(() => undefined);
+  }
   listener?.start();
   // A start that failed at once has already shown why.
   if (listener === undefined || listener.on) {
@@ -208,9 +224,10 @@ function leaveCall(note: string | undefined, by: "user" | "server" = "server"): 
   inCall = false;
   listening = false;
   speaker.cancel();
-  // Releases the microphone: the browser's indicator goes off.
-  listener?.stop();
+  stopListening();
   voice.reset();
+  transcription?.reset();
+  transcription = undefined;
   showMicrophone("idle");
   connection?.close();
   connection = undefined;
@@ -288,6 +305,15 @@ function onServerMessage(message: ServerMessage): void {
       listening = true;
       setControls("listening");
       setStatus("In call.");
+      if (message.transcribes && canRecord(navigator)) {
+        transcription = new Transcription({
+          recorder,
+          send,
+          sendAudio: (samples) => {
+            connection?.sendAudio(samples);
+          },
+        });
+      }
       startListening();
       ui.textInput.focus();
       break;
@@ -297,8 +323,8 @@ function onServerMessage(message: ServerMessage): void {
       // The goodbye comes next and has a time limit: it does not wait behind older sentences.
       speaker.cancel();
       // The server takes no more words, so no more audio goes to the recognition service.
-      listener?.stop();
-      voice.dropPending();
+      stopListening();
+      voice.dropAll();
       showMicrophone("idle");
       setControls("ending");
       setStatus("Ending the call…");
@@ -314,6 +340,9 @@ function onServerMessage(message: ServerMessage): void {
       }
       break;
     }
+    case "transcribed":
+      transcription?.answered(message.id, message.text);
+      break;
     case "say":
       sayAloud(message.id, message.text);
       break;

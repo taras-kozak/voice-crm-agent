@@ -47,6 +47,7 @@ const ECHO_START_WORDS = 3;
 const MISHEARD_AT_START = 1;
 /** Fewer words than this beside the agent's own can be its voice, misheard. */
 const USER_WORDS = 2;
+const SHORT_ANSWER_WORDS = 2;
 
 interface EndedSentence {
   /** The sentence, or its spoken part if it was cut off. */
@@ -180,6 +181,45 @@ export function userWords(result: string, agent: AgentSpeech): string {
     return "";
   }
   return tokens.slice(lastCut.index + 1).join(" ");
+}
+
+/** Whether these words stand together in the agent's. */
+function standsIn(run: string[], said: string[]): boolean {
+  return ` ${said.join(" ")} `.includes(` ${run.join(" ")} `);
+}
+
+/**
+ * The user's words in the text of a recording. A recording begins a moment before the first word
+ * the browser heard, so it can open with the end of the agent's sentence, which `userWords` keeps
+ * as a correction. The browser's own version tells the two apart: it did not hear those words.
+ */
+export function userWordsRecorded(
+  recorded: string,
+  browserHeard: string,
+  agent: AgentSpeech,
+): string {
+  const text = userWords(recorded, agent);
+  const said = [...agent.ended.flatMap(wholeWordsOf), ...wordsOf(agent.speaking ?? "")];
+  const tokens = text.split(/\s+/).filter((token) => token !== "");
+  let cut = 0;
+  while (cut < tokens.length && standsIn(wordsOf(tokens.slice(0, cut + 1).join(" ")), said)) {
+    cut += 1;
+  }
+  const leadIn = wordsOf(tokens.slice(0, cut).join(" "));
+  if (
+    cut === tokens.length ||
+    leadIn.length < USER_WORDS ||
+    mostlyIn(leadIn, wordsOf(browserHeard))
+  ) {
+    return text;
+  }
+  return tokens.slice(cut).join(" ");
+}
+
+/** An answer too short to gain from a better recognizer: it goes to the agent at once. */
+export function isShortAnswer(words: string): boolean {
+  const own = wordsOf(words);
+  return own.length <= SHORT_ANSWER_WORDS && own.some((word) => ANSWER_WORDS.has(word));
 }
 
 /**

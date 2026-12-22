@@ -31,15 +31,20 @@ export async function buildPageAndBrowser(): Promise<BuiltPage> {
   await cp(path.join(root, "public", "index.html"), path.join(publicDir, "index.html"));
   await cp(path.join(root, "public", "styles.css"), path.join(publicDir, "styles.css"));
   await build({
-    entryPoints: [path.join(root, "src", "client", "main.ts")],
+    entryPoints: ["main.ts", "audio-tap.ts"].map((file) => path.join(root, "src", "client", file)),
     bundle: true,
     format: "esm",
     target: "es2022",
-    outfile: path.join(publicDir, "build", "main.js"),
+    outdir: path.join(publicDir, "build"),
     logLevel: "silent",
   });
   const browser = await chromium.launch({
-    args: [`--host-resolver-rules=MAP ${PLAIN_HTTP_HOST} 127.0.0.1`],
+    args: [
+      `--host-resolver-rules=MAP ${PLAIN_HTTP_HOST} 127.0.0.1`,
+      // A microphone that beeps, given to every page that asks.
+      "--use-fake-device-for-media-stream",
+      "--use-fake-ui-for-media-stream",
+    ],
   });
   return {
     publicDir,
