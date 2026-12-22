@@ -273,7 +273,7 @@ describe("Given the machine's deploy program", () => {
   });
 
   describe("when the key asks for anything else", () => {
-    it.each(["", "bash", "start", "source abc", `start; id ${FIRST}`])(
+    it.each(["", "bash", "start", "source abc", `start; id ${FIRST}`, `source ${FIRST}x`])(
       "then %j is refused",
       (command) => {
         // With sources that would unpack, so that only the request itself can be refused.
@@ -299,12 +299,18 @@ if [[ "$1" == "tee" ]]; then "\${@/#\\/*/$HOME/authorized_keys}"; fi
 
   // What the last requests to sudo that name an owner or a mode for this path leave it with.
   function rightsOn(path: string, calls: string) {
-    const about = calls.split("\n").filter((call) => call.endsWith(` ${path}`));
+    const about = calls.split("\n").filter((call) => {
+      const target = call.split(" ").at(-1) ?? "";
+      return (
+        target === path || (/ (?:-R|--recursive) /.test(call) && path.startsWith(`${target}/`))
+      );
+    });
     const last = (pattern: RegExp) =>
       about.flatMap((call) => pattern.exec(call)?.[1] ?? []).at(-1) ?? "";
     return {
-      owner: last(/(?:--owner |^chown )(\w+)/),
-      othersMayWrite: (Number.parseInt(last(/(?:--mode |^chmod )(\d+)/), 8) & 0o022) !== 0,
+      owner: last(/(?:--owner |^chown (?:-\S+ )*)(\w+)/),
+      // Only a number that says so rules it out: not a missing mode, nor one such as "g+w".
+      othersMayWrite: !/^[0-7]?[0-7][0145][0145]$/.test(last(/(?:--mode |^chmod (?:-\S+ )*)(\S+)/)),
     };
   }
 
@@ -324,7 +330,7 @@ if [[ "$1" == "tee" ]]; then "\${@/#\\/*/$HOME/authorized_keys}"; fi
     });
 
     // Whoever can change one of these gets past the forced command, and so gets the machine.
-    it("then the deploy user can change neither the program nor the key list", async () => {
+    it("then the program and the key list belong to root, and nobody else can write to them", async () => {
       run("setup-machine.sh", [DEPLOY_KEY], {});
 
       const calls = (await fileInHome("sudo.log")) ?? "";
@@ -435,7 +441,7 @@ if [[ -n "\${body+set}" ]]; then printf '%s' "$body"; else cat; fi >"$HOME/githu
 
       const held = spawnSync(
         "ssh-keygen",
-        ["-y", "-f", join(home, "github/secret/DEPLOY_SSH_KEY")],
+        ["-y", "-P", "", "-f", join(home, "github/secret/DEPLOY_SSH_KEY")],
         {
           encoding: "utf8",
         },
@@ -455,8 +461,9 @@ if [[ -n "\${body+set}" ]]; then printf '%s' "$body"; else cat; fi >"$HOME/githu
 
     // The link is shown only once: with another code in it, reviewers stay out of a green deploy.
     it("then the printed link opens the demo that GitHub will deploy", async () => {
-      const code = /#code=(\S+)/.exec(connect({}).stdout)?.[1];
+      const [, origin, code] = /(\S+)\/#code=(\S+)/.exec(connect({}).stdout) ?? [];
 
+      expect(origin).toBe(`https://${SETTINGS.DEMO_HOST}`);
       expect(await fileInHome("github/secret/ACCESS_CODE")).toBe(code);
       expect(loadConfig({ HOST: "0.0.0.0", ACCESS_CODE: code }).accessCode).toBe(code);
       expect(await fileInHome("github/variable/DEMO_HOST")).toBe(SETTINGS.DEMO_HOST);
