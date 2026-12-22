@@ -599,6 +599,10 @@ export class EspoDriver implements CrmDriver {
     }
     try {
       const answer = await this.api(`Contact/${id}`, "DELETE");
+      // A record that is already gone, by another user's hand, needs no delete.
+      if (answer.status === 404) {
+        return { ok: true, deleted: true };
+      }
       if (answer.status !== 200) {
         return fail(`The CRM answered ${answer.status} to the delete.`);
       }

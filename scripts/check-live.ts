@@ -1,6 +1,7 @@
 // Drives the real EspoCRM demo without the model: creates a contact under a name unique to this
 // run, corrects a field, saves, verifies the stored record and deletes it again. Whatever fails,
-// every contact under the run's name is deleted at the end, unless --keep is given.
+// every contact the run's saves named and every contact under the run's name is deleted at the
+// end, unless --keep is given.
 // Usage: pnpm check:live [--keep]
 import { randomBytes } from "node:crypto";
 import { performance } from "node:perf_hooks";
@@ -10,13 +11,38 @@ import type { Page } from "playwright";
 import { launchBrowser, openCrmSession } from "../src/server/crm/browser.ts";
 import { EspoDriver, MAX_VALUE_LENGTH } from "../src/server/crm/driver.ts";
 import { CURSOR_POSITION_SCRIPT } from "../src/server/crm/in-page.ts";
-import { ConfigError, loadConfig } from "../src/server/config.ts";
+import type { SaveOutcome } from "../src/server/crm/types.ts";
+import { ConfigError, loadConfig, type Config } from "../src/server/config.ts";
 
 const keep = process.argv.includes("--keep");
 const never = new AbortController().signal;
 const startedAt = performance.now();
 // Added to every request while the second form runs: the waits must hold on a slow demo.
 const SLOW_LATENCY_MS = 1500;
+// How often the cleanup asks again for a contact an unknown save may still store.
+const SEARCH_AGAIN_MS = 1000;
+
+/** What the run's saves told about the contacts they may have stored. */
+interface RunSaves {
+  /** Every record id a save reported, stored or possibly stored. */
+  ids: Set<string>;
+  /** A save ended as `unknown`: an empty search proves nothing. */
+  unknown: boolean;
+}
+
+const saves: RunSaves = { ids: new Set(), unknown: false };
+
+/** Saves, and keeps what the outcome says about a stored contact for the cleanup. */
+async function save(driver: EspoDriver, signal: AbortSignal): Promise<SaveOutcome> {
+  const outcome = await driver.save(signal);
+  if (outcome.id !== undefined) {
+    saves.ids.add(outcome.id);
+  }
+  if (!outcome.ok && outcome.reason === "unknown") {
+    saves.unknown = true;
+  }
+  return outcome;
+}
 
 function check(condition: boolean, message: string): asserts condition {
   if (!condition) {
@@ -168,10 +194,10 @@ async function chooseAccounts(driver: EspoDriver): Promise<void> {
 async function saveAndVerify(driver: EspoDriver, base: string): Promise<string> {
   const stopped = new AbortController();
   stopped.abort();
-  const notSaved = await driver.save(stopped.signal);
+  const notSaved = await save(driver, stopped.signal);
   check(!notSaved.ok && notSaved.reason === "interrupted", "an aborted save was clicked");
 
-  const saved = await driver.save(never);
+  const saved = await save(driver, never);
   check(saved.ok, `save failed: ${JSON.stringify(saved)}`);
   step(`saved: ${base}#Contact/view/${saved.id}`);
   check(
@@ -205,14 +231,14 @@ async function findAndMeetErrors(driver: EspoDriver, unique: string, id: string)
   try {
     unwrap(await driver.startNewContact(never), "second form");
     unwrap(await driver.fillForm({ firstName: "Hanna", lastName: unique }, never), "duplicate");
-    const duplicate = await driver.save(never);
+    const duplicate = await save(driver, never);
     check(
       !duplicate.ok && duplicate.reason === "duplicate",
       `the duplicate dialog was not reported: ${JSON.stringify(duplicate)}`,
     );
     check(duplicate.existing?.some((contact) => contact.id === id) === true, "wrong duplicate");
     unwrap(await driver.fillForm({ lastName: "" }, never), "emptying the last name");
-    const invalid = await driver.save(never);
+    const invalid = await save(driver, never);
     check(
       !invalid.ok && invalid.reason === "validation",
       "the validation message was not reported",
@@ -249,44 +275,73 @@ async function exercise(driver: EspoDriver, base: string, unique: string): Promi
   await findAndMeetErrors(driver, unique, id);
 }
 
-/** Deletes every contact under the run's name, or names them with --keep. Returns a problem. */
+/**
+ * The run's contacts: those its saves named and those under its name. After an unknown save
+ * that named no record, the search is repeated until it finds one or the action timeout passes.
+ */
+async function runContacts(
+  driver: EspoDriver,
+  unique: string,
+  timeoutMs: number,
+): Promise<{ ids: string[] } | { problem: string }> {
+  const until = performance.now() + timeoutMs;
+  for (;;) {
+    const found = await driver.contactsNamed(unique);
+    if (!found.ok) {
+      return { problem: `Could not look for the contacts named ${unique}: ${found.error}` };
+    }
+    const ids = [...new Set([...saves.ids, ...found.ids])];
+    if (ids.length > 0 || !saves.unknown) {
+      return { ids };
+    }
+    if (performance.now() >= until) {
+      return {
+        problem: `A save ended unknown and no contact named ${unique} was found: search the demo for ${unique}.`,
+      };
+    }
+    await new Promise((resolve) => setTimeout(resolve, SEARCH_AGAIN_MS));
+  }
+}
+
+/** Deletes the run's contacts, or names them with --keep. Returns a problem. */
 async function cleanUp(
   driver: EspoDriver,
   unique: string,
-  base: string,
+  config: Config,
 ): Promise<string | undefined> {
-  const found = await driver.contactsNamed(unique);
-  if (!found.ok) {
-    return `Could not look for the run's contacts: ${found.error}`;
+  const base = config.espoUrl;
+  const contacts = await runContacts(driver, unique, config.actionTimeoutMs);
+  if ("problem" in contacts) {
+    return contacts.problem;
   }
   if (keep) {
-    for (const id of found.ids) {
+    for (const id of contacts.ids) {
       console.log(`Kept the record: ${base}#Contact/view/${id}`);
     }
     return undefined;
   }
   const failed: string[] = [];
-  for (const id of found.ids) {
+  for (const id of contacts.ids) {
     const deleted = await driver.deleteContact(id);
     if (!deleted.ok) {
       failed.push(`${base}#Contact/view/${id} (${deleted.error})`);
     }
   }
-  step(`${found.ids.length - failed.length} record(s) deleted`);
+  step(`${contacts.ids.length - failed.length} record(s) deleted`);
   return failed.length === 0 ? undefined : `Left in the demo: ${failed.join(", ")}`;
 }
 
 /** Runs the check, then cleans up; the check's own error is reported first and kept. */
-async function run(driver: EspoDriver, base: string): Promise<void> {
+async function run(driver: EspoDriver, config: Config): Promise<void> {
   const unique = `Check${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
   let failure: { error: unknown } | undefined;
   try {
-    await exercise(driver, base, unique);
+    await exercise(driver, config.espoUrl, unique);
   } catch (error) {
     failure = { error };
   }
-  const leftover = await cleanUp(driver, unique, base).catch(
-    (error: unknown) => `Cleanup failed: ${String(error)}`,
+  const leftover = await cleanUp(driver, unique, config).catch(
+    (error: unknown) => `Cleanup failed, look for contacts named ${unique}: ${String(error)}`,
   );
   if (failure !== undefined) {
     if (leftover !== undefined) {
@@ -304,7 +359,7 @@ async function main(): Promise<number> {
     const login = await openCrmSession(browser, config);
     check(login.ok, login.ok ? "" : login.error);
     step("logged in");
-    await run(new EspoDriver(login.session.page, config), config.espoUrl);
+    await run(new EspoDriver(login.session.page, config), config);
     console.log(`Live check passed in ${Math.round(performance.now() - startedAt)} ms.`);
     return 0;
   } finally {

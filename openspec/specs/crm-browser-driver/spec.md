@@ -170,7 +170,7 @@ The driver SHALL show a cursor overlay inside the page that moves to each elemen
 
 ### Requirement: Live check leaves the demo clean
 
-The live check SHALL create its contact under a last name that is unique to the run, and SHALL delete every contact with that last name through EspoCRM's REST API at the end, whether the check passed or failed, unless it is asked to keep the records.
+The live check SHALL create its contact under a last name that is unique to the run, and SHALL delete every contact a save reported and every contact with that last name through EspoCRM's REST API at the end, whether the check passed or failed, unless it is asked to keep the records. After a save that ended as `unknown` and named no record, the check SHALL repeat the search until it finds a contact or the action timeout has passed, and SHALL NOT take an empty search as proof that nothing was stored. When the cleanup fails or stays unproven, the check SHALL fail and name what is left, or the name to search for.
 
 #### Scenario: Three runs in a row
 
@@ -181,3 +181,23 @@ The live check SHALL create its contact under a last name that is unique to the 
 
 - **WHEN** a check fails once the contact is stored (a stored value differs, a later action fails)
 - **THEN** the contact is still deleted, and the check's own error is the one reported
+
+#### Scenario: Contact renamed before the cleanup
+
+- **WHEN** another demo user changes the last name of the contact the run saved before the cleanup runs
+- **THEN** the contact is still deleted, by the id the save reported
+
+#### Scenario: Save finishes after the first search
+
+- **WHEN** the save ended as `unknown`, the first search finds nothing, and EspoCRM stores the contact a moment later
+- **THEN** a repeated search finds the contact and deletes it
+
+#### Scenario: Unknown save and nothing found
+
+- **WHEN** the save ended as `unknown` and no search finds the contact before the action timeout passes
+- **THEN** the check fails and prints the run's last name to look for
+
+#### Scenario: Delete fails
+
+- **WHEN** EspoCRM refuses to delete the run's contact
+- **THEN** the check fails and prints the address of the record that is left
