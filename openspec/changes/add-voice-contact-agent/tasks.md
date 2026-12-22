@@ -62,3 +62,12 @@ Done and archived as `2026-12-21-add-voice-contact-agent-agent-tools` (4.1 and t
 - [ ] 6.9 Add `.github/workflows/deploy.yml`: on push to `main`, connect over SSH with the deploy key and the pinned host key from Actions secrets, update the checkout, write the machine's `.env` from the environment's secrets (`ANTHROPIC_API_KEY`, optional, and `ACCESS_CODE`) through the connection's input with the file readable by the deploy user only, run `docker compose up -d --build`, and fail the run if the health address does not answer; actions pinned by commit; add a deploy user on the machine whose key can do only this
 - [ ] 6.10 Build the image on the machine and start it with `HOST`, the allowed origin and a generated `ACCESS_CODE`; confirm Chromium runs with its sandbox; from another network confirm that the link with the code opens a call by voice, the link without it gets `denied`, and a spent budget shows the video; then delete the `ANTHROPIC_API_KEY` secret, deploy again before the link goes to the reviewers, and confirm a call without a visitor's key gets `key_required`
 - [ ] 6.11 Write the README's "Try it" section: the reviewers' link and how to use one's own Claude key on it, the local run in three commands with both ways to provide a Claude credential, and what a call costs in tokens
+
+## 7. Save rules the plan gained while the agent was built
+
+The Save check was built before these rules were added to the plan, so they are open and are not in `openspec/specs/`.
+
+- [ ] 7.1 End a read-back with "Shall I create this contact?" instead of "Shall I save it?", in the agent, its prompt, its tests and the echo guard's tests
+- [ ] 7.2 Refuse a confirmation whose words the agent has spoken since the read-back began, the read-back included, and ask for a new read-back; give the echo of a part of a sentence, a sentence of the model and a form value each a test
+- [ ] 7.3 Refuse every save of a form after one that ended as `unknown`, until a new form is opened, and tell the model to look for the contact
+- [ ] 7.4 When a call ends for any reason after Save was clicked, close the browser only once the save has reported its outcome or the action timeout has passed, and log that outcome without the contact's details
