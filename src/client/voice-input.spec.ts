@@ -435,6 +435,31 @@ describe("Given the microphone tells when the user is silent", () => {
     ]);
   });
 
+  it("keeps words that the last text lacks when the text of the next message fails", async () => {
+    await saidInThree();
+    await pass(DONE_MS);
+    await answer(0, "Create a contact now.");
+    await answer(1, undefined);
+
+    expect(wordsAndStops()).toEqual([
+      "Create a contact now.",
+      "Anna Testenko her phone is 555 0100",
+    ]);
+  });
+
+  it("keeps a word shown late after a failed text when the user goes on in the same result", async () => {
+    await saidAndSent("create Anna");
+    await answer(0, undefined);
+    voice.interim("create Anna Testenko", startedAt);
+    await pass(500);
+    await pass(300, true);
+    voice.interim("create Anna Testenko add a title", startedAt);
+    await pass(DONE_MS);
+    await answer(1, "Add a title.");
+
+    expect(wordsAndStops()).toEqual(["create Anna", "Testenko add a title"]);
+  });
+
   it("does not repeat a message that waits in the recording of the one after it", async () => {
     await saidInThree();
     await pass(DONE_MS);
