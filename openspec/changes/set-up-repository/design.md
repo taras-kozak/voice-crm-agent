@@ -38,7 +38,7 @@ The commit-msg hook runs commitlint; pre-push runs format check, lint, dependenc
 Purpose: rejects commit messages that are not Conventional Commits, including body lines over 100 characters.
 Alternative: a regular expression in the hook. Rejected: it would cover the subject line only; config-conventional also checks the type list, header and body length, and blank lines, and is the reference rule set.
 
-Done and archived as `2026-12-22-set-up-repository-ci`: the CI workflow with pinned actions and least privilege, one source for each toolchain version, and Dependabot with a 3-day cooldown. Dependabot alerts and security updates are a repository setting, still to be turned on.
+Done and archived as `2026-12-22-set-up-repository-ci`: the CI workflow with pinned actions and least privilege, one source for each toolchain version, and Dependabot with a 3-day cooldown. Dependabot alerts and security updates are turned on in the repository settings.
 
 ### Documents written for their readers
 

@@ -12,7 +12,7 @@ This repository is a take-home demo for a hiring team that will read the code as
 - Add formatting (oxfmt), type-aware linting (oxlint with oxlint-tsgolint) and a dependency check (knip), each with a script. The lint rules match the code rules in `.coderabbit.yaml` (PR #3), so CI and the review bot agree. (Done, archived.)
 - Add Git hooks with husky: commit messages checked by commitlint (Conventional Commits); a pre-push hook running format check, lint, dependency check, typecheck, tests, and an informational `pnpm audit`.
 - Add a GitHub Actions workflow that runs the same checks on every pull request, with read-only permissions and actions pinned to commit SHAs. (Done, archived.)
-- Add Dependabot for npm and GitHub Actions, weekly and grouped, with a 3-day cooldown that matches the pnpm release-age rule for version updates, and a documented way to handle a security update that is younger. (Done, archived; the alerts and security updates setting is open.)
+- Add Dependabot for npm and GitHub Actions, weekly and grouped, with a 3-day cooldown that matches the pnpm release-age rule for version updates, and a documented way to handle a security update that is younger. (Done, archived.)
 - Add repository documents: a README skeleton for reviewers, `CLAUDE.md` with rules for AI agents working in the repo, `docs/definition-of-done.md` (which `.coderabbit.yaml` already references), `.editorconfig`, `.env.example`, a pull request template with the headings CodeRabbit reads, and a license.
 
 ## Capabilities
@@ -32,5 +32,5 @@ This repository is a take-home demo for a hiring team that will read the code as
 - New files: `tsconfig.json`, `.oxfmtrc.json`, `.oxlintrc.json`, `knip.json`, `vitest.config.ts` and the specifier check under `scripts/` (done), then `commitlint.config.js`, `.husky/`, `.github/workflows/checks.yml`, `.github/dependabot.yml`, `.github/pull_request_template.md`, `README.md`, `CLAUDE.md`, `docs/definition-of-done.md`, `.editorconfig`, `.env.example`, `LICENSE`.
 - `package.json` gains scripts (`typecheck`, `format`, `format:check`, `lint`, `deps:check`, `test` and `packageManager` are done; `prepare` and `license` are open).
 - Every push runs the pre-push checks locally; every pull request runs them in CI. All checks pass before any application code exists.
-- Repository settings: Dependabot alerts and security updates turned on.
+- Repository settings: Dependabot alerts and security updates turned on (done).
 - No runtime code changes; the only TypeScript files are the specifier check and its spec. The agent itself is planned in a separate change.
