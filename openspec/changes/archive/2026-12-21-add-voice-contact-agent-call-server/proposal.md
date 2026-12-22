@@ -4,7 +4,7 @@ Slice 2 of `add-voice-contact-agent`, the plan for the voice-driven agent that c
 
 ## What Changes
 
-- `src/server/protocol.ts`: every message between the page and the server, as zod schemas. A message that does not match is ignored; a frame over 16 KB closes the connection.
+- `src/server/protocol.ts`: every message between the page and the server: zod schemas for those the page sends, a TypeScript type for those the server sends. During a call a message that does not match is ignored; a frame over 16 KB closes the connection.
 - `src/server/server.ts`, `static.ts`, `main.ts`: one HTTP server for the page's files (inside `public/` only, with `nosniff` and a Content Security Policy), a health address, and the WebSocket on the same port, upgraded only for an allowed `Origin`.
 - `src/server/session.ts`: one call per connection. `start_call` is checked in order: access code, a free place, a Claude credential (the server's, or the visitor's key after a free check), the day's budget. Only then a browser starts. The call ends on End call, disconnect, idle time, maximum duration or an unreachable CRM, and each ending closes the browser and frees the place.
 - `src/server/limits.ts`: the access code compared in constant time, the cap on calls at once, the daily token budget.

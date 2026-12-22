@@ -8,13 +8,21 @@ import { MAX_FRAME_BYTES } from "./protocol.ts";
 import { CallSession, type SessionDeps } from "./session.ts";
 import { serveStatic } from "./static.ts";
 
+/**
+ * Connections open at the same time, web pages and calls together. A connection costs memory
+ * before it has shown an access code; past this many, new ones are dropped.
+ */
+const MAX_CONNECTIONS = 500;
+
 export interface ServerDeps extends SessionDeps {
+  maxConnections?: number;
   /** The folder with the page's files. Nothing outside it is served. */
   publicDir: string;
 }
 
 export interface CallServer {
   http: Server;
+  /** Resolves once every connection is gone and every call has closed what it opened. */
   close(): Promise<void>;
 }
 
@@ -37,6 +45,9 @@ export function createCallServer(deps: ServerDeps): CallServer {
     });
   });
 
+  http.maxConnections = deps.maxConnections ?? MAX_CONNECTIONS;
+
+  const sessions = new Set<CallSession>();
   // `maxPayload` makes ws close a connection that sends a larger frame.
   const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
 
@@ -57,7 +68,9 @@ export function createCallServer(deps: ServerDeps): CallServer {
       return;
     }
     sockets.handleUpgrade(request, socket, head, (webSocket) => {
-      new CallSession(webSocket, deps);
+      const session = new CallSession(webSocket, deps);
+      sessions.add(session);
+      session.ended.finally(() => sessions.delete(session)).catch(() => undefined);
     });
   });
 
@@ -74,6 +87,7 @@ export function createCallServer(deps: ServerDeps): CallServer {
         });
         http.closeAllConnections();
       });
+      await Promise.all([...sessions].map((session) => session.ended));
     },
   };
 }

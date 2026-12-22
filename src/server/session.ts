@@ -34,6 +34,12 @@ const HEARTBEAT_MS = 20_000;
  */
 const MAX_BUFFERED_FRAME_BYTES = 1024 * 1024;
 
+/**
+ * Text is never dropped, so a page that leaves this much of it unread is cut off instead. Above
+ * the frame limit, so frames alone never reach it.
+ */
+const MAX_BUFFERED_BYTES = 4 * 1024 * 1024;
+
 const POLICY_VIOLATION = 1008;
 const NORMAL_CLOSURE = 1000;
 
@@ -58,14 +64,17 @@ type Refusal = Extract<
 
 type StartCall = Extract<ClientMessage, { type: "start_call" }>;
 
-/** The messages an open call passes to its agent or its screen. */
-type CallMessage = Exclude<ClientMessage, { type: "start_call" | "end_call" }>;
+/** The messages an open call passes to its agent. */
+type CallMessage = Exclude<ClientMessage, { type: "start_call" | "end_call" | "frame_ack" }>;
 
 function errorName(error: unknown): string {
   return error instanceof Error ? error.name : "unknown";
 }
 
 export class CallSession {
+  /** Settles once the connection is gone and everything the call opened is closed. */
+  readonly ended: Promise<void>;
+  private markEnded: () => void = () => undefined;
   private readonly id = randomUUID().slice(0, 8);
   private readonly socket: WebSocket;
   private readonly deps: SessionDeps;
@@ -77,6 +86,8 @@ export class CallSession {
   private release: (() => void) | undefined;
   private crm: CrmCall | undefined;
   private screen: ScreenStream | undefined;
+  /** The page confirmed a frame before the stream that sent it was handed to the session. */
+  private frameAckedEarly = false;
   private agent: CallAgent | undefined;
   private startTimer: NodeJS.Timeout | undefined;
   private idleTimer: NodeJS.Timeout | undefined;
@@ -86,6 +97,9 @@ export class CallSession {
   private answeredPing = true;
 
   constructor(socket: WebSocket, deps: SessionDeps) {
+    this.ended = new Promise((resolve) => {
+      this.markEnded = resolve;
+    });
     this.socket = socket;
     this.deps = deps;
     this.startTimer = setTimeout(() => {
@@ -171,17 +185,30 @@ export class CallSession {
       this.finish("user");
       return;
     }
+    if (message.type === "frame_ack") {
+      // Also while the call starts (the first frame can arrive first) and during the goodbye.
+      this.ackFrame();
+      return;
+    }
     const agent = this.agent;
     if (agent === undefined) {
       return;
     }
-    // During the goodbye the page still reports speech and shows frames; it no longer talks.
-    if (this.state === "ending" && message.type !== "speech_done" && message.type !== "frame_ack") {
+    // During the goodbye the page still reports speech; it no longer talks.
+    if (this.state === "ending" && message.type !== "speech_done") {
       return;
     }
     this.toAgent(() => {
       this.route(message, agent);
     });
+  }
+
+  private ackFrame(): void {
+    if (this.screen === undefined) {
+      this.frameAckedEarly = true;
+    } else {
+      this.screen.ack();
+    }
   }
 
   private route(message: CallMessage, agent: CallAgent): void {
@@ -200,9 +227,6 @@ export class CallSession {
         break;
       case "speech_done":
         agent.speechDone(message.id, message.complete, message.spoken, message.approximate);
-        break;
-      case "frame_ack":
-        this.screen?.ack();
         break;
     }
   }
@@ -269,6 +293,10 @@ export class CallSession {
       this.finish("crm_unreachable");
     });
     this.screen = await crm.startScreen((frame) => this.sendFrame(frame));
+    if (this.frameAckedEarly) {
+      this.frameAckedEarly = false;
+      this.screen.ack();
+    }
     if (this.stopped()) {
       return;
     }
@@ -396,6 +424,7 @@ export class CallSession {
         this.release?.();
         this.release = undefined;
         this.deps.log("call_closed", { session: this.id });
+        this.markEnded();
       });
   }
 
@@ -434,9 +463,15 @@ export class CallSession {
   }
 
   private send(message: ServerMessage): void {
-    if (this.socket.readyState === this.socket.OPEN) {
-      this.socket.send(JSON.stringify(message));
+    if (this.socket.readyState !== this.socket.OPEN) {
+      return;
     }
+    if (this.socket.bufferedAmount > MAX_BUFFERED_BYTES) {
+      this.deps.log("page_too_slow", { session: this.id });
+      this.socket.terminate();
+      return;
+    }
+    this.socket.send(JSON.stringify(message));
   }
 
   private sendFrame(frame: Buffer): boolean {

@@ -73,7 +73,7 @@ function withoutEmptyValues(environment: Record<string, string | undefined>) {
 
 function parseOrigins(value: string | undefined, port: number): string[] {
   if (value === undefined) {
-    return [`http://127.0.0.1:${port}`, `http://localhost:${port}`];
+    return [`http://127.0.0.1:${port}`, `http://localhost:${port}`, `http://[::1]:${port}`];
   }
   return value
     .split(",")

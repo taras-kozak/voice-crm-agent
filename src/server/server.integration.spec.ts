@@ -701,6 +701,79 @@ describe("Given a local server without an access code", () => {
       expect(page.frames.at(-1)?.startsWith(`frame-${repaints}.`)).toBe(true);
     });
   });
+
+  describe("when the page confirms the first frame while the call is still starting", () => {
+    it("then the confirmation counts and the next frame follows once the call is open", async () => {
+      const screen = hold();
+      const { connect, crmCalls, agents, logs } = await given({ screenStart: screen.wait });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => crmCalls[0]?.screenRequested === true);
+      const crm = crmCalls[0];
+      crm?.repaint("frame-1");
+      await page.frameCount(1);
+
+      page.send({ type: "frame_ack" });
+      // Messages are handled in order: once this one is logged, the ack was handled too.
+      page.sendRaw("not JSON");
+      await until(() => logs.some((line) => line.event === "message_ignored"));
+      screen.release();
+      await until(() => agents[0]?.started === true);
+      crm?.repaint("frame-2");
+
+      await page.frameCount(2);
+      expect(page.frames).toEqual(["frame-1", "frame-2"]);
+    });
+  });
+
+  describe("when the page leaves too much text unread", () => {
+    it("then it is cut off and its browser is closed", async () => {
+      const { connect, crmCalls, agents, logs } = await given();
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => agents[0]?.started === true);
+
+      page.pause();
+      const text = ".".repeat(1024 * 1024);
+      for (let count = 1; count <= 40; count += 1) {
+        agents[0]?.context.port.say(`sentence-${count}`, text);
+      }
+
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(logs.some((line) => line.event === "page_too_slow")).toBe(true);
+      expect(crmCalls[0]?.closed).toBe(true);
+    });
+  });
+
+  describe("when the server holds as many connections as it may", () => {
+    it("then a new one is dropped and those open stay", async () => {
+      const { connect } = await given({ maxConnections: 1 });
+      const page = await connect();
+
+      await expect(connect()).rejects.toThrow();
+
+      page.send({ type: "start_call" });
+      expect(await page.next("call_started")).toBeDefined();
+    });
+  });
+
+  describe("when the server stops while a call is still opening its browser", () => {
+    it("then it waits until that browser is closed", async () => {
+      const login = hold();
+      const running = await given({ crmLogin: login.wait });
+      const page = await running.connect();
+      page.send({ type: "start_call" });
+      await page.next("call_started");
+      server = undefined;
+
+      const stopped = running.close();
+      expect(await Promise.race([stopped, sleep(50)])).toBe("still open");
+      login.release();
+      await stopped;
+
+      expect(running.crmCalls[0]?.closed).toBe(true);
+    });
+  });
 });
 
 describe("Given a server without a Claude credential of its own", () => {

@@ -46,6 +46,8 @@ export function hold(): { wait: Promise<void>; release: () => void } {
 class FakeCrmCall implements CrmCall {
   readonly driver = new InMemoryCrm();
   closed = false;
+  /** The session asked for the screen stream: frames can travel from now on. */
+  screenRequested = false;
   screenStarted = false;
   screenStopped = false;
   private gate: FrameGate | undefined;
@@ -61,11 +63,13 @@ class FakeCrmCall implements CrmCall {
   }
 
   async startScreen(send: SendFrame) {
-    await this.screenStart;
-    this.screenStarted = true;
-    // The real gate decides which frames travel; only the source of frames is fake.
+    // The real gate decides which frames travel; only the source of frames is fake. As with
+    // Chromium's screencast, frames can travel before the stream has finished starting.
     const gate = new FrameGate(send);
     this.gate = gate;
+    this.screenRequested = true;
+    await this.screenStart;
+    this.screenStarted = true;
     return {
       ack: () => {
         this.acks += 1;
@@ -182,6 +186,7 @@ export interface TestServerOptions {
   heartbeatMs?: number;
   goodbyeTimeoutMs?: number;
   closeTimeoutMs?: number;
+  maxConnections?: number;
   createAgent?: CreateAgent;
   /** The default agent says a goodbye when the call ends and waits until it was spoken. */
   agentSaysGoodbye?: boolean;
@@ -323,6 +328,7 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     heartbeatMs: options.heartbeatMs,
     goodbyeTimeoutMs: options.goodbyeTimeoutMs,
     closeTimeoutMs: options.closeTimeoutMs,
+    maxConnections: options.maxConnections,
     log: (event, fields = {}) => {
       logs.push({ event, fields });
     },

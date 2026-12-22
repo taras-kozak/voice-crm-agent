@@ -2,7 +2,7 @@ Slice 2 of `add-voice-contact-agent`: the server part of task group 3. The numbe
 
 ## 3. Call server and screen stream
 
-- [x] 3.1 Add `src/server/protocol.ts`: zod schemas for every message in both directions (`start_call` with an optional code and an optional visitor key, `denied`, `key_required`, `key_rejected`, `budget_spent`, `user_text` up to 1000 characters, `interrupt`, recognition activity, `speech_done`, frame acknowledgement)
+- [x] 3.1 Add `src/server/protocol.ts`: zod schemas for every message from the page and a TypeScript type for every message to it (`start_call` with an optional code and an optional visitor key, `denied`, `key_required`, `key_rejected`, `budget_spent`, `user_text` up to 1000 characters, `interrupt`, recognition activity, `speech_done`, frame acknowledgement)
 - [x] 3.2 Add `src/server/server.ts`, `static.ts` and `main.ts`: an HTTP server on `127.0.0.1` by default (`HOST` overrides) for `public/` that resolves paths inside it only and sends `nosniff` and the Content Security Policy, a health address, and a `ws` server on the same port with the `Origin` check and a 16 KB `maxPayload`
 - [x] 3.3 Add `src/server/session.ts` and `crm/call.ts`: one browser context per call, started on `start_call`, closed on disconnect, End call, failure, idle timeout and maximum duration; close a connection that sends no `start_call` within 10 seconds
 - [x] 3.3a Add the visitor's key to the session: checked with a free request (listing models, `src/server/claude.ts`) before the browser starts, handed to that call's agent only, dropped when the call ends, kept out of every log line and outgoing message; start the server without a credential and answer `key_required` then

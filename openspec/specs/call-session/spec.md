@@ -55,6 +55,11 @@ The server SHALL start a new browser context and driver for a WebSocket connecti
 - **WHEN** the CRM page crashes or the browser under it exits during a call
 - **THEN** the page receives `call_ended` with the reason `crm_unreachable`, the browser context is closed, and the call's place is free for another call
 
+#### Scenario: Server stops during a call
+
+- **WHEN** the server stops while a call is open or its browser is still starting
+- **THEN** it waits until that call's browser context is closed
+
 #### Scenario: Page that never answers the close
 
 - **WHEN** the server closes a call's connection and the page does not answer within 5 seconds
@@ -77,12 +82,17 @@ The server SHALL stream the browser viewport to the page as JPEG frames over the
 #### Scenario: Slow client
 
 - **WHEN** the client has not acknowledged the previous frame
-- **THEN** the server drops new frames instead of queueing them
+- **THEN** the server keeps only the newest frame, drops those in between, and sends the kept one once the client acknowledges
 
 #### Scenario: Confirmations ahead of delivery
 
 - **WHEN** the page confirms frames faster than the connection delivers them
 - **THEN** the server holds the newest frame while more than 1 MB waits in the connection, and memory does not grow with the frames
+
+#### Scenario: First frame confirmed while the call starts
+
+- **WHEN** the page acknowledges the first frame before the call is open
+- **THEN** the acknowledgement counts, and the next frame follows once the browser repaints
 
 #### Scenario: Last repaint during a slow spell
 
@@ -91,11 +101,11 @@ The server SHALL stream the browser viewport to the page as JPEG frames over the
 
 ### Requirement: Validated messages
 
-The server SHALL parse every message from the page with a schema and SHALL ignore a message that does not match, logging its type. It MUST refuse a WebSocket frame larger than 16 KB and a `user_text` longer than 1000 characters.
+The server SHALL parse every message from the page with a schema and, once `start_call` was accepted, SHALL ignore a message that does not match, logging its type. A first message that does not match closes the connection, as any first message other than `start_call` does. It MUST refuse a WebSocket frame larger than 16 KB and a `user_text` longer than 1000 characters.
 
 #### Scenario: Malformed message
 
-- **WHEN** the page sends `{"type":"user_text"}` without text
+- **WHEN** the page sends `{"type":"user_text"}` without text during a call
 - **THEN** the message is ignored, the call stays open, and nothing reaches the agent
 
 #### Scenario: Oversized message
@@ -105,7 +115,7 @@ The server SHALL parse every message from the page with a schema and SHALL ignor
 
 ### Requirement: Connections come from the page
 
-The server MUST accept a WebSocket upgrade only when its `Origin` header is in the configured list of allowed origins, which defaults to the server's own origin.
+The server MUST accept a WebSocket upgrade only when its `Origin` header is in the configured list of allowed origins, which defaults to the server's own origin on every loopback name (`127.0.0.1`, `localhost`, `[::1]`). It SHALL hold at most 500 connections at once and drop new ones past that. It SHALL cut off a page that leaves more than 4 MB unread when there is text to send.
 
 #### Scenario: Another site opens the socket
 

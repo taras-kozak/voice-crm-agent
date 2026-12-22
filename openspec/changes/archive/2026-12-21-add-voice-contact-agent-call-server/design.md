@@ -55,6 +55,7 @@ Built in this slice, except the cap on turns and the count of tokens against the
 Without configuration the server listens on `127.0.0.1` and needs no access code: this is the development run, on the credential of whoever starts it. `HOST` opens it to the network (the container sets `0.0.0.0`), and then the access code is required. A local server still needs guarding: any website open in the same browser can reach `ws://localhost`, and a loop that runs away spends the credential's quota. So the server has:
 
 - an `Origin` check on the upgrade (allowed origins from the environment, the server's own by default), so no other site can open the socket from the user's browser;
+- at most 500 connections at once, and a page with more than 4 MB unread cut off when there is text to send;
 - a 16 KB frame limit (`maxPayload`) and a 1000-character limit on `user_text`;
 - the browser started on `start_call` only, and a connection that sends none closed after 10 seconds;
 - caps on concurrent calls, on turns, idle time and duration per call, and a daily token budget across all calls, because reconnecting resets the per-call limits;

@@ -71,6 +71,11 @@ The server SHALL start a new browser context and driver for a WebSocket connecti
 - **WHEN** the CRM page crashes or the browser under it exits during a call
 - **THEN** the page receives `call_ended` with the reason `crm_unreachable`, the browser context is closed, and the call's place is free for another call
 
+#### Scenario: Server stops during a call
+
+- **WHEN** the server stops while a call is open or its browser is still starting
+- **THEN** it waits until that call's browser context is closed
+
 #### Scenario: Page that never answers the close
 
 - **WHEN** the server closes a call's connection and the page does not answer within 5 seconds
