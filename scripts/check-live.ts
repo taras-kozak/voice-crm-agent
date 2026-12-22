@@ -74,10 +74,9 @@ async function slowNetwork(page: Page, latency: number): Promise<() => Promise<v
 /** The overlay cursor must stand in the middle of the element the driver last acted on. */
 async function checkCursorAt(driver: EspoDriver, selector: string): Promise<void> {
   const box = await driver.page.locator(selector).first().boundingBox();
-  const cursor = (await driver.page.evaluate(CURSOR_POSITION_SCRIPT)) as {
-    x: number;
-    y: number;
-  } | null;
+  const cursor = await driver.page.evaluate<{ x: number; y: number } | null>(
+    CURSOR_POSITION_SCRIPT,
+  );
   check(box !== null && cursor !== null, "no cursor or no field to compare");
   const dx = Math.abs(cursor.x - (box.x + box.width / 2));
   const dy = Math.abs(cursor.y - (box.y + box.height / 2));
