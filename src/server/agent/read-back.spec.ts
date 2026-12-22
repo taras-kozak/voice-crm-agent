@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { CONTACT_FIELDS, type ContactField, type ContactSnapshot } from "../crm/types.ts";
-import { readBackSentence } from "./read-back.ts";
+import { isEmptyForm, readBackSentence } from "./read-back.ts";
 
 function form(fields: Partial<Record<ContactField, string>>, accounts: string[] = []) {
   const empty = Object.fromEntries(CONTACT_FIELDS.map((field) => [field, ""])) as Record<
@@ -10,6 +10,16 @@ function form(fields: Partial<Record<ContactField, string>>, accounts: string[] 
   >;
   return { fields: { ...empty, ...fields }, accounts } satisfies ContactSnapshot;
 }
+
+describe("isEmptyForm", () => {
+  it.each([
+    { holds: "nothing", snapshot: form({}), empty: true },
+    { holds: "a field of only blanks", snapshot: form({ addressCity: "   " }), empty: true },
+    { holds: "only an account", snapshot: form({}, ["Stratabiz"]), empty: false },
+  ])("is $empty for a form that holds $holds", ({ snapshot, empty }) => {
+    expect(isEmptyForm(snapshot)).toBe(empty);
+  });
+});
 
 describe("readBackSentence", () => {
   it("says every value the form holds", () => {

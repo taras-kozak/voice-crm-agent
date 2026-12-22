@@ -249,6 +249,7 @@ describe("checkSave", () => {
     ["No", "Okay"],
     ["Don't save it yet", "Okay, thanks"],
     ["Yes, but the phone is wrong", "Sure"],
+    ["Don't create this contact", "Okay"],
   ])("refuses a short answer when the user said %j and then %j", (first, then) => {
     expect(reasonFor(afterReadBack(first, then), then)).toBe("mixed_answers");
   });
@@ -306,6 +307,7 @@ describe("checkSave", () => {
       ["save it", "Description: Save it for May."],
       ["That's right", "Street: 5 Right Lane."],
       ["ok", "Description: Okay."],
+      ["Okay", "Description: OK."],
     ])("refuses %j when the read-back holds %j", (said, value) => {
       expect(reasonFor(afterAgentSaid(`${VALUES} ${value}`, [], said), said)).toBe("own_words");
     });
@@ -371,7 +373,7 @@ describe("checkSave", () => {
       expect(decision.allowed).toBe(false);
       const message = decision.allowed ? "" : decision.message;
       expect(message).toContain("read_back");
-      expect(message).not.toMatch(/save it/i);
+      expect(message).not.toMatch(/\b(?:save it|yes|okay|go ahead)\b/i);
     },
   );
 });
