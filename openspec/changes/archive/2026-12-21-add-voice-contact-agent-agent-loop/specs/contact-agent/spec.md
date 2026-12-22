@@ -17,7 +17,7 @@ The agent SHALL call the Claude API with streaming, a tool definition for each d
 #### Scenario: Reply without text or tools
 
 - **WHEN** a response ends its turn with no text and no `tool_use` block
-- **THEN** the agent tells the user it could not finish that step, and the empty reply is not added to the history
+- **THEN** the agent asks the user what to do next, and the empty reply is not added to the history
 
 #### Scenario: Model switch partway through a response
 
@@ -147,6 +147,15 @@ The agent SHALL cancel a save when the interruption arrives before the driver cl
 - **WHEN** Save was clicked and reading the stored record back fails
 - **THEN** the `tool_result` says the contact may be saved and is not to be saved again, and a closing sentence at a limit says the save could not be confirmed
 
+### Requirement: No second save after an unknown outcome
+
+When a save of the form ended as `unknown`, the Save check SHALL refuse every further save of that form, whatever the user says and whether or not the form changed: the first click may have created the record. Only opening a new form SHALL clear this. The `tool_result` SHALL tell the model not to save again and to look for the contact instead.
+
+#### Scenario: Second save after an unknown outcome
+
+- **WHEN** a confirmed save ended as `unknown`, the user says "Yes, save it" again, and the model calls `save_contact` with that quote
+- **THEN** Save is not clicked, and the `tool_result` says the contact may already be stored and tells the model to look for it
+
 ## MODIFIED Requirements
 
 ### Requirement: Validated tool input
@@ -212,7 +221,7 @@ The server SHALL decide in code whether a save may run, from the form's changes,
 4. That message holds no question mark.
 5. That message, and the quote too, gives plain permission: without case and punctuation it is made only of whole phrases from two lists, with at least one from the first. Consent: "yes", "yeah", "yep", "yup", "sure", "okay", "ok", "alright", "correct", "right", "perfect", "absolutely", "that's correct", "that's right", "that is correct", "that is right", "all correct", "everything is correct", "looks good", "sounds good", "confirm", "confirmed", "I confirm", "do it", "please do", "go for it", "go ahead", "save", "save it", "save the contact", "go ahead and save it", "go ahead and save the contact". Courtesy, no permission alone: "please", "thanks", "thank you", "now", "go on", "create it", "create the contact". A message that holds anything else (a refusal, a delay, a correction, a question, an unfinished sentence) is refused.
 6. That message holds the word "save", or it answers the save question the read-back ends with: the agent sent no sentence for speech between that question and the message, and every user message received since the read-back ended gives plain permission. A bare "yes" to anything else the agent asked, or an "okay" that follows a "no", is not permission to save.
-7. No save was tried since that message, and no interruption without words came after it: one confirmation allows one try. Otherwise the model is told to ask the user again, without a second read-back.
+7. No save was tried since that message, and no interruption came after it: one confirmation allows one try. Otherwise the model is told to ask the user again, without a second read-back.
 
 #### Scenario: Confirmed
 
@@ -254,10 +263,10 @@ The server SHALL decide in code whether a save may run, from the form's changes,
 - **WHEN** the user said "Yes", then interrupted before the click without a word, and the model calls `save_contact` with the same quote again
 - **THEN** the save does not run, and the `tool_result` tells the model to ask the user again
 
-#### Scenario: Second try after an unconfirmed save
+#### Scenario: Second try on one confirmation
 
-- **WHEN** the CRM did not confirm a save, and the model calls `save_contact` again with the same quote
-- **THEN** Save is not clicked a second time
+- **WHEN** a try to save on the user's "Save it" did not store the contact, and the model calls `save_contact` again with the same quote
+- **THEN** the save does not run, and the `tool_result` tells the model to ask the user again
 
 #### Scenario: Refusal that contains the quote
 

@@ -57,9 +57,9 @@ Done and archived in two slices. `2026-12-21-add-voice-contact-agent-agent-tools
 
 ## 7. Save rules the plan gained while the agent was built
 
-The Save check was built before these rules were added to the plan, so they are open and are not in `openspec/specs/`.
+The Save check was built before these rules were added to the plan. 7.3 came with the agent loop and is in `openspec/specs/`; the others are open and are not.
 
 - [ ] 7.1 End a read-back with "Shall I create this contact?" instead of "Shall I save it?", in the agent, its prompt, its tests and the echo guard's tests
 - [ ] 7.2 Refuse a confirmation whose words the agent has spoken since the read-back began, the read-back included, and ask for a new read-back; make every other refusal of the Save check ask through a new read-back too, instead of telling the model to ask for "save it", in the check, its tests and "Save only after the user's confirmation"; give the echo of a part of a sentence, a sentence of the model and a form value each a test
-- [ ] 7.3 Refuse every save of a form after one that ended as `unknown`, until a new form is opened, and tell the model to look for the contact
+- [x] 7.3 Refuse every save of a form after one that ended as `unknown`, until a new form is opened, and tell the model to look for the contact
 - [ ] 7.4 When a call ends for any reason after Save was clicked, close the browser only once the save has reported its outcome or the action timeout has passed, and log that outcome without the contact's details

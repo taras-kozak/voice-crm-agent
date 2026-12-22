@@ -80,6 +80,8 @@ const GREETING =
   "Hi! I can create a contact in the CRM for you while you watch. Who is the contact?";
 const CANNOT_ANSWER = "Sorry, I can't answer right now. Please try again in a moment.";
 const COULD_NOT_FINISH = "Sorry, I could not finish that step. Could you say that again?";
+/** For a reply without text: the actions before it may all have worked. */
+const WHAT_NEXT = "What would you like to do next?";
 const UNREPORTED =
   "The action did not report in time after the user interrupted, so its outcome is not known yet. Do not repeat it: a note in a later message gives its result once it arrives.";
 const STOPPED_PARTWAY =
@@ -87,6 +89,9 @@ const STOPPED_PARTWAY =
 
 const NEEDS_NEW_YES =
   'Not saved: the user has not agreed since they interrupted you or since the last try to save, and one "yes" allows one try. Ask them to say "save it" if they want the contact saved, and wait.';
+
+const MAY_BE_STORED =
+  "Save was not clicked again: it was clicked before and nothing confirmed it, so the contact may already be stored. Do not save this form again, whatever the user says. Tell the user, and offer to look for the contact with find_contacts.";
 
 /** Actions that can change the form, so a read-back given before them no longer holds. */
 const FORM_ACTIONS: ReadonlySet<ToolCall["name"]> = new Set<ToolCall["name"]>([
@@ -218,7 +223,7 @@ class ContactAgent implements CallAgent {
   };
   /**
    * True while the latest user message can still allow a save. It allows one try, and an
-   * interruption without words takes it back.
+   * interruption after it takes it back.
    */
   private consentStands = false;
   /** The form's values while they are read aloud. Cut off, they count as an interruption. */
@@ -300,10 +305,10 @@ class ContactAgent implements CallAgent {
       return;
     }
     const heard = spoken.trim();
-    const interruption = this.interrupted(heard === "" ? undefined : heard, approximate);
-    if (interruption.words.length === 0) {
-      this.consentStands = false;
-    }
+    this.interrupted(heard === "" ? undefined : heard, approximate);
+    // The page reports the interruption before the words that caused it, so a "yes" that is
+    // already here is older than this stop. Words that follow set it again.
+    this.consentStands = false;
     if (this.phase === "tools") {
       this.toolAbort?.abort();
     } else {
@@ -584,7 +589,7 @@ class ContactAgent implements CallAgent {
     const text = textOf(content);
     if (text === "") {
       // Kept out of the history: the API refuses an assistant message without content.
-      this.discardReply("no text");
+      this.discardReply("no text", WHAT_NEXT);
       return;
     }
     // The reply is added to the history only once the user heard it to its end.
@@ -600,7 +605,7 @@ class ContactAgent implements CallAgent {
   }
 
   /** A refusal, a reply cut at the token limit or one without text: nothing of it is spoken or run. */
-  private discardReply(stopReason: string | null): void {
+  private discardReply(stopReason: string | null, sentence = COULD_NOT_FINISH): void {
     this.deps.log("reply_discarded", {
       session: this.context.sessionId,
       stopReason: stopReason ?? "none",
@@ -611,7 +616,7 @@ class ContactAgent implements CallAgent {
       ),
     );
     this.phase = "idle";
-    this.say(COULD_NOT_FINISH);
+    this.say(sentence);
     this.logTurn();
   }
 
@@ -955,6 +960,10 @@ class ContactAgent implements CallAgent {
   }
 
   private async save(sentence: string, quote: string, signal: AbortSignal): Promise<ToolOutcome> {
+    if (this.saveUnconfirmed) {
+      this.deps.log("save_refused", { session: this.context.sessionId, reason: "unconfirmed" });
+      return { text: MAY_BE_STORED, isError: true };
+    }
     const decision = checkSave(this.gate, quote);
     if (!decision.allowed) {
       this.deps.log("save_refused", { session: this.context.sessionId, reason: decision.reason });

@@ -67,6 +67,10 @@ The Save check accepts a bare "yes" only as the answer to one known question, so
 Alternative: let the model ask, as before. Rejected: its sentence can ask something else, and then "yes" means something else.
 Cost: a user who answers over the question has not heard it to its end, so the save is refused and the form is read again.
 
+### One yes, one try
+
+A confirmation allows one try to save. The agent takes it back when a try starts and when the user interrupts after it, so a stop pressed after "Save it" holds, and the user is asked again. After a save that nothing confirmed no "yes" helps: the form is not saved again until a new one is opened, because the first click may have stored the contact and this call cannot delete a duplicate. Both rules live in the loop and not in the Save check, which sees only words and form versions.
+
 ### Testing
 
 `src/server/agent/agent.integration.spec.ts` drives the agent the way the page does: a real WebSocket to the real call server, with the scripted model and the in-memory CRM passed in at the edge. It asserts what the next request to the model holds, what the CRM holds, and what was sent for speech. Sentences the code writes are not matched; names and values from the test's own fixtures are.

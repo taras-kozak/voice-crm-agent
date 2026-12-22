@@ -802,6 +802,7 @@ describe("Given the agent is typing four fields", () => {
       expect(String(unreported?.["content"])).not.toContain(ANNA.firstName);
       expect(firstNameAtHighlight).toBe(ANNA.firstName);
       expect(textOf(lastMessage(model.requests[2]))).toContain(ANNA.firstName);
+      expect(lastMessage(model.requests[2]).content[0]?.type).toBe("tool_result");
     });
   });
 
@@ -950,7 +951,8 @@ describe("Given a form that was read back to the user", () => {
       say("That's everything");
       await page.sentence(3);
       await wait(10);
-      say("Hmm, what is missing?");
+      // Plain permission too, so only the question in between can make the next "Yes" unclear.
+      say("Okay");
       await page.sentence(4);
       await wait(10);
 
@@ -1107,6 +1109,86 @@ describe("Given a form that was read back to the user", () => {
       await requestNumber(4);
 
       expect(crm.actions).not.toContain("save");
+    });
+  });
+
+  describe("when the user says 'Save it' over a running action and then interrupts", () => {
+    it("then that 'Save it' does not save", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        calls(toolUse("highlight", { say: SAY, target: "lastName" })),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Save it" })),
+        replies("Shall I go on?"),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      await page.sentence(3);
+      await wait(10);
+      crm.actionMs = 150;
+
+      say("Okay");
+      await until(() => crm.actions.includes("highlight"));
+      say("Save it");
+      page.send({ type: "interrupt", spoken: "", approximate: false });
+      await requestNumber(4);
+
+      expect(crm.actions).not.toContain("save");
+    });
+  });
+
+  describe("when nothing confirmed a save and the user asks for it again", () => {
+    /** Runs a save nothing confirms, these actions, and then a save on a new "Save it". */
+    async function secondSave(...between: ReturnType<typeof toolUse>[]) {
+      const save = () => calls(toolUse("save_contact", { say: SAY, user_confirmation: "Save it" }));
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        save(),
+        calls(...between, toolUse("read_back", {})),
+        save(),
+        replies("Done."),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      await page.sentence(3);
+      await wait(10);
+      crm.storeFails = true;
+      say("Save it");
+      await requestNumber(3);
+      crm.storeFails = false;
+      // The save's sentence, one for each action, then the values and the question.
+      await page.sentence(6 + between.length);
+      await wait(10);
+
+      say("Save it");
+      await requestNumber(5);
+      return crm;
+    }
+
+    it("then the same form is not saved again, even after a new read-back", async () => {
+      const crm = await secondSave();
+
+      expect(crm.actions.filter((action) => action === "save")).toHaveLength(1);
+    });
+
+    it("then a changed form is not saved again either", async () => {
+      const crm = await secondSave(
+        toolUse("fill_form", { say: SAY, fields: { firstName: "Hanna" } }),
+      );
+
+      expect(crm.form.fields.firstName).toBe("Hanna");
+      expect(crm.actions.filter((action) => action === "save")).toHaveLength(1);
+    });
+
+    it("then a new form can be saved", async () => {
+      const crm = await secondSave(
+        toolUse("open_contacts", { say: SAY }),
+        toolUse("start_new_contact", { say: SAY }),
+        toolUse("fill_form", { say: SAY, fields: { lastName: "Bondar" } }),
+      );
+
+      expect(crm.saved.map((entry) => entry.contact.fields.lastName)).toEqual(["Bondar"]);
     });
   });
 
