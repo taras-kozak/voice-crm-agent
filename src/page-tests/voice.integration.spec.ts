@@ -754,6 +754,26 @@ describe("Given a call in which the agent has just asked a question", () => {
     });
   });
 
+  describe("when the user turned the microphone off and on in the middle of a word before it", () => {
+    it("then the question repeated later still reaches the server", async () => {
+      const { page, server: started } = await openPage();
+      await hear(page, "create", "interim");
+      await microphone(page).click();
+      await microphone(page).click();
+      await agentSpeaks(page, started, "s1", QUESTION);
+      await page.evaluate("window.speechStandIn.finish()");
+      await until(() => started.agents[0]?.received.includes("speech_done:s1:true") === true);
+      await new Promise((resolve) => {
+        setTimeout(resolve, AFTER_THE_TAIL_MS);
+      });
+
+      await hear(page, QUESTION, "final");
+
+      await received(page, started);
+      expect(userTexts(started)).toEqual([QUESTION, "marker"]);
+    });
+  });
+
   describe("when the user repeats the question more than a second later", () => {
     it("then it reaches the server: the guard no longer looks back", async () => {
       const { page, server: started } = await openPage();

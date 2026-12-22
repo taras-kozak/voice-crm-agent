@@ -193,7 +193,7 @@ function toggleMicrophone(): void {
     // Before the recording is gone.
     voice.finishTurn();
     stopListening();
-    voice.dropPending();
+    voice.runEnded();
     showMicrophone("off");
   } else {
     startListening();
