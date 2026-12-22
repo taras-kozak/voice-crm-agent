@@ -10,7 +10,8 @@
     "format:check": "oxfmt --check",
     "lint": "oxlint --type-aware --deny-warnings",
     "deps:check": "node scripts/check-dependency-specifiers.ts; specifiers=$?; knip --treat-config-hints-as-errors && exit $specifiers",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "spike:voice": "node scripts/voice-spike/serve.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.23.0",
