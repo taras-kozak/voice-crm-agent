@@ -2,7 +2,7 @@
 
 ### Requirement: Contact details come from the user
 
-`fill_form` SHALL NOT type an email address when no message of the user in this call holds anything like one: an "@", two words joined by a dot, or a word people say in an address ("dot", "com", "gmail"). It SHALL NOT type a phone number when their messages hold fewer than three digits or number words. In both cases nothing is typed, and the `tool_result` SHALL tell the model to ask for the detail. The value itself is not compared, because speech arrives misheard and the model repairs it. Emptying a field is always allowed.
+`fill_form` SHALL NOT type an email address when no message of the user in this call holds anything like one: an "@", two words joined by a dot, or a word people say in an address ("dot", "com", "gmail"), or "point" or "period" after "at" and a word. It SHALL NOT type a phone number when no message holds three digits or number words in a row, those of an email address left out. In both cases nothing is typed, and the `tool_result` SHALL tell the model to ask for the detail. The value itself is not compared, because speech arrives misheard and the model repairs it. Emptying a field is always allowed.
 
 #### Scenario: Address the user did not say
 
@@ -20,7 +20,12 @@
 
 The sentence the user hears before a save SHALL be built by the server from the values read from the form, with empty fields left out, so the user hears what the form holds and not what the model remembers. The agent SHALL have a `read_back` tool that reads the current form through the driver and sends that sentence for speech, and, once the page reported it as spoken, SHALL send a sentence of its own that asks "Shall I create this contact?". The session SHALL record the read-back as heard only when the page reported both sentences as complete: spoken to their end, or shown in the transcript because the browser could not speak them (`voice-interface`). When `read_back` is the last tool of a response, the agent SHALL wait for the user after that question and send the tools' results together with the user's answer, so no sentence of the model follows the question. A read-back the user interrupts while the form is still being read SHALL NOT be spoken or recorded, and one cut off while its values are spoken SHALL NOT be followed by the question. An empty form is said to be empty, and the user is not asked to save it.
 
-When the user has already heard exactly this form to its end, `read_back` SHALL ask only the question again; it SHALL read the values again when the model says that the user asked to hear them. An answer to the repeated question counts like an answer to the first.
+When the user has already heard exactly this form to its end, `read_back` SHALL ask only the question again; it SHALL read the values again when the model says that the user asked to hear them, or when the user since said something about the values: a refusal, a field or a digit. An answer to the repeated question counts like an answer to the first.
+
+#### Scenario: Correction the model did not make
+
+- **WHEN** the user heard the read-back, said "No, the last name is wrong", and the model calls `read_back` with the form unchanged
+- **THEN** the user hears all the values again before the question
 
 #### Scenario: Question asked again for the same form
 
@@ -60,10 +65,10 @@ The server SHALL decide in code whether a save may run, from the form's changes,
 2. The quote appears (ignoring case, punctuation and how "okay" is spelled) in a user message received after that read-back ended.
 3. That message is the latest user message.
 4. That message holds no question mark and no symbol such as an emoji.
-5. That message, and the quote too, gives plain permission: without case and punctuation it is made only of whole phrases from these lists, in this order, with at least one answer or request. Answers: "yes", "yeah", "yep", "yup", "sure", "of course", "definitely", "absolutely", "okay", "ok", "alright", "perfect", "correct", "right", "it's correct", "that's correct", "that's right", "that is correct", "that is right", "all correct", "that's all correct", "everything is correct", "looks good", "that looks good", "everything looks good", "sounds good", "confirm", "confirmed", "I confirm", "I agree", "agreed", "it's good", "it is correct", "it looks good", "everything is good", "you can", "you may", "you shall". Requests, each with an optional "please" before it, and an optional "now" before the first and after the last: "do it", "please do", "go for it", "go ahead", "save", "save it", "save the contact", "save this contact", "go ahead and save", "go ahead and save it", "go ahead and save the contact", "go ahead and create it", "go ahead and create the contact", "go ahead and create this contact", "go ahead and create", "go ahead and do it", "save contact", "save this", "save that", and any request of this rule after "you can", "you can go ahead and", "you may", "you shall", "you should", "I want you to", "I would like you to" or "let's"; and, no permission alone, "go on", "continue", "proceed", "create" or "add", and "create", "add" or "make" with "it", "this", "that", "him", "her", "this one", "contact", "the contact" or "this contact". Before the first request there may also be "and", "so" or "then", and after the last a wish to open or show the record ("and then open it"). Courtesy, no permission alone: "please", "thanks", "thank you", "nice", "great", "good", "very good", "cool", "fine"; all but "please" may also stand among the answers. A message that holds anything else, or these in another order ("Please correct"), is refused, and so is one that ends in "correct, please" or "right, please", which may ask for a change.
+5. That message, and the quote too, gives plain permission: without case and punctuation it is made only of whole phrases from these lists, in this order, with at least one answer or request. Answers: "yes", "yeah", "yep", "yup", "sure", "of course", "definitely", "absolutely", "okay", "ok", "alright", "perfect", "correct", "right", "it's correct", "that's correct", "that's right", "that is correct", "that is right", "all correct", "that's all correct", "everything is correct", "looks good", "that looks good", "everything looks good", "sounds good", "confirm", "confirmed", "I confirm", "I agree", "agreed", "it's good", "it's all correct", "it is correct", "it looks good", "everything is good". "You can", "you may" and "you shall" are answers too, but only courtesy may follow them: "You can correct" asks for a change. Requests, each with an optional "please" before it, and an optional "now" before the first and after the last: "do it", "please do", "go for it", "go ahead", "save", "save it", "save the contact", "save this contact", "go ahead and save", "go ahead and save it", "go ahead and save the contact", "go ahead and create it", "go ahead and create the contact", "go ahead and create this contact", "go ahead and create", "go ahead and do it", "save contact", "save this", "save that", and any of these, or a request to create the contact, after "you can", "you can please", "you can go ahead and", "you may", "you shall", "you should", "I want you to", "I would like you to", "I'd like you to" or "let's". A request to create the contact is "create", "create" with "it", "this", "that", "him", "her" or "this one", and "create", "add" or "make" with "contact", "the contact", "this contact", "a contact" or "a new contact". No permission alone are a request to create the contact, "go on", "continue", "proceed", "do that", "save him", "save her", and "add" or "make" with "it", "this", "that", "him", "her" or "this one"; after "you can" the last group is refused, since it can be about one more detail. Before the first request there may also be "and", "so" or "then", and after the last a wish to open or show the record ("and then open it"). Courtesy, no permission alone: "please", "thanks", "thank you", "nice", "great", "good", "very good", "cool", "fine", "all good", "that's fine", "it's fine"; all but "please" may also stand among the answers. A message that holds anything else, or these in another order ("Please correct"), is refused, and so is one that ends in "correct, please" or "right, please", which may ask for a change.
 6. That message holds the word "save" in the user's own consent (rule 8), or it answers the save question the read-back ends with: the user heard nothing of any sentence the agent sent for speech between that question and the message, and every user message received since the read-back ended gives plain permission or is a piece of the save question, returned by the microphone. A bare "yes" to anything else the agent asked, or an "okay" that follows a "no", is not permission to save.
 7. No save was tried since that message, and no interruption came after it: one confirmation allows one try. Otherwise the model is told to ask the user again, through a new read-back.
-8. Some of the message's consent is the user's own: an answer or a request that the agent did not say, nor any listed phrase inside it, since that read-back began ("The agent's own words are no confirmation").
+8. Some of the message's consent is the user's own: an answer or a request that the agent did not say, nor any listed phrase inside it, since that read-back began, or since its question was asked again ("The agent's own words are no confirmation").
 
 #### Scenario: Confirmed
 
@@ -74,6 +79,11 @@ The server SHALL decide in code whether a save may run, from the form's changes,
 
 - **WHEN** the read-back and its question were heard to their end, and the user then said "You can create", "Yes, you can create this contact" or "Yes, you shall"
 - **THEN** the driver saves the contact
+
+#### Scenario: One more detail begun
+
+- **WHEN** the user then said "I want you to add", "Let's continue" or "You can correct"
+- **THEN** the save is refused
 
 #### Scenario: Consent with a condition
 
@@ -178,3 +188,42 @@ Every tool that changes the screen SHALL require a `say` field: one short senten
 
 - **WHEN** the page never reports the end of the form's values, a sentence of 150 characters
 - **THEN** the save question follows 36 seconds after the values were sent
+
+### Requirement: The agent's own words are no confirmation
+
+A confirmation can be the agent's own voice, returned by the microphone. The question that ends a read-back SHALL be "Shall I create this contact?", which holds no word that counts as a confirmation. The Save check SHALL NOT count an answer or a request of a message when it, or a listed phrase inside it, is in a sentence the agent sent for speech from the read-back on, the read-back included; when only the question was asked again, from that question on. A word of such a sentence that sounds like a listed phrase SHALL count as that phrase, since the recognizer may write it so: "Wright" (also at the end of a name), "write" and "rite" as "right", "shore", "Shure" and "Schur" as "sure", "DeWitt" as "do it", "all right" and "Al Wright" as "alright", and "alright" as "all right". It SHALL refuse a message with nothing left to count, and the `tool_result` SHALL say that the message repeats the agent's own words and needs a new read-back. No refusal SHALL tell the model to ask for words that count as a confirmation, since the agent would say them first: every refusal SHALL say to ask through a new read-back. The system prompt SHALL tell the model never to ask whether to save itself and never to tell the user which words to say.
+
+#### Scenario: Part of the save question comes back as an echo
+
+- **WHEN** the read-back and its "Shall I create this contact?" were heard to their end, the page then sends `user_text` "create this contact", and the model calls `save_contact` with that quote
+- **THEN** the save does not run, and the `tool_result` says the message is not a confirmation
+
+#### Scenario: The agent's own words come back as a confirmation
+
+- **WHEN** the read-back was heard to its end, the agent then said "Say save it when you are ready", the page sends `user_text` "save it", and the model calls `save_contact` with `user_confirmation: "save it"`
+- **THEN** the save does not run, and the `tool_result` says the message repeats the agent's own words and needs a new read-back
+
+#### Scenario: Asking again after an unclear answer
+
+- **WHEN** the read-back was heard to its end, the user said "Save it later", and the model calls `save_contact` with `user_confirmation: "Save it"`
+- **THEN** the save does not run, and the `tool_result` tells the model to call `read_back` again and does not tell it to ask for "save it"
+
+#### Scenario: A value in the read-back comes back as a confirmation
+
+- **WHEN** the form's description holds "save it", the read-back and its question were heard to their end, the page then sends `user_text` "save it", and the model calls `save_contact` with that quote
+- **THEN** the save does not run, and the `tool_result` says the message repeats the agent's own words and needs a new read-back
+
+#### Scenario: A name that sounds like a word of consent
+
+- **WHEN** the form's last name is "Wright", the read-back and its question were heard to their end, the page then sends `user_text` "right", and the model calls `save_contact` with that quote
+- **THEN** the save does not run, and the `tool_result` says the message repeats the agent's own words and needs a new read-back; a "yes" from the user still saves
+
+#### Scenario: The user's own yes beside a word of the read-back
+
+- **WHEN** the form's description holds "Save the date for May", the read-back and its question were heard to their end, and the user says "Yes, save it"
+- **THEN** the driver saves the contact: the "yes" is the user's own
+
+#### Scenario: Echo of the question's last words before the yes
+
+- **WHEN** the read-back and its question were heard to their end, the page sends `user_text` "this contact" and then "Yes", and the agent said nothing in between
+- **THEN** the save is allowed

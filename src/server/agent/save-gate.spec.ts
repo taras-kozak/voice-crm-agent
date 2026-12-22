@@ -135,6 +135,26 @@ describe("checkSave", () => {
   });
 
   it.each([
+    "I want you to add",
+    "I would like you to add",
+    "I want you to add her",
+    "You should add",
+    "Let's add",
+    "Yes, add",
+    "You can add it",
+    "You can correct",
+    "Yes, you can correct",
+    "You may correct",
+    "Let's continue",
+    "You can go on",
+    "You should continue",
+    "You can continue",
+    "Let's proceed",
+  ])("refuses %j, which goes on with the contact and does not ask to save it", (said) => {
+    expect(reasonFor(afterReadBack(said), said)).toBe("not_a_confirmation");
+  });
+
+  it.each([
     "What happens next?",
     "Shall I save it?",
     "How do I save it?",
@@ -185,6 +205,15 @@ describe("checkSave", () => {
   it.each([
     "Yes",
     "yeah go on",
+    "Um, yes",
+    "Yes, create a contact",
+    "Yes, you can create a contact",
+    "Yes, that's fine",
+    "Yes, do that",
+    "Yes, all good",
+    "Yes, save her",
+    "Yes, it's all correct",
+    "I'd like you to save it",
     "Yep.",
     "Yup",
     "Sure",

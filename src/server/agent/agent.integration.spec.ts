@@ -1549,7 +1549,12 @@ describe("Given a form that was read back to the user", () => {
   });
 
   describe("when the model reads back a form the user has already heard", () => {
-    async function readTwice(second: Record<string, unknown>) {
+    /** `sentences`: how many the agent has said when it asks for the second time. */
+    async function readTwice(
+      second: Record<string, unknown>,
+      sentences: number,
+      between = "Hmm, one moment",
+    ) {
       const model = new ScriptedModel(
         calls(toolUse("read_back", {})),
         calls(toolUse("read_back", second)),
@@ -1561,8 +1566,8 @@ describe("Given a form that was read back to the user", () => {
       say("That's everything");
       await page.sentence(3);
       await wait(10);
-      say("Hmm, one moment");
-      await page.sentence(second["whole_form_again"] === true ? 5 : 4);
+      say(between);
+      await page.sentence(sentences);
       await wait(10);
       say("Yes, you shall");
       await requestNumber(4);
@@ -1570,14 +1575,20 @@ describe("Given a form that was read back to the user", () => {
     }
 
     it("then only the question is asked again, and a yes to it saves", async () => {
-      const { crm, said } = await readTwice({});
+      const { crm, said } = await readTwice({}, 4);
 
       expect(said.filter((text) => text.includes(ANNA.lastName))).toHaveLength(1);
       expect(crm.saved).toHaveLength(1);
     });
 
     it("then all of it is read again when the user asked to hear it", async () => {
-      const { said } = await readTwice({ whole_form_again: true });
+      const { said } = await readTwice({ whole_form_again: true }, 5);
+
+      expect(said.filter((text) => text.includes(ANNA.lastName))).toHaveLength(2);
+    });
+
+    it("then all of it is read again after a correction the model did not make", async () => {
+      const { said } = await readTwice({}, 5, "No, the last name is wrong");
 
       expect(said.filter((text) => text.includes(ANNA.lastName))).toHaveLength(2);
     });

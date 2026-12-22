@@ -11,7 +11,7 @@ import type { Logger } from "../log.ts";
 import { describeApiError } from "../model-api.ts";
 import type { EndReason } from "../protocol.ts";
 import { crmDataBlock } from "./crm-text.ts";
-import { unheardDetails } from "./heard-details.ts";
+import { questionsValues, unheardDetails } from "./heard-details.ts";
 import {
   afterFallback,
   type ContentBlock,
@@ -145,8 +145,10 @@ interface SaveQuestion {
   values: Sentence;
   /** The form's version those values came from. */
   formVersion: number;
-  /** How many sentences the agent had said before those values. */
+  /** How many sentences the agent had said before those values, or before the repeated question. */
   sentencesBefore: number;
+  /** How many messages the user had sent before those values were read. */
+  messagesBefore: number;
 }
 
 interface ToolUse {
@@ -986,7 +988,8 @@ class ContactAgent implements CallAgent {
       !wholeAgain &&
       last?.formVersion === formVersion &&
       last.values.end?.complete === true &&
-      last.values.text === readBackSentence(read.form)
+      last.values.text === readBackSentence(read.form) &&
+      !this.gate.userMessages.slice(last.messagesBefore).some(questionsValues)
     ) {
       // The user heard exactly this: only the question is asked again.
       const saidBefore = this.said.length;
@@ -1001,6 +1004,7 @@ class ContactAgent implements CallAgent {
       );
     }
     const sentencesBefore = this.said.length;
+    const messagesBefore = this.gate.userMessages.length;
     const values = this.say(readBackSentence(read.form));
     if (isEmptyForm(read.form)) {
       return { text: "The form is empty, and the user was told so. There is nothing to save yet." };
@@ -1019,6 +1023,7 @@ class ContactAgent implements CallAgent {
       values,
       formVersion,
       sentencesBefore,
+      messagesBefore,
     };
     return describeForm(
       `The form was read aloud to the user, and then they were asked "${SAVE_QUESTION}". The form holds:`,

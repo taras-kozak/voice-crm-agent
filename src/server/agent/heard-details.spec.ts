@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { unheardDetails } from "./heard-details.ts";
+import { questionsValues, unheardDetails } from "./heard-details.ts";
 
 const EMAIL = { emailAddress: "anna.testenko@example.com" };
 const PHONE = { phoneNumber: "+1 555 0100" };
@@ -18,20 +18,55 @@ describe("unheardDetails", () => {
     "anna dot testenko at example dot com",
     "Then dog and example.com",
     "her name, underscore, one, at gmail",
+    "anna at yahoo",
+    "anna at example point com",
   ])("takes %j for an address, misheard or not", (said) => {
     expect(unheardDetails(EMAIL, ["Create a contact", said])).toEqual([]);
   });
 
-  it("names a phone number when the user gave no digits", () => {
-    expect(unheardDetails(PHONE, ["Add one phone, please"])).toEqual(["phone number"]);
+  it.each(["At this point, add her email", "That's a good point, add an email"])(
+    "does not take %j for an address",
+    (said) => {
+      expect(unheardDetails(EMAIL, [said])).toEqual(["email address"]);
+    },
+  );
+
+  it.each([
+    "Add one phone, please",
+    "Create a new one. Oh, wait, one moment",
+    "her email is anna1990@example.com",
+  ])("does not take %j for a phone number", (said) => {
+    expect(unheardDetails(PHONE, [said])).toEqual(["phone number"]);
   });
 
-  it.each(["555 0100", "five five five, oh one hundred"])("takes %j for a number", (said) => {
-    expect(unheardDetails(PHONE, [said])).toEqual([]);
-  });
+  it.each(["555 0100", "five five five, oh one hundred", "fifty fifty twelve twenty"])(
+    "takes %j for a number",
+    (said) => {
+      expect(unheardDetails(PHONE, [said])).toEqual([]);
+    },
+  );
 
   it("has nothing against emptying a field, or against other fields", () => {
     expect(unheardDetails({ emailAddress: "", phoneNumber: "" }, ["Remove both"])).toEqual([]);
     expect(unheardDetails({}, [])).toEqual([]);
   });
+});
+
+describe("questionsValues", () => {
+  it.each([
+    "No, the last name is wrong",
+    "It isn't right",
+    "Change it to Kovalenko",
+    "Her email is anna@example.com",
+    "Yes, the phone is 555 0100",
+  ])("takes %j for more than a yes", (said) => {
+    expect(questionsValues(said)).toBe(true);
+  });
+
+  it.each(["Yes, please create this contact for me", "You can go on", "Hmm, okay then"])(
+    "takes %j for no doubt",
+    (said) => {
+      expect(questionsValues(said)).toBe(false);
+    },
+  );
 });

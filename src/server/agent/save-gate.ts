@@ -79,10 +79,10 @@ const ANSWERS = [
   "it is correct",
   "it looks good",
   "everything is good",
-  "you can",
-  "you may",
-  "you shall",
+  "its all correct",
 ];
+/** Whole answers to "Shall I create this contact?", so nothing but thanks may follow them. */
+const LEAVE = ["you can", "you may", "you shall"];
 /** Whole phrases that tell the agent to go on with the save. */
 const PLAIN_REQUESTS = [
   "do it",
@@ -110,37 +110,63 @@ const PLAIN_REQUESTS = [
  * read-back's question, and "create the contact" or "add it" is how the recognizer may mishear
  * it.
  */
-const WEAK_REQUESTS = [
-  "go on",
-  "continue",
-  "proceed",
+const CREATE_REQUESTS = [
   "create",
-  "add",
   ...["create", "add", "make"].flatMap((verb) =>
-    ["it", "this", "that", "him", "her", "this one", "contact", "the contact", "this contact"].map(
+    ["contact", "the contact", "this contact", "a contact", "a new contact"].map(
       (object) => `${verb} ${object}`,
     ),
   ),
+  ...["it", "this", "that", "him", "her", "this one"].map((object) => `create ${object}`),
 ];
-/** "You can save it", "I want you to save it": the same request as a whole sentence. */
+const WEAK_REQUESTS = [
+  ...CREATE_REQUESTS,
+  "go on",
+  "continue",
+  "proceed",
+  "do that",
+  "save him",
+  "save her",
+  ...["add", "make"].flatMap((verb) =>
+    ["it", "this", "that", "him", "her", "this one"].map((object) => `${verb} ${object}`),
+  ),
+];
+/**
+ * "You can save it", "I want you to create it": the same request as a whole sentence. Not "you can
+ * add it" or "let's continue": those can be about one more detail, or the talk.
+ */
 const LEADS = [
   "you can",
+  "you can please",
   "you can go ahead and",
   "you may",
   "you shall",
   "you should",
   "i want you to",
   "i would like you to",
+  "id like you to",
   "lets",
 ];
 const REQUESTS = [
   ...PLAIN_REQUESTS,
   ...LEADS.flatMap((lead) =>
-    [...PLAIN_REQUESTS, ...WEAK_REQUESTS].map((request) => `${lead} ${request}`),
+    [...PLAIN_REQUESTS, ...CREATE_REQUESTS].map((request) => `${lead} ${request}`),
   ),
 ];
 /** Said around a permission; none of them is one. */
-const COURTESY = ["thanks", "thank you", "nice", "great", "good", "very good", "cool", "fine"];
+const COURTESY = [
+  "thanks",
+  "thank you",
+  "nice",
+  "great",
+  "good",
+  "very good",
+  "cool",
+  "fine",
+  "all good",
+  "thats fine",
+  "its fine",
+];
 /** What the user may ask for in the same breath, after the save. */
 const NEXT_STEP =
   "(?:(?:and )?(?:then )?(?:please )?(?:open|show)(?: me)? (?:it|the record|this record|the contact|her record|his record) )?";
@@ -167,7 +193,7 @@ const anyOf = (phrases: string[]) => `(?:${phrases.join("|")})`;
 const PERMISSION = new RegExp(
   "^(?!.*\\b(?:correct|right) please $)" +
     `(?:${anyOf([...ANSWERS, ...COURTESY])} )*` +
-    `(?:(?:(?:and|so|then|now) )?(?:(?:please )?${anyOf([...REQUESTS, ...WEAK_REQUESTS])} )+(?:now )?${NEXT_STEP})?` +
+    `(?:${anyOf(LEAVE)} |(?:(?:and|so|then|now) )?(?:(?:please )?${anyOf([...REQUESTS, ...WEAK_REQUESTS])} )+(?:now )?${NEXT_STEP})?` +
     `(?:${anyOf(["please", ...COURTESY])} )*$`,
 );
 /** The same without an answer or a full request: no permission alone. */
@@ -206,9 +232,9 @@ const SPELLED_OK = /(?<![\p{L}\p{N}])o(?:\.\s?|[\s-])k(?![\p{L}\p{N}])/giu;
 
 /** The words as the lists of phrases write them; the recognizer spells "okay" in several ways. */
 function plainWords(text: string): string[] {
-  return wordsOf(text.replaceAll(SPELLED_OK, "ok")).map((word) =>
-    word === "ok" ? "okay" : word.replaceAll("'", ""),
-  );
+  return wordsOf(text.replaceAll(SPELLED_OK, "ok"))
+    .filter((word) => word !== "um" && word !== "uh")
+    .map((word) => (word === "ok" ? "okay" : word.replaceAll("'", "")));
 }
 
 /** A sentence of the agent as its own words, and as the recognizer may write them. */
@@ -258,7 +284,7 @@ export function permits(text: string): boolean {
 function ownConsent(message: string, agentSentences: readonly string[]): string[] {
   const said = plainWords(message);
   const spoken = agentSentences.flatMap(heardAs);
-  const phrases = [...ANSWERS, ...REQUESTS].filter((phrase) =>
+  const phrases = [...ANSWERS, ...LEAVE, ...REQUESTS].filter((phrase) =>
     containsSequence(said, plainWords(phrase)),
   );
   const agents = phrases.filter((phrase) =>
@@ -287,7 +313,7 @@ function refuse(reason: RefusalReason): SaveDecision {
  * 5. it is plain permission: answers, requests and courtesy from the lists, in that order, and
  *    nothing else; the quote is too;
  * 6. some of its consent is nothing the agent said, or that sounds like what it said, since that
- *    read-back began;
+ *    read-back began, or since its question was asked again;
  * 7. that consent asks for the save itself ("save"), or it answers the read-back's save question: the
  *    agent said nothing after that question, and every user message since is plain permission
  *    or a piece of the question, returned by the microphone.
