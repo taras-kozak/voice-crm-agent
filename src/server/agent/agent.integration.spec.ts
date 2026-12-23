@@ -1178,10 +1178,12 @@ describe("Given a form that was read back to the user", () => {
       expect(String(result?.["content"])).toContain(crm.saved[0]?.id);
     });
 
-    it("then the model learns where the next contact starts, since the browser left the list", async () => {
+    it("then the model learns that the record needs no opening, and where the next contact starts", async () => {
       const { result } = await answerAndSave("Yes, save it", "Yes, save it");
 
-      expect(toldBeforeData(String(result?.["content"]))).toContain("open_contacts");
+      const told = toldBeforeData(String(result?.["content"]));
+      expect(told).toContain("open_record");
+      expect(told).toContain("open_contacts");
     });
   });
 
