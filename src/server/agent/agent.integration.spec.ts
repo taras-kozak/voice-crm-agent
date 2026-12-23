@@ -1204,7 +1204,7 @@ describe("Given a form that was read back to the user", () => {
       await page.sentence(3);
       await wait(10);
       say("Yes, save it");
-      await until(() => crm.actions.includes("save"));
+      await until(() => crm.saveClicked);
 
       say("And add another contact");
       await requestNumber(4);
