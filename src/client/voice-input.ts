@@ -432,9 +432,7 @@ export class VoiceInput {
       isInterim: turn.interim !== "",
       waitsForEnd: false,
     };
-    if (!record) {
-      utterance.words = heard;
-    } else if (recorded === undefined) {
+    if (recorded === undefined) {
       this.useHeard(utterance);
     }
     if (turn.interim !== "" || recorded !== undefined) {
@@ -656,7 +654,7 @@ export class VoiceInput {
         this.sendText(sent);
       }
     }
-    if (this.permittedAt !== permittedAt && (this.outgoing.length > 0 || this.turn?.holdsAgent)) {
+    if (this.permittedAt !== permittedAt && (this.outgoing.length > 0 || this.turn !== undefined)) {
       this.holdSave();
     }
     this.reportWaiting();

@@ -771,6 +771,25 @@ describe("Given the microphone tells when the user is silent", () => {
     expect(wordsAndStops()).toEqual(["yes save it", "but change the name"]);
   });
 
+  it("sends a permission at once when the browser ended it before its recording failed", async () => {
+    await saidAndSent("yes save it");
+    voice.final("yes save it", startedAt);
+    await answer(0, undefined);
+
+    expect(wordsAndStops()).toEqual(["yes save it"]);
+  });
+
+  it('stops a permission that leaves after the browser showed a "but"', async () => {
+    await saidAndSent("yes save it");
+    await answer(0, undefined);
+    await pass(1200);
+    await pass(200, true);
+    voice.interim("yes save it but", startedAt);
+    await pass(650);
+
+    expect(wordsAndStops()).toEqual(["yes save it", "stop"]);
+  });
+
   it("sends that permission when the browser never ends it", async () => {
     await saidAndSent("yes save it");
     await answer(0, undefined);
