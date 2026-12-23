@@ -2522,6 +2522,23 @@ describe("Given a form the user has heard", () => {
       },
     );
 
+    it("then an account after a second try that opened the form goes to the new contact", async () => {
+      const { crm, requestNumber } = await answered(
+        "Drop it, make one for Petro Bondar at Janeville",
+        calls(
+          STARTS_PETRO,
+          toolUse("open_contacts", { say: SAY }),
+          STARTS_PETRO,
+          toolUse("select_account", { say: SAY, name: "Janeville" }),
+        ),
+        replies("Anything else?"),
+      );
+
+      await requestNumber(3);
+
+      expect(crm.form).toMatchObject({ fields: PETRO, accounts: ["Janeville"] });
+    });
+
     const SELECT_AMBIGUOUS: Action = ["select_account", { say: SAY, name: "Irving" }];
     it.each([
       ["an account the CRM does not have", SELECT_NOTHING],

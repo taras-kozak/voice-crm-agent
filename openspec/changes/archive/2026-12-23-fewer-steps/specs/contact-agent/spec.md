@@ -26,7 +26,7 @@
 
 ### Requirement: Failed change stops what depends on it
 
-When `start_new_contact`, `fill_form`, `select_account` or `clear_account` did not succeed, the agent SHALL NOT run a `read_back` or a `save_contact` that follows it in the same reply, since the form does not hold what the user asked for. A field that was not filled and an account that was not linked count as no success. After a `start_new_contact` that did not succeed, the agent SHALL NOT run a `fill_form`, `select_account` or `clear_account` of that reply either: they would change the contact still on the form. Their `tool_result` SHALL say why.
+When `start_new_contact`, `fill_form`, `select_account` or `clear_account` did not succeed, the agent SHALL NOT run a `read_back` or a `save_contact` that follows it in the same reply, since the form does not hold what the user asked for. A field that was not filled and an account that was not linked count as no success. After a `start_new_contact` that returned an error, and until one in the same reply starts the contact, the agent SHALL NOT run a `fill_form`, `select_account` or `clear_account` of that reply either: they would change the contact still on the form. Their `tool_result` SHALL say why.
 
 #### Scenario: Refused correction, then a save
 

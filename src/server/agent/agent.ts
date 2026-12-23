@@ -146,18 +146,6 @@ const CHANGES_VALUES: ReadonlySet<string> = new Set<ToolCall["name"]>([
   "clear_account",
 ]);
 
-/**
- * Whether an action is left out after a change in the same reply that failed. The user would hear
- * or save the old values. After a new contact that was not started, they would also change the
- * contact still on the form.
- */
-function isPointlessAfter(failedChange: string, name: string): boolean {
-  return (
-    ASKING_TOOLS.has(name) ||
-    (failedChange === "start_new_contact" && name !== failedChange && CHANGES_VALUES.has(name))
-  );
-}
-
 const LIMIT_SENTENCES: Partial<Record<EndReason, string>> = {
   idle: "I haven't heard anything for a while, so I'm ending the call.",
   duration: "This call has reached its time limit, so I'm ending it.",
@@ -814,18 +802,24 @@ class ContactAgent implements CallAgent {
   ): Promise<void> {
     // An action that did not report earlier may still drive the browser: wait for it first.
     await this.stalledTools;
-    const failedChanges: string[] = [];
+    let changeFailed = false;
+    let notStarted = false;
     for (const use of uses) {
       started.add(use.id);
+      const { name } = use;
+      // The user would hear or save the old values. While a new contact was not started, a change
+      // meant for it would also go to the contact still on the form.
+      const isPointless =
+        (changeFailed && ASKING_TOOLS.has(name)) ||
+        (notStarted && name !== "start_new_contact" && CHANGES_VALUES.has(name));
       const outcome: ToolOutcome =
-        !signal.aborted && failedChanges.some((change) => isPointlessAfter(change, use.name))
+        isPointless && !signal.aborted
           ? { text: CHANGE_FAILED, isError: true }
           : await this.runTool(use, signal);
-      if (
-        CHANGES_VALUES.has(use.name) &&
-        (outcome.isError === true || outcome.isPartial === true)
-      ) {
-        failedChanges.push(use.name);
+      const isError = outcome.isError === true;
+      changeFailed ||= CHANGES_VALUES.has(name) && (isError || outcome.isPartial === true);
+      if (name === "start_new_contact") {
+        notStarted = isError;
       }
       results.push({
         type: "tool_result",
