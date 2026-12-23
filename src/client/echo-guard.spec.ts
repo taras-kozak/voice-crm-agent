@@ -984,6 +984,25 @@ describe("when the user corrects a value and agrees at once", () => {
     expect(isEcho(echo, agent)).toBe(true);
   });
 
+  it("keeps a request that follows the end of the warning about several", () => {
+    const warning = speaking("The CRM already has a contact named Anna Testenko, and 1 more.");
+    const agent = { ...warning, knowsSimilar: true };
+
+    expect(isEcho("and 1 more create a new one", agent)).toBe(false);
+  });
+
+  it("cuts the warning about several off the answer when its count is a word", () => {
+    const agent = ended("The CRM already has a contact named Anna Testenko, and 1 more.", 300);
+
+    expect(
+      userWords("the CRM already has a contact named Anna Testenko and one more yes", agent),
+    ).toBe("yes");
+  });
+
+  it("lets 'one second' stop the agent while it reads a number with a 1", () => {
+    expect(interruptsAgent("hold on one second", speaking("Phone: +1 555 0199."))).toBe(true);
+  });
+
   it("cuts a warning whose name the browser misheard off the answer", () => {
     const warning = "The CRM already has a contact named Anna Testenko.";
     const agent = { ...ended(warning, 300), knowsSimilar: true };
