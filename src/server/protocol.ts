@@ -26,7 +26,15 @@ const clientMessageSchema = z.discriminatedUnion("type", [
     /** The API the key is for. Without it, Claude. */
     provider: z.enum(MODEL_PROVIDERS).optional(),
   }),
-  z.object({ type: z.literal("user_text"), text: z.string().trim().min(1).max(MAX_USER_TEXT) }),
+  z.object({
+    type: z.literal("user_text"),
+    text: z.string().trim().min(1).max(MAX_USER_TEXT),
+    /**
+     * The words cannot be the agent's voice, returned by the microphone: the user typed them, or
+     * they were heard when the agent had been silent for a while.
+     */
+    notEcho: z.boolean().optional(),
+  }),
   /** The user started talking over the agent; `spoken` is the part of the sentence they heard. */
   z.object({ type: z.literal("interrupt"), spoken: spokenText, approximate: z.boolean() }),
   /** Speech recognition is hearing something: words are on their way. */

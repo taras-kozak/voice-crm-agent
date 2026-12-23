@@ -1,5 +1,5 @@
 // What the user said about the contact's values. Speech arrives misheard, and repairing it is the
-// model's work, so nothing here compares a value: it only tells whether one was given or doubted.
+// model's work, so nothing here compares a value: it only tells whether one was given.
 
 /**
  * An address, or a word people say only in one. "Point" and "period" stand for a dot after "at"
@@ -46,36 +46,4 @@ export function unheardDetails(
 
 function holdsAddress(said: string): boolean {
   return WHOLE_ADDRESS.test(said) || (ADDRESS_SIGN.test(said) && !UNFINISHED_ADDRESS.test(said));
-}
-
-/** Words of agreement, courtesy and a request to save: none is a value, or names one. */
-export const AGREEING_WORDS: readonly string[] = (
-  "a absolutely agree agreed ahead all already alright and anyway approve approved can checked " +
-  "confirm confirmed contact contacts contract contracts correct could course create definitely done everything filled fine for go good great i id is it " +
-  "its ive just let lets like looks may me nice now of okay on perfect please proceed ready record " +
-  "right save seen so sounds sure thank thanks that thats the then this to very want well would " +
-  "yeah yep yes you yup"
-).split(" ");
-/** These say nothing about a value either, but can hold up a save. */
-const SMALL_TALK = new Set([
-  ...AGREEING_WORDS,
-  ...(
-    "continue cool do her him hmm hold later moment oh ok one open sec second shall should show " +
-    "uh um yet"
-  ).split(" "),
-]);
-/** "Correct it", "please correct": the user asks for a change. "That's correct" does not. */
-const ASKS_TO_CORRECT =
-  /\b(?:please|to|you|we|i|me|us|lets|can|could|should|shall|may) correct\b|\bcorrect (?:it|this|that|the)\b/u;
-const UH_UH = /\buh[\s-]+uh\b/iu;
-
-/** Whether a message can be about the values that were read: it holds more than a yes. */
-export function questionsValues(message: string): boolean {
-  const plain = message.toLowerCase().replaceAll(/['\u2019]/gu, "");
-  const words = plain.match(/[\p{L}\p{N}@]+/gu) ?? [];
-  return (
-    UH_UH.test(message) ||
-    ASKS_TO_CORRECT.test(plain) ||
-    words.some((word) => !SMALL_TALK.has(word))
-  );
 }

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { checkSave } from "../server/agent/save-gate.ts";
 import { readBackSentence, SAVE_QUESTION } from "../server/agent/read-back.ts";
 import {
   ECHO_SPAN_MS,
@@ -326,7 +325,7 @@ describe("when one result holds the agent's voice and the user's", () => {
     "never mind shall I create this contact okay",
     // "Email" is in the read-back, but not before the question.
     "email shall I create this contact yes",
-  ])("never leaves permission to save of %j", (result) => {
+  ])("sends all the words of %j to the model", (result) => {
     const sent = userWords(result, {
       speaking: undefined,
       ended: [
@@ -334,20 +333,8 @@ describe("when one result holds the agent's voice and the user's", () => {
         { text: SAVE_QUESTION, agoMs: 300 },
       ],
     });
-    const decision = checkSave(
-      {
-        formVersion: 1,
-        readBack: { formVersion: 1, userMessagesBefore: 0, agentSentencesBefore: 0 },
-        begun: undefined,
-        userMessages: [sent],
-        answersSaveQuestion: true,
-        knowsSimilar: false,
-        agentSentences: [READ_BACK, SAVE_QUESTION],
-      },
-      sent,
-    );
 
-    expect(decision.allowed).toBe(false);
+    expect(sent).toBe(result);
   });
 
   it("keeps a 'no' said before the question together with what follows it", () => {

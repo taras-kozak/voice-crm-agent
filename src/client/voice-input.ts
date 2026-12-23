@@ -3,6 +3,7 @@
 import type { ClientMessage } from "../server/protocol.ts";
 import {
   ECHO_SPAN_MS,
+  ECHO_TAIL_MS,
   interruptsAgent,
   isRequestOfUser,
   isShortAnswer,
@@ -99,7 +100,9 @@ export interface VoiceInputDeps {
    * there is one, `beforeSending` runs ahead of it: audio on a slow line holds up what follows.
    */
   recordedText(from: number, beforeSending: () => void): Promise<string | undefined> | undefined;
-  /** When the microphone last heard a sound; undefined when the page does not record it. */
+  /** Whether the page records the microphone. */
+  recording(): boolean;
+  /** When the microphone last heard a sound; undefined when it heard none, or is not recorded. */
   lastSound(): number | undefined;
 }
 
@@ -133,6 +136,8 @@ interface Turn {
   holdsAgent: boolean;
   /** The agent speaks on over words that can be its own: the text of their recording tells. */
   isUnsure: boolean;
+  /** Every word of it was first heard while no voice of the agent could be. */
+  isInSilence: boolean;
   /** The text of its recording up to this moment. */
   draft: { at: number; count: number; text: Promise<string | undefined> | undefined } | undefined;
   drafts: number;
@@ -192,6 +197,8 @@ interface Utterance {
   waitsForEnd: boolean;
   /** The agent has not been stopped for them. */
   isUnsure: boolean;
+  /** How many words the browser heard while no echo could arrive; 0 when one could. */
+  heardWithoutEcho: number;
 }
 
 export class VoiceInput {
@@ -230,7 +237,7 @@ export class VoiceInput {
   /** In the order they were said: a quick "yes" does not overtake the correction before it. */
   private outgoing: Utterance[] = [];
   private waiting: ReturnType<typeof setInterval> | undefined;
-  /** Whether the last message the server got permits a save: one on it can still be on its way. */
+  /** Whether a save is likely to follow the last message the server got, and can be on its way. */
   private permitted = false;
   /** Whether the agent warned of a contact like the one on the form. */
   private knowsSimilar = false;
@@ -299,6 +306,7 @@ export class VoiceInput {
     const turn = this.turnWith(words, since);
     turn.holdsAgent ||= interrupted;
     turn.isUnsure = false;
+    turn.isInSilence &&= this.isHeardInSilence(heardAt);
     if (stopsAgent) {
       this.holdAgent(turn);
     }
@@ -310,7 +318,11 @@ export class VoiceInput {
     turn.line.setText(wordsOfTurn(turn));
   }
 
-  final(result: string, heardAt: number | undefined): void {
+  final(
+    result: string,
+    heardAt: number | undefined,
+    isInSilence = this.isHeardInSilence(heardAt),
+  ): void {
     this.forgetLeftover(heardAt);
     // What follows words already sent was said after them, also when no interim result held it.
     const sentAt = (this.taken?.words ?? []).length === 0 ? undefined : this.taken?.at;
@@ -339,6 +351,7 @@ export class VoiceInput {
     const turn = this.turnWith(words, this.heardSince ?? sentAt);
     turn.holdsAgent ||= interrupted;
     turn.isUnsure = isUnsure || (turn.isUnsure && !interrupted);
+    turn.isInSilence &&= isInSilence;
     turn.final = join(turn.final, words);
     turn.interim = "";
     turn.changedAt = performance.now();
@@ -392,13 +405,14 @@ export class VoiceInput {
   sendTyped(text: string): void {
     this.sendNow();
     this.deps.transcript.add("user", text);
-    this.sendText(text);
+    this.sendText(text, true);
   }
 
-  private sendText(text: string): void {
-    // After any other message the server refuses to save on the permission before it.
+  /** `notEcho`: the words are surely the user's, also when the agent said the same ones. */
+  private sendText(text: string, notEcho: boolean): void {
+    // After another message the server no longer saves on the words before it.
     this.permitted = this.allowsSave(text);
-    this.deps.send({ type: "user_text", text });
+    this.deps.send({ type: "user_text", text, ...(notEcho ? { notEcho } : {}) });
   }
 
   /**
@@ -441,6 +455,7 @@ export class VoiceInput {
         known: 0,
         holdsAgent: false,
         isUnsure: false,
+        isInSilence: true,
         draft: undefined,
         drafts: 0,
       };
@@ -545,6 +560,7 @@ export class VoiceInput {
       isInterim: turn.interim !== "",
       waitsForEnd: false,
       isUnsure,
+      heardWithoutEcho: turn.isInSilence && this.soundSinceAgent() ? countWords(heard) : 0,
     };
     if (recorded === undefined) {
       this.useHeard(utterance);
@@ -766,9 +782,12 @@ export class VoiceInput {
     } else if (next !== undefined) {
       putBefore(next, missed.join(" "), utterance.until);
     } else if (this.turn === undefined) {
-      this.final(missed.join(" "), utterance.until);
+      // They belong to its result, which can have begun as an echo.
+      const isInSilence = utterance.heardWithoutEcho > 0 && this.isHeardInSilence(utterance.until);
+      this.final(missed.join(" "), utterance.until, isInSilence);
     } else {
       this.turn.final = join(missed.join(" "), this.turn.final);
+      this.turn.isInSilence = false;
       this.turn.line.setText(wordsOfTurn(this.turn));
     }
   }
@@ -786,7 +805,7 @@ export class VoiceInput {
   private sendReady(): void {
     let sentAny = false;
     while (this.outgoing[0]?.words !== undefined) {
-      const { line, words, isUnsure } = this.outgoing[0];
+      const { line, words, isUnsure, heardWithoutEcho } = this.outgoing[0];
       this.outgoing.shift();
       if (words === "") {
         line.remove();
@@ -798,7 +817,8 @@ export class VoiceInput {
         if (isUnsure) {
           this.bargeIn();
         }
-        this.sendText(sent);
+        // A recording's text with more words than that can hold the agent's.
+        this.sendText(sent, countWords(sent) <= heardWithoutEcho);
         sentAny = true;
       }
     }
@@ -923,7 +943,7 @@ export class VoiceInput {
     this.knowsSimilar = isKnown;
   }
 
-  /** Whether the server can save on these words. */
+  /** Whether a save is likely to follow these words. */
   private allowsSave(text: string): boolean {
     return this.isFormOpen && canSave(text, { knowsSimilar: this.knowsSimilar });
   }
@@ -953,6 +973,34 @@ export class VoiceInput {
       ...this.ended.map(({ whole }) => whole),
       ...(current === undefined ? [] : [current]),
     ].filter((sentence) => !known.has(sentence));
+  }
+
+  /**
+   * Whether a result was first heard when no echo could arrive any more: the whole of it, since
+   * the rest of an echo can follow words already sent. An unknown moment does not tell.
+   */
+  private isHeardInSilence(heardAt: number | undefined): boolean {
+    return (
+      heardAt !== undefined &&
+      this.deps.speaker.current === undefined &&
+      heardAt - this.agentEnd() > ECHO_TAIL_MS
+    );
+  }
+
+  /** When the agent's voice last stopped. */
+  private agentEnd(): number {
+    return this.ended.at(-1)?.at ?? -Infinity;
+  }
+
+  /**
+   * A slow recognizer can show an echo long after the voice. The microphone tells it from the user:
+   * it heard nothing since. Without a recording only the time of the words tells.
+   */
+  private soundSinceAgent(): boolean {
+    return (
+      !this.deps.recording() ||
+      (this.deps.lastSound() ?? -Infinity) - this.agentEnd() > ECHO_TAIL_MS
+    );
   }
 
   /** Whether the result begins with words that were heard before the agent's voice. */

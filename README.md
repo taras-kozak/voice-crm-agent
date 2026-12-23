@@ -109,15 +109,13 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   The sentence is spoken when the action starts, and the next action waits for it, for a limited
   time, so what you hear is what you see. Text a model writes between tool calls cannot be used
   for this: on this model it comes back as thinking, not as text.
-- **Save is decided in code, not by the model.** `save_contact` runs only if the user agreed in
-  their latest message, with no question and no correction in it, about the form as it is now. A
-  clear "please create the contact" counts as soon as the form is filled, because the user sees
-  it. A bare "yes" counts only after all the values were read aloud, as the answer to the server's
-  own "Shall I create this contact?". One agreement allows one try. A refusal goes back to the
-  model as an error, and the agent asks again. A form already heard is not read twice, unless the
-  user objected, and after a correction only the changed values are read. After a save the CRM did
-  not confirm, that form is never saved again: the contact may already exist. A refused save is
-  cheap; a wrong one is not.
+- **The model hears the consent, the code checks the facts.** Whether "come on, just create it"
+  is a yes is the model's to say, so no list of phrases stands between the user and the save. What
+  a model can get wrong without noticing is checked in code: `save_contact` runs only if the user
+  spoke after the form got its current values, the message is their latest one, and it is not the
+  agent's own voice. One agreement allows one try. A form the user already knows is not read again
+  unless they ask, and after a correction only the changed values are read. After a save the CRM
+  did not confirm, that form is never saved again: the contact may already exist.
 - **Say it all at once.** The browser cuts speech at every pause. The page waits 0.7 seconds of
   silence for the rest, and longer after "her email is". So "Create Anna Testenko, her email is
   ..., and save it" reaches the agent as one message. "Yes" and "no" do not wait. When the user
@@ -125,17 +123,18 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   and the agent asks. It does not compare the value: the read-back does that with the user.
 - **An interruption is honest.** The page stops the voice at once and reports how much of the
   sentence was spoken. The agent's history only grows: a note records what the user heard of its
-  answer, and the tool results say which actions ran. A bare "yes" counts for the Save check only
-  once the values were heard to the end.
+  answer, and the tool results say which actions ran.
 - **The agent's own voice is not the user.** The page opens the microphone with the computer's own
   sound taken out and gives that to the recognizer, which has no echo cancellation itself. For what
   still comes through, it compares each result with what the agent has just said. Results made of
   the agent's words are dropped, also with a name misheard, and when the user goes on after them,
   only the rest is taken. The agent stops for an answer such as "no" or "yes", for a clear request
   to create the contact, or for two words it did not say. Anything less waits for the text of the
-  recording. A short echo can still pass, so the Save check does not rely on this: words of consent
-  that the agent said itself since it last read the form or asked to save do not count, and the save
-  question holds none.
+  recording. A short echo can still pass, so the Save check does not rely on this: a message
+  that only repeats, word for word, what the agent has just said saves nothing, unless the user
+  typed it, or the page first heard it over a second after the
+  agent's voice, with a sound in the microphone since, or it is one word of the save
+  question, such as "create".
 - **CRM text is data.** The demo is shared, and its records are written by strangers. Text read
   from the CRM reaches the model inside a marked data block, cut to length. The tool list is
   fixed, the browser cannot navigate outside the CRM, and a record opens only by a well-formed id
@@ -170,7 +169,7 @@ The reasoning behind each, with the alternatives that were rejected, is in
   only. `pnpm check:live` tells in under a minute whether the driver still fits the demo.
 - **One workflow.** The agent creates a contact. It cannot edit one after Save: it says what was
   saved and that it cannot change it.
-- **English only**, for recognition, speech and the Save check's words.
+- **English only**, for recognition and speech.
 - **Response time is not measured yet.** The target is a first spoken sentence within 2 seconds
   of the user's last word; `pnpm check:agent` measures only the server's part of that, from
   the text it receives to the sentence it sends. The whole time, from the last word to

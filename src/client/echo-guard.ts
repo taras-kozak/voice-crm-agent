@@ -2,12 +2,7 @@
 // microphone. Browser speech recognition has no echo cancellation, so on speakers the
 // recognizer hears the agent too.
 import { SAVE_QUESTION } from "../server/agent/read-back.ts";
-import {
-  aboutThisContact,
-  asksToSave,
-  permits,
-  SOUNDS_LIKE_SHALL_I,
-} from "../server/agent/save-gate.ts";
+import { aboutThisContact, asksToSave, permits, SOUNDS_LIKE_SHALL_I } from "./request-words.ts";
 import { changesBetween } from "./taken-words.ts";
 
 /** "Mostly": at least this share of the words. */
@@ -462,7 +457,7 @@ function beginsAsEcho(text: string, agent: AgentSpeech): boolean {
  * name Shevchenko" corrects a read-back and stays whole. After a sentence has ended, its echo is
  * cut only when it holds most of the sentence, as a late echo does. Nothing is cut when that would
  * leave only permission to save and the part before it is not the agent's sentence word for word:
- * it can hold the user's "never mind", and the Save check has to see it.
+ * it can hold the user's "never mind", and the model has to see it.
  */
 export function userWords(result: string, agent: AgentSpeech): string {
   const whole = isEcho(result, agent) ? "" : result;
@@ -594,7 +589,7 @@ export function userWordsBegunInSilence(text: string, known: number, agent: Agen
   const own = tokensOf(userWords(rest, agent));
   const words = [...tokens.slice(0, known), ...own].join(" ");
   const echo = wordsOf(tokens.slice(known, tokens.length - own.length).join(" "));
-  // The Save check has to see what came with the permission: it can be a correction. A request to
+  // The model has to see what came with the permission: it can be a correction. A request to
   // create is often what the agent repeats, so there its exact words are cut.
   const canCorrect =
     permits(asRead(words, agent)) ||
@@ -676,7 +671,7 @@ function echoAfter(recorded: string, known: number, agent: AgentSpeech): number 
   return tokens.length;
 }
 
-/** Whether these words alone can save. The server reads them the same way. */
+/** Whether a save is likely to follow these words alone. */
 export function canSave(text: string, state: KnowsSimilar): boolean {
   const words = asRead(text, state);
   return permits(words) || asksToSave(words);

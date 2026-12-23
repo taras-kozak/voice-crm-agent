@@ -228,7 +228,7 @@ export class CallSession {
     switch (message.type) {
       case "user_text":
         this.armIdleTimer();
-        agent.userText(message.text);
+        agent.userText(message.text, message.notEcho === true);
         break;
       case "interrupt":
         this.armIdleTimer();

@@ -165,6 +165,7 @@ const voice = new VoiceInput({
   interrupt,
   send,
   recordedText: (from, beforeSending) => transcription?.textSince(from, beforeSending),
+  recording: () => transcription !== undefined && recorder.recording,
   lastSound: () => (transcription === undefined ? undefined : recorder.lastSound),
 });
 

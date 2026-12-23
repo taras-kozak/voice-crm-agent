@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { questionsValues, unheardDetails } from "./heard-details.ts";
+import { unheardDetails } from "./heard-details.ts";
 
 const EMAIL = { emailAddress: "anna.testenko@example.com" };
 const PHONE = { phoneNumber: "+1 555 0100" };
@@ -71,41 +71,5 @@ describe("unheardDetails", () => {
   it("has nothing against emptying a field, or against other fields", () => {
     expect(unheardDetails({ emailAddress: "", phoneNumber: "" }, ["Remove both"])).toEqual([]);
     expect(unheardDetails({}, [])).toEqual([]);
-  });
-});
-
-describe("questionsValues", () => {
-  it.each([
-    "No, the last name is wrong",
-    "It isn't right",
-    "Change it to Kovalenko",
-    "Her email is anna@example.com",
-    "Yes, the phone is 555 0100",
-    "Her surname is Testenko",
-    "Make it Testenko",
-    "I said Hanna",
-    "You misheard me",
-    "Uh-uh",
-    "Please correct",
-    "You can correct",
-    "Let's correct this",
-    "Correct it",
-  ])("takes %j for more than a yes", (said) => {
-    expect(questionsValues(said)).toBe(true);
-  });
-
-  it.each([
-    "Yes, please create this contact for me",
-    "You can go on",
-    "Hmm, okay then",
-    "Hold on",
-    "Cool, save her",
-    "That's correct",
-    "Yes, everything is correct, thanks",
-    "Correct, please save",
-    "Please create the contract",
-    "Please create the contacts",
-  ])("takes %j for no doubt", (said) => {
-    expect(questionsValues(said)).toBe(false);
   });
 });
