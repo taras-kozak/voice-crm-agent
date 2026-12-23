@@ -7,6 +7,7 @@ import {
   type TestServer,
   type TestServerOptions,
 } from "../testing/harness.ts";
+import { GeminiApiError } from "../model-api.ts";
 import { calls, HeldReply, replies, ScriptedModel, toolUse } from "../testing/scripted-model.ts";
 import { CRM_DATA_TAG } from "./crm-text.ts";
 import type { ContentBlock, HistoryMessage } from "./model.ts";
@@ -320,9 +321,12 @@ describe("Given a call that has just opened", () => {
   });
 
   describe("when the API answers a request with an error", () => {
-    /** What the user hears after an error with this status. */
-    async function heardAfter(status: number, key?: string): Promise<string | undefined> {
-      const error = new APIError(status, undefined, "refused", new Headers());
+    /** What the user hears after this error, or after a Claude API error with this status. */
+    async function heardAfter(answer: number | Error, key?: string): Promise<string | undefined> {
+      const error =
+        typeof answer === "number"
+          ? new APIError(answer, undefined, "refused", new Headers())
+          : answer;
       const { page, say } = await openCall(new ScriptedModel(error), { key });
       say("Create a contact");
       const { text } = await page.sentence(2);
@@ -348,6 +352,19 @@ describe("Given a call that has just opened", () => {
         expect(await heardAfter(status)).toBe(fault);
       },
     );
+
+    it("then a request Gemini cannot read is not blamed on the visitor's key, and an account it turns down is", async () => {
+      const fault = await heardAfter(500, VISITOR_KEY);
+      const refused = await heardAfter(403, VISITOR_KEY);
+
+      const unreadable = new GeminiApiError(400, "INVALID_ARGUMENT");
+      const turnedDown = new GeminiApiError(400, "FAILED_PRECONDITION");
+      expect(await heardAfter(unreadable, VISITOR_KEY)).toBe(fault);
+      expect(await heardAfter(turnedDown, VISITOR_KEY)).toBe(refused);
+      // The narrower reason of an INVALID_ARGUMENT: a key revoked during the call.
+      const revoked = new GeminiApiError(400, "API_KEY_INVALID");
+      expect(await heardAfter(revoked, VISITOR_KEY)).toBe(refused);
+    });
   });
 
   describe("when another model took over partway through a reply that asks for tools", () => {

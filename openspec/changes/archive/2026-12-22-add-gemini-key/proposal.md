@@ -20,7 +20,7 @@ None.
 
 - `call-session`: a visitor's key may be for Claude or Gemini; `GEMINI_MODEL` in the configuration.
 - `voice-interface`: the choice next to the key field.
-- `contact-agent`: the loop on Gemini.
+- `contact-agent`: the loop on Gemini, and what the agent says when a request fails.
 
 ## Impact
 

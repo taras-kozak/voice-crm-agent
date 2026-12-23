@@ -370,6 +370,7 @@ function startCall(): void {
   }
   ui.startCall.disabled = true;
   showStartMessage(undefined);
+  markKeyInvalid(false);
   setStatus("Connecting…");
   let answered = false;
   // Events of an earlier call's socket can still arrive while the next call opens: each

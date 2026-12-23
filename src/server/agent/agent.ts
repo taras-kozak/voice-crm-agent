@@ -84,7 +84,7 @@ const QUOTA_SPENT =
   "Sorry, I can't answer: this API key has reached its usage limit. Please try again later, or call with another key.";
 /** The API turned the visitor's key or account down: no credit, a spend limit, a region. */
 const KEY_REFUSED =
-  "Sorry, I can't answer: the model's provider refused the request made with your API key. Please check the key's credit and limits, or call with another key.";
+  "Sorry, I can't answer: the model's provider refused the request made with your API key. Please check the key's account, credit and limits, or call with another key.";
 const COULD_NOT_FINISH = "Sorry, I could not finish that step. Could you say that again?";
 /** For a reply without text: the actions before it may all have worked. */
 const WHAT_NEXT = "What would you like to do next?";
@@ -116,6 +116,8 @@ const LIMIT_SENTENCES: Partial<Record<EndReason, string>> = {
 };
 
 const KEY_REFUSED_STATUSES: ReadonlySet<number> = new Set([400, 401, 402, 403]);
+/** Gemini's name for a request it cannot read: our fault, whatever key it came with. */
+const REQUEST_MALFORMED = "INVALID_ARGUMENT";
 
 type Phase = "idle" | "requesting" | "tools" | "speaking" | "ended";
 
@@ -587,13 +589,13 @@ class ContactAgent implements CallAgent {
     const described = describeApiError(error);
     this.deps.log("model_error", { session: this.context.sessionId, ...described });
     this.phase = "idle";
-    this.say(this.failureSentence(described.status));
+    this.say(this.failureSentence(described));
     this.logTurn();
   }
 
   /** Trying again in a moment helps with a fault of the API, not with one of the visitor's key. */
-  private failureSentence(status: number): string {
-    if (this.context.visitorKey === undefined) {
+  private failureSentence({ errorType, status }: { errorType: string; status: number }): string {
+    if (this.context.visitorKey === undefined || errorType === REQUEST_MALFORMED) {
       return CANNOT_ANSWER;
     }
     if (status === 429) {
