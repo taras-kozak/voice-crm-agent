@@ -321,6 +321,102 @@ describe("Given a call that has just opened", () => {
     });
   });
 
+  describe("when the agent has filled a form that is not saved, and the user names another contact", () => {
+    const STARTS_PETRO = toolUse("start_new_contact", { say: SAY, fields: PETRO });
+
+    /** The agent fills the form with Anna and ends its turn; then the model answers with this. */
+    async function afterAnna(next: ReturnType<typeof calls>) {
+      const model = new ScriptedModel(
+        calls(toolUse("start_new_contact", { say: SAY, fields: ANNA })),
+        replies("Anything else?"),
+        next,
+        replies("What is next?"),
+      );
+      const call = await openCall(model);
+      call.say("The contact is Anna Kovalenko");
+      await call.page.sentence(3);
+      return { ...call, model };
+    }
+
+    it("then the next contact is started once the list was opened to drop the form", async () => {
+      const { model, crm, say, requestNumber } = await afterAnna(
+        calls(toolUse("open_contacts", { say: SAY }), STARTS_PETRO),
+      );
+
+      say("Drop it, the contact is Petro Bondar");
+      await requestNumber(4);
+
+      const results = resultsOf(lastMessage(model.requests[3]));
+      expect(results.map((result) => result["is_error"])).toEqual([undefined, undefined]);
+      expect(crm.form.fields).toMatchObject(PETRO);
+    });
+
+    it("then nothing is opened over the form when the page cannot be read", async () => {
+      const { model, crm, say, requestNumber } = await afterAnna(calls(STARTS_PETRO));
+      const before = changesOf(crm);
+      crm.readForm = () => Promise.resolve({ ok: false, error: "The CRM did not answer." });
+
+      say("The contact is Petro Bondar");
+      await requestNumber(4);
+
+      const [result] = resultsOf(lastMessage(model.requests[3]));
+      expect(result?.["is_error"]).toBe(true);
+      expect(changesOf(crm)).toEqual(before);
+      expect(crm.form.fields).toMatchObject(ANNA);
+    });
+  });
+
+  describe("when the model starts another contact after a save that nothing confirmed", () => {
+    it("then it learns something else than over a form that was simply not saved", async () => {
+      const startsPetro = () => calls(toolUse("start_new_contact", { say: SAY, fields: PETRO }));
+      const model = new ScriptedModel(
+        calls(toolUse("start_new_contact", { say: SAY, fields: ANNA })),
+        startsPetro(),
+        calls(toolUse("read_back", {})),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes" })),
+        startsPetro(),
+        replies("Shall I look for it?"),
+      );
+      const { page, crm, say, requestNumber } = await openCall(model);
+      crm.storeFails = true;
+      say("The contact is Anna Kovalenko");
+      // The greeting, the action, the values and the save question.
+      await page.sentence(4);
+
+      say("Yes");
+      await requestNumber(6);
+
+      const [notSaved] = resultsOf(lastMessage(model.requests[2]));
+      const [maybeStored] = resultsOf(lastMessage(model.requests[5]));
+      expect(crm.actions).toContain("save");
+      expect(notSaved?.["is_error"]).toBe(true);
+      expect(maybeStored?.["is_error"]).toBe(true);
+      expect(maybeStored?.["content"]).not.toEqual(notSaved?.["content"]);
+      expect(crm.form.fields).toMatchObject(ANNA);
+    });
+
+    it("then the contact is started when the browser already shows the new record", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("start_new_contact", { say: SAY, fields: ANNA }), toolUse("read_back", {})),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes" })),
+        calls(toolUse("start_new_contact", { say: SAY, fields: PETRO })),
+        replies("Anything else?"),
+      );
+      const { page, crm, say, requestNumber } = await openCall(model);
+      crm.save = () => {
+        crm.page = "record";
+        return Promise.resolve({ ok: false, reason: "unknown", error: "Not read back.", id: "c1" });
+      };
+      say("The contact is Anna Kovalenko");
+      await page.sentence(4);
+
+      say("Yes");
+      await requestNumber(4);
+
+      expect(crm.form.fields).toMatchObject(PETRO);
+    });
+  });
+
   describe("when the user stops the agent while it starts a contact", () => {
     const STARTS_ANNA = toolUse("start_new_contact", { say: SAY, fields: ANNA });
 
@@ -2399,6 +2495,44 @@ describe("Given a form the user has heard", () => {
   });
 
   describe("when a change in the model's reply is refused", () => {
+    it.each([
+      [
+        "another contact",
+        "an account",
+        STARTS_PETRO,
+        ["select_account", { say: SAY, name: "Janeville" }],
+      ],
+      ["another contact", "a value", STARTS_PETRO, ["fill_form", { say: SAY, fields: PETRO }]],
+    ] as const)(
+      "then after %s, %s for it in the same reply does not go to the contact on the form",
+      async (_change, _next, refused, [tool, input]) => {
+        const { crm, model, requestNumber } = await answered(
+          "Now one for Petro Bondar at Janeville",
+          calls(refused, toolUse(tool, input)),
+          replies("Shall I drop this one?"),
+        );
+
+        await requestNumber(3);
+
+        const results = resultsOf(lastMessage(model.requests[2]));
+        expect(results.map((result) => result["is_error"])).toEqual([true, true]);
+        expect(crm.form).toMatchObject({ fields: ANNA, accounts: [] });
+      },
+    );
+
+    it("then after an account the CRM does not have, the contact is not offered without it", async () => {
+      const { page, requestNumber } = await answered(
+        "They work at Nowhere",
+        calls(toolUse(...SELECT_NOTHING), toolUse("read_back", {})),
+        replies("I can't find that company."),
+      );
+
+      await requestNumber(3);
+
+      const questions = page.said().filter(({ text }) => text === SAVE_QUESTION);
+      expect(questions).toHaveLength(1);
+    });
+
     it.each([
       ["a correction", "a save", "No, it's Testenko, and save it", REFUSED_FILL, "save_contact"],
       ["a correction", "a read-back", "No, it's Testenko", REFUSED_FILL, "read_back"],

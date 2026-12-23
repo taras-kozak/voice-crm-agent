@@ -15,6 +15,8 @@ import { FILLED_ACTION, SAVE_QUESTION, SAVED_ACTION } from "./read-back.ts";
 export interface ToolOutcome {
   text: string;
   isError?: boolean;
+  /** Not an error, but a value the action was given is not on the form. */
+  isPartial?: boolean;
   /** A short line for the transcript, when the action changed something worth showing. */
   action?: string;
 }
@@ -88,6 +90,7 @@ export function describeFill(outcome: Extract<FillResult, { ok: true }>): ToolOu
   return {
     text: withData(parts.join(" "), { form: filledOf(outcome.form), notFilled: outcome.notFilled }),
     action: filled.length > 0 ? `${FILLED_ACTION} ${fieldNames(filled)}` : undefined,
+    isPartial: skipped.length > 0,
   };
 }
 
@@ -106,6 +109,7 @@ export function describeAccount(outcome: AccountOutcome): ToolOutcome {
         "No account matches that name, so nothing was changed. Call list_accounts to see the names, or ask the user. Linked now:",
         { accounts },
       ),
+      isPartial: true,
     };
   }
   const why =
@@ -117,6 +121,7 @@ export function describeAccount(outcome: AccountOutcome): ToolOutcome {
       offered,
       accounts,
     }),
+    isPartial: true,
   };
 }
 

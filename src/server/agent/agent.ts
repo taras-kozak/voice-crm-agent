@@ -117,8 +117,11 @@ const NEEDS_NEW_YES =
 const FORM_NOT_SAVED =
   "Nothing was opened: the form holds a contact that is not saved, and it still does. If the user means the same contact, use fill_form. If they mean another one, ask them whether to drop this one, and only when they agree call open_contacts, which discards it, and then start_new_contact.";
 
+const FORM_MAY_BE_STORED =
+  "Nothing was opened: save was clicked on the form on the screen and nothing confirmed it, so that contact may already be stored. Tell the user so. When they want another contact all the same, call open_contacts and then start_new_contact.";
+
 const CHANGE_FAILED =
-  "Not executed: an action before it in the same reply did not succeed, so the form does not hold what the user asked for. Deal with that first.";
+  "Not executed: an action before it in the same reply did not do all it was asked, so the form does not hold what the user asked for. Deal with that first.";
 
 const MAY_BE_STORED =
   "Save was not clicked again: it was clicked before and nothing confirmed it, so the contact may already be stored. Do not save this form again, whatever the user says. Tell the user, and offer to look for the contact: open_contacts first, then find_contacts. If it is not there, start_new_contact opens a form that can be saved.";
@@ -142,6 +145,18 @@ const CHANGES_VALUES: ReadonlySet<string> = new Set<ToolCall["name"]>([
   "select_account",
   "clear_account",
 ]);
+
+/**
+ * Whether an action is left out after a change in the same reply that failed. The user would hear
+ * or save the old values. After a new contact that was not started, they would also change the
+ * contact still on the form.
+ */
+function isPointlessAfter(failedChange: string, name: string): boolean {
+  return (
+    ASKING_TOOLS.has(name) ||
+    (failedChange === "start_new_contact" && name !== failedChange && CHANGES_VALUES.has(name))
+  );
+}
 
 const LIMIT_SENTENCES: Partial<Record<EndReason, string>> = {
   idle: "I haven't heard anything for a while, so I'm ending the call.",
@@ -799,15 +814,19 @@ class ContactAgent implements CallAgent {
   ): Promise<void> {
     // An action that did not report earlier may still drive the browser: wait for it first.
     await this.stalledTools;
-    let changeFailed = false;
+    const failedChanges: string[] = [];
     for (const use of uses) {
       started.add(use.id);
-      // The form still holds the old values: the user would hear or save those instead.
       const outcome: ToolOutcome =
-        changeFailed && !signal.aborted && ASKING_TOOLS.has(use.name)
+        !signal.aborted && failedChanges.some((change) => isPointlessAfter(change, use.name))
           ? { text: CHANGE_FAILED, isError: true }
           : await this.runTool(use, signal);
-      changeFailed ||= outcome.isError === true && CHANGES_VALUES.has(use.name);
+      if (
+        CHANGES_VALUES.has(use.name) &&
+        (outcome.isError === true || outcome.isPartial === true)
+      ) {
+        failedChanges.push(use.name);
+      }
       results.push({
         type: "tool_result",
         tool_use_id: use.id,
@@ -973,7 +992,7 @@ class ContactAgent implements CallAgent {
     }
     // Before the sentence, which would tell the user that another contact is being created.
     if (call.name === "start_new_contact" && (await this.holdsUnsaved())) {
-      return { text: FORM_NOT_SAVED, isError: true };
+      return { text: this.saveUnconfirmed ? FORM_MAY_BE_STORED : FORM_NOT_SAVED, isError: true };
     }
     if (call.name === "fill_form" || call.name === "start_new_contact") {
       const { emailAddress, phoneNumber } = call.input.fields ?? {};
@@ -1031,6 +1050,7 @@ class ContactAgent implements CallAgent {
     if (!opened.ok) {
       return failed(opened);
     }
+    this.unsavedForm = false;
     if (signal.aborted) {
       return { text: "The Contacts list is open, but no form was opened: the user interrupted." };
     }
@@ -1247,6 +1267,8 @@ class ContactAgent implements CallAgent {
     }
     if (outcome.reason === "unknown") {
       this.saveUnconfirmed = true;
+      // With an id the browser shows the new record: the form is gone.
+      this.unsavedForm &&= outcome.id === undefined;
       this.deps.log("save_unconfirmed", {
         session: this.context.sessionId,
         ...(outcome.id === undefined ? {} : { id: outcome.id }),

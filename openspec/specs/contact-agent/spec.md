@@ -261,7 +261,7 @@ The agent SHALL call the model with streaming and a tool definition for each dri
 
 ### Requirement: New contact in one step
 
-`start_new_contact` SHALL take the contact's details the user has given so far, and SHALL open the Contacts list, open an empty form and type those details, without a request to the model in between, since the user waits in silence for each. The page SHALL get the opened form and the filled fields as two actions. A call with details SHALL be refused unless it holds both the first and the last name, each empty when the user has not said it; an empty one SHALL NOT be typed. When the form on the screen holds values that are not saved, it SHALL open nothing, SHALL leave them as they are and SHALL NOT say its sentence. The `tool_result` SHALL then name `fill_form` for the same contact, and `open_contacts`, which discards the form, for another one once the user agreed. An empty form, or one the browser has left, SHALL NOT stop it. The model SHALL be told to ask for every action it can already decide on in one reply.
+`start_new_contact` SHALL take the contact's details the user has given so far, and SHALL open the Contacts list, open an empty form and type those details, without a request to the model in between, since the user waits in silence for each. The page SHALL get the opened form and the filled fields as two actions. A call with details SHALL be refused unless it holds both the first and the last name, each empty when the user has not said it; an empty one SHALL NOT be typed. When the form on the screen holds values that are not saved, it SHALL open nothing, SHALL leave them as they are and SHALL NOT say its sentence. The `tool_result` SHALL then name `fill_form` for the same contact, and `open_contacts`, which discards the form, for another one once the user agreed. After a save that nothing confirmed it SHALL say instead that the contact may be stored. An empty form, or one the browser has left, SHALL NOT stop it. The model SHALL be told to ask for every action it can already decide on in one reply.
 
 #### Scenario: Name in the first words
 
@@ -283,14 +283,19 @@ The agent SHALL call the model with streaming and a tool definition for each dri
 - **WHEN** the user interrupted after the form had opened and before its first field was typed, and the model calls `start_new_contact` again
 - **THEN** the form is opened and filled
 
-### Requirement: No read-back or save after a failed change
+### Requirement: Failed change stops what depends on it
 
-When `start_new_contact`, `fill_form`, `select_account` or `clear_account` did not succeed, the agent SHALL NOT run a `read_back` or a `save_contact` that follows it in the same reply, since the form does not hold what the user asked for. Their `tool_result` SHALL say why.
+When `start_new_contact`, `fill_form`, `select_account` or `clear_account` did not succeed, the agent SHALL NOT run a `read_back` or a `save_contact` that follows it in the same reply, since the form does not hold what the user asked for. A field that was not filled and an account that was not linked count as no success. After a `start_new_contact` that did not succeed, the agent SHALL NOT run a `fill_form`, `select_account` or `clear_account` of that reply either: they would change the contact still on the form. Their `tool_result` SHALL say why.
 
 #### Scenario: Refused correction, then a save
 
 - **WHEN** the form holds "Kovalenko", the user says "No, it's Testenko, and save it", and the reply holds a `fill_form` that is refused and a `save_contact`
 - **THEN** nothing is saved, and the model gets both results
+
+#### Scenario: Details of a contact that was not started
+
+- **WHEN** the form holds "Kovalenko", not saved, and the reply holds a `start_new_contact` for "Bondar" and a `select_account`
+- **THEN** no account is linked to "Kovalenko"
 
 ### Requirement: A reply waits while the user goes on speaking
 
