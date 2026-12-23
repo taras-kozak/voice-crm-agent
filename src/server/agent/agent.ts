@@ -28,6 +28,7 @@ import {
   OPENED_FORM_ACTION,
   readBackSentence,
   SAVE_QUESTION,
+  similarName,
   similarSentence,
 } from "./read-back.ts";
 import { checkSave, permits, type SaveGateState } from "./save-gate.ts";
@@ -266,6 +267,8 @@ class ContactAgent implements CallAgent {
   private lastReading: Reading | undefined;
   /** The ids of the contacts like this one that the user has been told about. */
   private readonly knownSimilar = new Set<string>();
+  /** The sentence about such contacts, until it is known whether the user heard which one. */
+  private toldSimilar: { sentence: Sentence; existing: readonly ContactSummary[] } | undefined;
   /** The question whether to save, asked last. */
   private saveQuestion: Sentence | undefined;
   /** How many messages the user had sent when it was asked. */
@@ -311,6 +314,8 @@ class ContactAgent implements CallAgent {
     if (this.phase === "ended") {
       return;
     }
+    // The page reports what was heard of a sentence before the words that cut it off.
+    this.learnSimilar();
     this.gate.userMessages.push(text);
     this.gate.agentSentences = [...this.said];
     this.consentStands = true;
@@ -945,6 +950,7 @@ class ContactAgent implements CallAgent {
         // What the user heard was about the contact they leave.
         this.heardForm = undefined;
         this.knownSimilar.clear();
+        this.toldSimilar = undefined;
         this.gate.knowsSimilar = false;
         this.lastReading = undefined;
       }
@@ -1135,12 +1141,15 @@ class ContactAgent implements CallAgent {
     this.readings.add(this.saveQuestion);
   }
 
-  /** Asks about a form the user knows. What was said before that is no echo of the answer. */
-  private askAgain(): void {
+  /**
+   * Asks about a form the user knows. What was said before that, or before the sentence that leads
+   * to the question, is no echo of the answer.
+   */
+  private askAgain(agentSentencesBefore = this.said.length): void {
     this.gate.readBack = {
       formVersion: this.gate.formVersion,
       userMessagesBefore: this.gate.userMessages.length,
-      agentSentencesBefore: this.said.length,
+      agentSentencesBefore,
     };
     this.askToSave();
     this.confirmFrom = this.saveQuestion;
@@ -1193,23 +1202,40 @@ class ContactAgent implements CallAgent {
     if (existing.length === 0 || signal.aborted) {
       return false;
     }
+    const sentencesBefore = this.said.length;
     const told = this.say(similarSentence(existing));
+    this.toldSimilar = { sentence: told, existing };
     this.reading = told;
     await this.previousSentenceEnded(signal);
     this.reading = undefined;
-    if (heardNothingOf(told)) {
+    if (signal.aborted) {
+      // What was heard of it is reported after the interruption: `learnSimilar` looks then.
       return false;
     }
-    // Cut off by "yes, create it": the user knows, and must not be told again.
+    this.knowSimilar(existing);
+    // The name in it can come back as an answer: "Wright" as "right".
+    this.askAgain(sentencesBefore);
+    return true;
+  }
+
+  /** Cut off by "yes, create it" after the name: the user knows, and must not be told again. */
+  private learnSimilar(): void {
+    const told = this.toldSimilar;
+    const end = told?.sentence.end;
+    if (told === undefined || end === undefined) {
+      return;
+    }
+    if (end.complete || end.spoken.startsWith(similarName(told.existing))) {
+      this.knowSimilar(told.existing);
+    }
+  }
+
+  private knowSimilar(existing: readonly ContactSummary[]): void {
     for (const { id } of existing) {
       this.knownSimilar.add(id);
     }
     this.gate.knowsSimilar = true;
-    if (signal.aborted) {
-      return false;
-    }
-    this.askAgain();
-    return true;
+    this.toldSimilar = undefined;
   }
 
   /** A save that throws may have clicked already, so its outcome is not known. */

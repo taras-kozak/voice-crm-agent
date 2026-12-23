@@ -1626,6 +1626,120 @@ describe("Given a form that was read back to the user", () => {
       expect(crm.saved).toHaveLength(1);
     });
 
+    it("then words for another contact mean nothing on the next form", async () => {
+      const { crm, say, requestNumber } = await givenTold(
+        calls(
+          toolUse("cancel_form", { say: SAY }),
+          toolUse("start_new_contact", { say: SAY }),
+          toolUse("fill_form", { say: SAY, fields: { lastName: "Testenko" } }),
+        ),
+        replies("Done."),
+        saves("Create a new contact"),
+        replies("Which one?"),
+      );
+      say("Start again");
+      await requestNumber(4);
+      await wait(20);
+
+      say("Create a new contact");
+      await requestNumber(6);
+
+      expect(crm.actions.filter((action) => action === "save")).toHaveLength(1);
+    });
+
+    it("then the name in the warning, returned by the microphone, is no yes", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        saves("Yes"),
+        saves("Right"),
+        replies("Sorry?"),
+      );
+      const { crm, say, page, requestNumber } = await openCall(model);
+      crm.page = "create";
+      Object.assign(crm.form.fields, { firstName: "Anna", lastName: "Wright" });
+      crm.saved.push({ id: "c0000000000000009", contact: structuredClone(crm.form) });
+      say("That's everything");
+      await page.sentence(3);
+      await wait(10);
+      say("Yes");
+      await page.sentence(6);
+      await wait(10);
+
+      say("Right");
+      await requestNumber(4);
+
+      expect(crm.saved).toHaveLength(1);
+    });
+
+    describe("and the user cuts the warning off with a request", () => {
+      const REQUEST = "Please create the contact";
+
+      /** The page speaks nothing by itself until the warning is cut off. */
+      async function givenWarning() {
+        const model = new ScriptedModel(
+          calls(toolUse("read_back", {})),
+          saves("Yes"),
+          saves(REQUEST),
+          replies("Done."),
+        );
+        const call = await openCall(model, { manualSpeech: true });
+        const { crm, page, say } = call;
+        withAnnaOnTheForm(crm);
+        crm.saved.push({ id: "c0000000000000009", contact: structuredClone(crm.form) });
+        say("That's everything");
+        page.heard((await page.sentence(2)).id);
+        page.heard((await page.sentence(3)).id);
+        await wait(10);
+        say("Yes");
+        page.heard((await page.sentence(4)).id);
+        const warning = await page.sentence(5);
+        const cutOff = (spoken: string) => {
+          const heard = { spoken, approximate: false };
+          page.send({ type: "interrupt", ...heard });
+          page.send({ type: "speech_done", id: warning.id, complete: false, ...heard });
+          page.autoSpeak = true;
+          say(REQUEST);
+        };
+        const warnings = () => page.said().filter(({ text }) => text === warning.text).length;
+        return { ...call, warning, warnings, cutOff };
+      }
+
+      it.each(["", "The CRM already"])(
+        "then after %j the user is told again, and nothing is saved",
+        async (spoken) => {
+          const { crm, warnings, cutOff } = await givenWarning();
+
+          cutOff(spoken);
+          await until(() => warnings() === 2);
+          await wait(20);
+
+          expect(crm.saved).toHaveLength(1);
+        },
+      );
+
+      it("then after the name the contact is created, and the warning is not repeated", async () => {
+        const { crm, warning, warnings, cutOff } = await givenWarning();
+        const name = `${ANNA.firstName} ${ANNA.lastName}`;
+
+        cutOff(warning.text.slice(0, warning.text.indexOf(name) + name.length));
+        await until(() => crm.saved.length === 2);
+
+        expect(warnings()).toBe(1);
+      });
+
+      it("then a request typed before the warning was heard does not count", async () => {
+        const { crm, page, say, warning, warnings } = await givenWarning();
+
+        say(REQUEST);
+        page.autoSpeak = true;
+        page.heard(warning.id);
+        await until(() => warnings() === 2);
+        await wait(20);
+
+        expect(crm.saved).toHaveLength(1);
+      });
+    });
+
     it("then the same 'Yes' does not click Save twice", async () => {
       const model = new ScriptedModel(
         calls(toolUse("read_back", {})),

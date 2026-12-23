@@ -485,6 +485,22 @@ describe("checkSave", () => {
       },
     );
 
+    it.each(["create a new one", "Create a new contact", "Create another contact"])(
+      "refuses %j when the agent has just offered it",
+      (said) => {
+        const state = { ...afterReadBack(said), knowsSimilar: true };
+        const agentSentences = [...state.agentSentences, `I can ${said}, or open the other one.`];
+
+        expect(reasonFor({ ...state, agentSentences }, said)).not.toBe("allowed");
+      },
+    );
+
+    it("refuses to save when the user first wants to approve the contact", () => {
+      const said = "I would like to approve the contact, then create it";
+
+      expect(reasonFor(overValues(said), said)).not.toBe("allowed");
+    });
+
     it("refuses a request the agent itself has just said", () => {
       const said = "Please create the contact";
       const state = overValues(said);

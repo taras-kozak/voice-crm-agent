@@ -103,7 +103,8 @@ export class Recorder {
       }
     });
     if (keepsSound) {
-      await this.record(stream);
+      // Not awaited: the recognizer needs only the track, and hears nothing until it has it.
+      this.record(stream).catch(() => undefined);
     }
   }
 

@@ -30,6 +30,8 @@ export interface ListenerEvents {
   /** A run ended: words that were shown and never became final are gone. */
   runEnded(): void;
   failed(reason: ListenerFailure): void;
+  /** A run began: from now on words are heard. */
+  listening(): void;
 }
 
 /** Where the recognizer listens instead of opening the microphone itself. */
@@ -129,6 +131,7 @@ export class Listener {
   }
 
   private run(): void {
+    const track = this.source?.track;
     const recognition = new this.Recognition();
     recognition.continuous = true;
     recognition.interimResults = true;
@@ -144,12 +147,13 @@ export class Listener {
       }
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
         this.fail("blocked");
-      } else if (event.error === "audio-capture") {
+      } else if (event.error === "audio-capture" && track === undefined) {
         this.fail("no_microphone");
       } else if (event.error === "network") {
         this.lostService = true;
       }
-      // Anything else ("no-speech", "aborted") ends the run; `onend` decides.
+      // Anything else ("no-speech", "aborted") ends the run; `onend` decides. So does the loss of a
+      // track: the next run takes the one that replaces it, or opens the microphone itself.
     };
     recognition.onend = () => {
       if (this.recognition === recognition) {
@@ -162,7 +166,6 @@ export class Listener {
     this.heard = false;
     this.firstHeard = new Map();
     try {
-      const track = this.source?.track;
       if (track === undefined) {
         recognition.start();
       } else {
@@ -170,7 +173,9 @@ export class Listener {
       }
     } catch {
       this.fail("failing");
+      return;
     }
+    this.events.listening();
   }
 
   private ended(): void {

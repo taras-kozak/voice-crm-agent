@@ -178,6 +178,9 @@ const listener =
             recorder.stop();
             showMicrophone(reason);
           },
+          listening: () => {
+            showMicrophone("on");
+          },
         },
         canRecord(navigator)
           ? {
@@ -190,14 +193,14 @@ const listener =
       );
 
 /** The microphone button and the line next to it. "idle": no call, so nothing to turn on. */
-function showMicrophone(state: "idle" | "on" | "off" | ListenerFailure): void {
+function showMicrophone(state: "idle" | "opening" | "on" | "off" | ListenerFailure): void {
   if (listener === undefined) {
     ui.microphone.disabled = true;
     ui.microphoneReason.textContent = MICROPHONE.unsupported;
     return;
   }
   ui.microphone.disabled = state === "idle";
-  ui.microphone.setAttribute("aria-pressed", String(state === "on"));
+  ui.microphone.setAttribute("aria-pressed", String(state === "on" || state === "opening"));
   ui.microphoneReason.textContent = state === "idle" || state === "on" ? "" : MICROPHONE[state];
 }
 
@@ -223,11 +226,9 @@ function stopListening(): void {
 }
 
 function startListening(): void {
+  // Before the start, which can begin or fail at once and show that.
+  showMicrophone("opening");
   listener?.start();
-  // A start that failed at once has already shown why.
-  if (listener === undefined || listener.on) {
-    showMicrophone("on");
-  }
 }
 
 /**

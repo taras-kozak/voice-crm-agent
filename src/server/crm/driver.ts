@@ -491,13 +491,10 @@ export class EspoDriver implements CrmDriver {
     known: ReadonlySet<string>,
   ): Promise<SaveOutcome> {
     let outcome = await this.saveOutcome();
-    if (
-      outcome?.kind === "duplicate" &&
-      !signal.aborted &&
-      outcome.existing.every(({ id }) => known.has(id))
-    ) {
-      await this.saveAnyway();
-      outcome = await this.saveOutcome();
+    if (outcome?.kind === "duplicate" && outcome.existing.every(({ id }) => known.has(id))) {
+      if (await this.saveAnyway(signal)) {
+        outcome = await this.saveOutcome();
+      }
     }
     if (outcome === undefined) {
       return {
@@ -886,11 +883,24 @@ export class EspoDriver implements CrmDriver {
     return { ok: true, id, stored, differences: compareSnapshots(form, stored) };
   }
 
-  /** Tells the duplicate dialog to create the contact beside the existing ones. */
-  private async saveAnyway(): Promise<void> {
+  /**
+   * Tells the duplicate dialog to create the contact beside the existing ones. False when it did
+   * not: the button cannot be pressed, or the user interrupted while the cursor moved to it.
+   */
+  private async saveAnyway(signal: AbortSignal): Promise<boolean> {
     const create = this.page.locator('.modal-dialog button[data-name="save"]');
-    await this.click(create);
+    try {
+      await this.point(create);
+      await create.click({ trial: true });
+    } catch {
+      return false;
+    }
+    if (signal.aborted) {
+      return false;
+    }
+    await create.click();
     await create.waitFor({ state: "hidden" });
+    return true;
   }
 
   /** The dialog stands before the record is created, so failing to close it is no `unknown`. */
