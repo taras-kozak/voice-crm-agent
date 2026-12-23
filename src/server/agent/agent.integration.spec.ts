@@ -1662,6 +1662,28 @@ describe("Given a form that was read back to the user", () => {
       expect(crm.saved).toHaveLength(2);
     });
 
+    it("then a second similar contact that turns up later is the one the user is told about", async () => {
+      const { crm, say, page, told, requestNumber } = await givenTold(
+        calls(toolUse("fill_form", { say: SAY, fields: { description: "Met in May" } })),
+        replies("Done."),
+        saves("Now you can create the contact."),
+      );
+      const another = structuredClone(crm.form);
+      another.fields.emailAddress = "tetiana.testenko@example.com";
+      crm.saved.push({ id: "c0000000000000008", contact: another });
+      say("Add the description Met in May");
+      await requestNumber(4);
+      await wait(20);
+      const before = page.said().length;
+
+      say("Now you can create the contact.");
+      const warning = await page.sentence(before + 2);
+
+      expect(warning.text).toContain("tetiana.testenko@example.com");
+      expect(warning.text).not.toBe(told.text);
+      expect(crm.saved).toHaveLength(2);
+    });
+
     it("then another new contact with that name is warned about again", async () => {
       const { crm, say, requestNumber } = await givenTold(
         calls(

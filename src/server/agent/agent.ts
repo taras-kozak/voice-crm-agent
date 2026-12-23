@@ -1195,10 +1195,12 @@ class ContactAgent implements CallAgent {
 
   /** Whether the user was told that the CRM has contacts like this one, and asked what to do. */
   private async askAboutSimilar(
-    existing: readonly ContactSummary[],
+    listed: readonly ContactSummary[],
     signal: AbortSignal,
   ): Promise<boolean> {
     await this.previousSentenceEnded(signal);
+    // Naming one the user knows would hide the new one behind "1 more like it".
+    const existing = listed.filter(({ id }) => !this.knownSimilar.has(id));
     if (existing.length === 0 || signal.aborted) {
       return false;
     }
