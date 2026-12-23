@@ -16,6 +16,10 @@ The page knows what the agent said and when, so the echo guard stays in one plac
 
 Samples are cut at any moment and need no container. An utterance of five seconds is 160 KB. `MediaRecorder` output is smaller but cannot be cut in the middle.
 
+### A recording holds a whole utterance, or none is made
+
+A text of half an utterance looks right and replaces the browser's whole one. So the page records only when it knows that the utterance began after the previous one became final. Two that become final in one result share one recording and are sent as one.
+
 ### Desktop only
 
 On phones the recognizer and a recording take the microphone from each other.
@@ -26,3 +30,5 @@ On phones the recognizer and a recording take the microphone from each other.
 - [The free tier's limits for this model are not published] → a refused request falls back to the browser's words.
 - [An echo the browser mishears after a "yes", with no other message since, stops what the agent is doing, and uses the "yes" up] → the agent asks again; a save that overtakes a correction would be worse.
 - [A "yes, save it" with one more word that only the browser heard ("so yes save it") is sent as the browser heard it, and the save is refused] → the agent asks again; the extra word could have been a refusal.
+- [The user goes on speaking while an utterance becomes final] → the next one is sent as the browser heard it, and its first words can also stand at the end of the recording before it, so the agent can get them twice. Words that repeat are better than words that are lost, and the read-back lets the user hear a wrong value before the save.
+- [An echo the browser misheard becomes final in one result with the user's "yes, save it"] → the two are sent as one and the save is refused once; the agent asks again.

@@ -14,7 +14,7 @@ let sent: ClientMessage[];
 let lines: { text: string; removed: boolean }[];
 let voice: VoiceInput;
 /** The recordings asked for: from when, and what answers them. None are made while undefined. */
-let recordings: { from: number; answer: (text: string) => void }[] | undefined;
+let recordings: { from: number; answer: (text: string | undefined) => void }[] | undefined;
 let speaker: { speaking: boolean; current: string | undefined };
 
 beforeEach(() => {
@@ -194,6 +194,7 @@ describe("Given what the user says is written down from a recording", () => {
     voice.final("create a contact", heardAt);
     voice.final("the last name is Teslanco", heardAt + 1000);
     voice.interim("", performance.now());
+    expect(lines.map(({ text }) => text)).toEqual(["create a contact the last name is Teslanco"]);
 
     recordings?.[0]?.answer("Create a contact. The last name is Testenko.");
     await vi.advanceTimersByTimeAsync(0);
@@ -202,12 +203,15 @@ describe("Given what the user says is written down from a recording", () => {
     expect(wordsAndStops()).toEqual(["Create a contact. The last name is Testenko."]);
   });
 
-  it("compares the recording with both utterances of one result", async () => {
+  it.each([
+    ["the recording lacks the second", "Save it."],
+    ["the recording gets no text", undefined],
+  ])("keeps both utterances of one result when %s", async (_title, text) => {
     voice.final("save it", performance.now());
     voice.final("no wait", performance.now());
     voice.interim("", performance.now());
 
-    recordings?.[0]?.answer("Save it.");
+    recordings?.[0]?.answer(text);
     await vi.advanceTimersByTimeAsync(0);
 
     expect(wordsAndStops()).toEqual(["save it no wait"]);
