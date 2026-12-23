@@ -1,7 +1,9 @@
 // What the page does with the words the recognizer hears: drop the agent's own echo, stop the
 // agent when the user talks over it, show the words and send the final ones to the server.
+import { permits } from "../server/agent/save-gate.ts";
 import type { ClientMessage } from "../server/protocol.ts";
 import {
+  beginsAsEcho,
   ECHO_SPAN_MS,
   interruptsAgent,
   isSilent,
@@ -31,12 +33,16 @@ function tokensOf(text: string): string[] {
   return text.split(/\s+/).filter((token) => token !== "");
 }
 
-/** Whether both begin with the same words, as far as the shorter one goes. */
-function beginAlike(some: string[], others: string[]): boolean {
+/**
+ * Whether both begin with the same words, as far as the shorter one goes. The last known word may
+ * have been written before it was said to its end ("test" for "Testenko").
+ */
+function beginAlike(tokens: string[], known: string[]): boolean {
   const bare = (token: string) => token.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "");
-  return some.every((token, at) => {
-    const other = others[at];
-    return other === undefined || bare(token) === bare(other);
+  const settled = known.length > MIN_WORDS_BEFORE_ECHO ? known.slice(0, -1) : known;
+  return settled.every((word, at) => {
+    const token = tokens[at];
+    return token === undefined || bare(token) === bare(word);
   });
 }
 
@@ -104,6 +110,8 @@ export class VoiceInput {
     const words = this.wordsOfUser(text, agent);
     if (isSilent(agent)) {
       this.heardInSilence = tokensOf(text);
+    } else if (!beganInSilence) {
+      this.heardInSilence = [];
     }
     if (words === "") {
       // What an earlier version of these words showed is not the user's either.
@@ -191,15 +199,24 @@ export class VoiceInput {
     );
   }
 
-  /** The user's own words in a result: those heard before the agent's voice are not its echo. */
+  /**
+   * The user's own words in a result. Those heard before the agent's voice are not its echo, and
+   * neither is what follows them, unless it begins like a sentence of the agent: "save it but
+   * change the last name" must not become "save it".
+   */
   private wordsOfUser(text: string, agent: AgentSpeech): string {
     if (isSilent(agent) || !this.beganInSilence(text)) {
       return userWords(text, agent);
     }
     const tokens = tokensOf(text);
-    const known = tokens.slice(0, this.heardInSilence.length);
     const rest = tokens.slice(this.heardInSilence.length).join(" ");
-    return [...known, ...tokensOf(userWords(rest, agent))].join(" ");
+    if (!beginsAsEcho(rest, agent)) {
+      return text;
+    }
+    const known = tokens.slice(0, this.heardInSilence.length);
+    const words = [...known, ...tokensOf(userWords(rest, agent))].join(" ");
+    // The Save check has to see what came with the permission: it can be a correction.
+    return permits(words) ? text : words;
   }
 
   /** What the agent said, as seen when the words being recognized were first heard. */

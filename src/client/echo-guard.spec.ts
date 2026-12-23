@@ -286,6 +286,7 @@ describe("when one result holds the agent's voice and the user's", () => {
 
   it.each([
     ["The extension is 555.", "The phone is 555 0100.", "555 0199 please change it"],
+    ["The phone is 555.", "The phone is 555 0100.", "555 0199 please change it"],
     ["The home phone is 555 0100.", "The phone is 555.", "0199 please change it"],
     ["The phone is 555 0100.", "The work phone is 555.", "555 0199 please change it"],
   ])("compares a number with the sentence it repeats: %j, %j", (first, second, words) => {

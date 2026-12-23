@@ -239,6 +239,11 @@ function longestEchoStart(words: string[], sentences: string[][]): EchoStart | u
     .at(-1);
 }
 
+/** Whether the words begin like a sentence of the agent, as an echo that follows others does. */
+export function beginsAsEcho(text: string, agent: AgentSpeech): boolean {
+  return (longestEchoStart(wordsOf(text), sentencesOf(agent))?.length ?? 0) > 0;
+}
+
 /**
  * The user's own words in a result; "" when it is only the agent's voice coming back. One result
  * often holds the end of the agent's sentence and the user's answer to it: the agent's words are
