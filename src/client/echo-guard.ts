@@ -629,10 +629,12 @@ export function userWordsRecorded(
 function withoutOpening(browserHeard: string, agent: AgentSpeech, known: number): string {
   const tokens = tokensOf(browserHeard);
   const rest = wordsOf(tokens.slice(known).join(" "));
+  // What the agent had said before the known words cannot follow them.
+  const since = { ...agent, ended: agent.ended.filter(({ agoMs }) => agoMs === 0) };
   const isOpening =
     known > 0 &&
     rest.length < ECHO_START_WORDS &&
-    sentencesOf(agent).some((said) => rest.every((word, index) => word === said[index]));
+    sentencesOf(since).some((said) => rest.every((word, index) => word === said[index]));
   return isOpening ? tokens.slice(0, known).join(" ") : browserHeard;
 }
 
