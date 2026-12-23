@@ -36,6 +36,22 @@ const ANSWER_WORDS = new Set([
   "later",
 ]);
 
+/** Those of them that take a permission back. */
+const REFUSALS = new Set([
+  "no",
+  "nope",
+  "nah",
+  "incorrect",
+  "not",
+  "stop",
+  "wait",
+  "cancel",
+  "wrong",
+  "never",
+  "forget",
+  "later",
+]);
+
 /** The recognizer writes the agent's "I am" as "I'm", and the other way round. */
 const SHORT_FORMS = new Map([
   ["i'm", ["i", "am"]],
@@ -59,8 +75,14 @@ const ECHO_START_WORDS = 3;
 const MISHEARD_AT_START = 1;
 /** Fewer words than this beside the agent's own can be its voice, misheard. */
 const USER_WORDS = 2;
+const SHORT_ANSWER_WORDS = 2;
+/** A recording can hold this many words more than the browser heard: "contact for" for "contact". */
+const MORE_WORDS_RECORDED = 3;
 /** The voice can get this many words further than the part of a cut-off sentence reported. */
 const UNREPORTED_WORDS = 2;
+
+/** A recording begins this long before the first word the browser heard, at most. */
+export const RECORDING_LEAD_MS = 1500;
 
 interface EndedSentence {
   /** The sentence, or its spoken part if it was cut off. */
@@ -240,7 +262,7 @@ function longestEchoStart(words: string[], sentences: string[][]): EchoStart | u
 }
 
 /** Whether the words begin like a sentence of the agent, as an echo that follows others does. */
-export function beginsAsEcho(text: string, agent: AgentSpeech): boolean {
+function beginsAsEcho(text: string, agent: AgentSpeech): boolean {
   return (longestEchoStart(wordsOf(text), sentencesOf(agent))?.length ?? 0) > 0;
 }
 
@@ -317,6 +339,117 @@ function restStart(
     !IS_NUMBER.test(echo.next ?? "") &&
     number.join(" ") === echo.spoken.slice(echo.spoken.length - number.length).join(" ");
   return saidWhole ? end : start;
+}
+
+export function tokensOf(text: string): string[] {
+  return text.split(/\s+/).filter((token) => token !== "");
+}
+
+/**
+ * The user's own words in a result whose first words were heard before the agent's voice. Those
+ * are not its echo, and neither is what follows them, unless it begins like a sentence of the
+ * agent: "save it but change the last name" must not become "save it".
+ */
+export function userWordsBegunInSilence(text: string, known: number, agent: AgentSpeech): string {
+  const tokens = tokensOf(text);
+  const rest = tokens.slice(known).join(" ");
+  if (!beginsAsEcho(rest, agent)) {
+    return text;
+  }
+  const words = [...tokens.slice(0, known), ...tokensOf(userWords(rest, agent))].join(" ");
+  // The Save check has to see what came with the permission: it can be a correction.
+  return permits(words) ? text : words;
+}
+
+/**
+ * The user's words in the text of a recording. A recording begins a moment before the first word
+ * the browser heard, so it can open with the end of the agent's sentence, which `userWords` keeps
+ * as a correction. The browser's own version tells the two apart: it did not hear those words.
+ * The browser's version is used when only it holds a refusal, or when only permission to save is
+ * left and the recording lost words or a question mark: "don't save it" must not become "save it".
+ * `known` is how many of the first words the browser heard before the agent's voice: the recording
+ * begins with them too, though it can hold a few words more for them.
+ */
+export function userWordsRecorded(
+  recorded: string,
+  browserHeard: string,
+  agent: AgentSpeech,
+  known = 0,
+): string {
+  const text =
+    known === 0
+      ? withoutLeadIn(userWords(recorded, agent), browserHeard, agent)
+      : withoutEchoAfter(recorded, browserHeard, agent, known);
+  const refusalLost = refuses(browserHeard) && !refuses(text);
+  const wordsLost = wordsOf(text).length < wordsOf(browserHeard).length;
+  const doubtLost = wordsLost || browserHeard.includes("?");
+  const onlyPermissionLeft = doubtLost && permits(text) && !permits(browserHeard);
+  return refusalLost || onlyPermissionLeft ? browserHeard : text;
+}
+
+/**
+ * The recording without the echo after the known words. The browser's version went through the same
+ * rule: when it kept more words than the cut leaves, the cut took words of the user.
+ */
+function withoutEchoAfter(
+  recorded: string,
+  browserHeard: string,
+  agent: AgentSpeech,
+  known: number,
+): string {
+  const cut = userWordsBegunInSilence(recorded, echoAfter(recorded, known, agent), agent);
+  return wordsOf(cut).length < wordsOf(browserHeard).length ? recorded : cut;
+}
+
+/**
+ * Where a sentence of the agent begins after the known words, or the end when none does. Its first
+ * word has to be right: the echo's search forgives one, and that can be the user's last.
+ */
+function echoAfter(recorded: string, known: number, agent: AgentSpeech): number {
+  const tokens = tokensOf(recorded);
+  const firstWords = new Set(sentencesOf(agent).map(([first]) => first));
+  for (let at = known; at <= known + MORE_WORDS_RECORDED; at += 1) {
+    const rest = tokens.slice(at).join(" ");
+    const [first] = wordsOf(rest);
+    if (first !== undefined && firstWords.has(first) && beginsAsEcho(rest, agent)) {
+      return at;
+    }
+  }
+  return tokens.length;
+}
+
+function refuses(text: string): boolean {
+  return wordsOf(text).some((word) => REFUSALS.has(word) || word.endsWith("n't"));
+}
+
+function withoutLeadIn(text: string, browserHeard: string, agent: AgentSpeech): string {
+  // The recording holds nothing that was said before it.
+  const recordedToo = agent.ended.filter((sentence) => sentence.agoMs <= RECORDING_LEAD_MS);
+  const said = [...recordedToo.flatMap(wholeWordsOf), ...wordsOf(agent.speaking ?? "")];
+  const tokens = tokensOf(text);
+  let cut = 0;
+  while (cut < tokens.length && standsIn(wordsOf(tokens.slice(0, cut + 1).join(" ")), said)) {
+    cut += 1;
+  }
+  const leadIn = wordsOf(tokens.slice(0, cut).join(" "));
+  if (
+    cut === tokens.length ||
+    leadIn.length < USER_WORDS ||
+    mostlyIn(leadIn, wordsOf(browserHeard))
+  ) {
+    return text;
+  }
+  return tokens.slice(cut).join(" ");
+}
+
+/** An answer too short to gain from a better recognizer: it goes to the agent at once. */
+export function isShortAnswer(words: string): boolean {
+  const own = wordsOf(words);
+  return (
+    own.length > 0 &&
+    own.length <= SHORT_ANSWER_WORDS &&
+    own.every((word) => ANSWER_WORDS.has(word) || word === "please")
+  );
 }
 
 /**

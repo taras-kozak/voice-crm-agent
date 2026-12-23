@@ -21,7 +21,8 @@ open the full link again after a reload.
    the agent too.
 2. Press **Start call** and allow the microphone.
 3. Say who the contact is. Use **invented details only**: the CRM is a public demo that anyone
-   can read, speech recognition sends your audio to the browser's vendor, and your words and the
+   can read, speech recognition sends your audio to the browser's vendor (and to Google, on a
+   Gemini key), and your words and the
    CRM text the agent reads go to the model's API, Claude or Gemini.
 
 If the server has no Claude credential of its own, or its daily budget is spent, the page asks for
@@ -87,7 +88,8 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
 ```
 
 - **The page** (`src/client/`, plain TypeScript bundled by esbuild) does the listening and the
-  speaking with the browser's own speech recognition and synthesis. It shows the CRM on the left,
+  speaking with the browser's own speech recognition and synthesis. On a Gemini key, Gemini
+  writes down each utterance from its recording. It shows the CRM on the left,
   the transcript on the right (below it on a narrow window), and the call controls at the bottom.
 - **The server** (`src/server/`, Node running TypeScript directly) opens one Chromium context
   per call, logs in to the demo, and streams the browser's screen to the page as JPEG frames
@@ -131,8 +133,10 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   fixed, the browser cannot navigate outside the CRM, and a record opens only by a well-formed id
   that the CRM holds.
 - **Browser speech, not a speech service.** No extra paid service and no extra key for whoever
-  runs it. The cost is the limits below; a streaming speech-to-text service is the fallback if
-  browser speech cannot hold a call on speakers.
+  runs it. The browser mishears names and addresses, so on a visitor's Gemini key the final text
+  comes from Gemini, on the same key, and the browser's words are used when that fails. What
+  browser speech costs is under Limits; the next step, if it cannot hold a call on speakers, is a
+  streaming speech-to-text service.
 - **Local by default, and still guarded.** The server listens on `127.0.0.1`. Opening it to the
   network requires an access code. Either way it checks the `Origin` of every WebSocket, limits
   message sizes, starts a browser only on `start_call`, and caps calls: 2 at once, 2 minutes idle,
@@ -148,10 +152,11 @@ The reasoning behind each, with the alternatives that were rejected, is in
 - **Voice is meant for Chrome or Edge.** A browser without speech recognition falls back to
   typing, and one without speech synthesis shows the agent's sentences without speaking them.
   Safari has a recognition of its own, which was not tried.
-- **Headphones.** On speakers the echo guard does the work, tuned on the phrases of one call.
-- **Few runs with a real model.** One person has talked to the agent on a Gemini key. On Claude only
-  a scripted model has driven it so far. `pnpm check:agent` checks the agent's own words, on Claude
-  only, and has not been run.
+- **Headphones.** On speakers the echo guard does the work, tuned on the phrases of two calls by
+  one person.
+- **Few runs with a real model.** A contact was created and saved by voice on a Gemini key, in one
+  call. On Claude only a scripted model has driven the agent so far. `pnpm check:agent` checks the
+  agent's own words, on Claude only, and has not been run.
 - **A shared public demo.** It can reset its data, change its pages or be down. Invented details
   only. `pnpm check:live` tells in under a minute whether the driver still fits the demo.
 - **One workflow.** The agent creates a contact. It cannot edit one after Save: it says what was

@@ -1,6 +1,6 @@
 // Every message that crosses the call's WebSocket, in both directions. Messages from the page
-// are parsed with these schemas before anything else looks at them; screen frames travel the
-// other way as binary messages and are not listed here.
+// are parsed with these schemas before anything else looks at them. Binary messages are not
+// listed here: screen frames to the page, and the user's speech from it (`speech-audio.ts`).
 import { z } from "zod";
 
 import { MAX_ACCESS_CODE_LENGTH, MODEL_PROVIDERS, VISITOR_KEY_RULE } from "./start-call-limits.ts";
@@ -38,6 +38,8 @@ const clientMessageSchema = z.discriminatedUnion("type", [
     spoken: spokenText,
     approximate: z.boolean(),
   }),
+  /** The binary messages since the last one are an utterance: the page asks for its text. */
+  z.object({ type: z.literal("transcribe"), id: z.string().min(1).max(40) }),
   z.object({ type: z.literal("frame_ack") }),
   z.object({ type: z.literal("end_call") }),
 ]);
@@ -56,8 +58,13 @@ export type EndReason =
 export type ServerMessage =
   /** The call passed the checks; the CRM is still opening and nothing is routed yet. */
   | { type: "call_started" }
-  /** The CRM is open and the agent listens: from now on the page's text and interrupts count. */
-  | { type: "call_open" }
+  /**
+   * The CRM is open and the agent listens: from now on the page's text and interrupts count. With
+   * `transcribes`, the page may send speech and ask for its text.
+   */
+  | { type: "call_open"; transcribes: boolean }
+  /** The text of an utterance; none when it could not be written down. */
+  | { type: "transcribed"; id: string; text?: string }
   /** The link carries no access code, or a wrong one. */
   | { type: "denied" }
   | { type: "busy" }

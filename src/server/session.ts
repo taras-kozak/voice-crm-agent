@@ -11,7 +11,7 @@ import type { Config } from "./config.ts";
 import type { CrmCall, OpenCrm } from "./crm/call.ts";
 import { codeMatches, type CallSlots, type DailyBudget } from "./limits.ts";
 import type { Logger } from "./log.ts";
-import { messageText } from "./message-text.ts";
+import { messageBytes, messageText } from "./message-text.ts";
 import type { CheckKey } from "./model-api.ts";
 import {
   parseClientMessage,
@@ -21,6 +21,7 @@ import {
 } from "./protocol.ts";
 import type { ScreenStream } from "./screencast.ts";
 import { providerOfKey } from "./start-call-limits.ts";
+import { Transcriber, type Transcribe } from "./transcriber.ts";
 
 /** A connection that has not started a call after this long is closed. */
 const START_CALL_TIMEOUT_MS = 10_000;
@@ -52,6 +53,8 @@ export interface SessionDeps {
   budget: DailyBudget;
   claude: ClaudeAccess;
   checkGeminiKey: CheckKey;
+  /** Writes speech down on a visitor's Gemini key. */
+  transcribe: Transcribe;
   openCrm: OpenCrm;
   createAgent: CreateAgent;
   startCallTimeoutMs?: number;
@@ -92,6 +95,8 @@ export class CallSession {
   /** The page confirmed a frame before the stream that sent it was handed to the session. */
   private frameAckedEarly = false;
   private agent: CallAgent | undefined;
+  /** Only on a Gemini key: Claude does not take audio. */
+  private transcriber: Transcriber | undefined;
   private startTimer: NodeJS.Timeout | undefined;
   private idleTimer: NodeJS.Timeout | undefined;
   private durationTimer: NodeJS.Timeout | undefined;
@@ -143,6 +148,10 @@ export class CallSession {
     // `ws` still delivers messages while the closing handshake runs: a `start_call` in that
     // window would open a browser for a connection the server has already given up.
     if (this.socket.readyState !== this.socket.OPEN) {
+      return;
+    }
+    if (isBinary && this.state === "open" && this.transcriber !== undefined) {
+      this.transcriber.audio(messageBytes(data));
       return;
     }
     const parsed = isBinary
@@ -228,9 +237,21 @@ export class CallSession {
         this.armIdleTimer();
         agent.activity();
         break;
+      case "transcribe":
+        this.armIdleTimer();
+        this.transcribe(message.id);
+        break;
       case "speech_done":
         agent.speechDone(message.id, message.complete, message.spoken, message.approximate);
         break;
+    }
+  }
+
+  private transcribe(id: string): void {
+    if (this.transcriber === undefined) {
+      this.send({ type: "transcribed", id });
+    } else {
+      this.transcriber.finish(id);
     }
   }
 
@@ -329,8 +350,21 @@ export class CallSession {
       // The agent asked for the end while it was being created.
       return;
     }
+    if (visitorKey?.provider === "gemini") {
+      this.transcriber = new Transcriber({
+        transcribe: this.deps.transcribe,
+        key: visitorKey.key,
+        log: this.deps.log,
+        sessionId: this.id,
+        answer: (id, text) => {
+          this.send(
+            text === undefined ? { type: "transcribed", id } : { type: "transcribed", id, text },
+          );
+        },
+      });
+    }
     this.state = "open";
-    this.send({ type: "call_open" });
+    this.send({ type: "call_open", transcribes: this.transcriber !== undefined });
     this.armIdleTimer();
     this.durationTimer = setTimeout(() => {
       this.finish("duration");
@@ -389,6 +423,7 @@ export class CallSession {
       return;
     }
     this.state = "ending";
+    this.transcriber?.close();
     this.clearTimers();
     this.deps.log("call_ending", { session: this.id, reason });
     if (this.agent !== undefined) {
@@ -436,6 +471,7 @@ export class CallSession {
     clearTimeout(this.closeTimer);
     this.deps.log("connection_closed", { session: this.id });
     this.closing.abort();
+    this.transcriber?.close();
     // Aborts a running action at once; the browser context under it closes in `closeCall`.
     this.closeAgent();
     this.closeCall()

@@ -14,7 +14,7 @@
     "spike:voice": "node scripts/voice-spike/serve.ts",
     "check:live": "node --env-file-if-exists=.env scripts/check-live.ts",
     "check:agent": "node --env-file-if-exists=.env scripts/check-agent.ts",
-    "build:client": "esbuild src/client/main.ts --bundle --format=esm --target=es2022 --minify --sourcemap --outfile=public/build/main.js",
+    "build:client": "esbuild src/client/main.ts src/client/audio-tap.ts --bundle --format=esm --target=es2022 --minify --sourcemap --outdir=public/build",
     "dev": "pnpm build:client && node --env-file-if-exists=.env --watch src/server/main.ts",
     "start": "pnpm build:client && node --env-file-if-exists=.env src/server/main.ts"
   },

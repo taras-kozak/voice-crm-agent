@@ -18,11 +18,14 @@ type RecognitionConstructor = new () => Recognition;
 /** Why recognition is off and will not come back by itself. */
 export type ListenerFailure = "blocked" | "no_microphone" | "failing";
 
-/** `heardAt` is when the first of the words was heard; a final result can come seconds later. */
+/**
+ * `heardAt` is when the first of the words was heard; a final result can come seconds later. It is
+ * not known for words that were final from the start.
+ */
 export interface ListenerEvents {
   /** Comes with every result: all the words that may still change, or "" when none are left. */
   interim(text: string, heardAt: number): void;
-  final(text: string, heardAt: number): void;
+  final(text: string, heardAt: number | undefined): void;
   /** A run ended: words that were shown and never became final are gone. */
   runEnded(): void;
   failed(reason: ListenerFailure): void;
@@ -170,16 +173,17 @@ export class Listener {
         continue;
       }
       const before = this.firstHeard.get(index);
-      const heardAt =
-        before?.at ?? (moved?.rest === wordAt(text, 0) ? moved?.at : undefined) ?? now;
+      const knownAt = before?.at ?? (moved?.rest === wordAt(text, 0) ? moved?.at : undefined);
       const rest = before && wordAt(before.text, text.split(/\s+/).length);
       moved = before !== undefined && rest !== undefined ? { rest, at: before.at } : undefined;
-      this.firstHeard.set(index, { text, at: heardAt });
+      if (knownAt !== undefined || !result.isFinal) {
+        this.firstHeard.set(index, { text, at: knownAt ?? now });
+      }
       if (!result.isFinal) {
         interim.push(text);
-        interimSince = Math.min(interimSince, heardAt);
+        interimSince = Math.min(interimSince, knownAt ?? now);
       } else if (index >= event.resultIndex) {
-        this.events.final(text, heardAt);
+        this.events.final(text, knownAt);
       }
     }
     // The browser can merge results: the next one at this place is new.

@@ -1,4 +1,5 @@
-// The call's WebSocket: JSON messages both ways, screen frames from the server as binary.
+// The call's WebSocket: JSON messages both ways; as binary, screen frames from the server and
+// the user's speech to it.
 import type { ClientMessage, ServerMessage } from "../server/protocol.ts";
 
 export interface ConnectionHandlers {
@@ -50,6 +51,12 @@ export class CallConnection {
   send(message: ClientMessage): void {
     if (this.socket.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(message));
+    }
+  }
+
+  sendAudio(samples: Int16Array<ArrayBuffer>): void {
+    if (this.socket.readyState === WebSocket.OPEN) {
+      this.socket.send(samples);
     }
   }
 

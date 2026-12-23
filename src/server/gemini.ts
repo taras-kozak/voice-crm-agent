@@ -10,6 +10,8 @@ import { z } from "zod";
 
 import type { Logger } from "./log.ts";
 import { CHECK_TIMEOUT_MS, describeApiError, GeminiApiError, type CheckKey } from "./model-api.ts";
+import { SAMPLE_RATE } from "./speech-audio.ts";
+import type { Transcribe } from "./transcriber.ts";
 
 export const GEMINI_API = "https://generativelanguage.googleapis.com/v1beta";
 
@@ -78,7 +80,9 @@ async function send(url: string, key: string, init: RequestInit): Promise<Respon
   if (response.ok) {
     return response;
   }
-  const body: unknown = await response.json().catch(() => undefined);
+  const answer: unknown = await response.json().catch(() => undefined);
+  // The Interactions API puts the error into a list.
+  const body: unknown = Array.isArray(answer) ? answer[0] : answer;
   throw errorIn(body, response.status) ?? new GeminiApiError(response.status, "unknown");
 }
 
@@ -145,6 +149,61 @@ export async function* streamGemini(
     }
     yield chunkSchema.parse(json);
   }
+}
+
+const interactionSchema = z.object({
+  steps: z.array(
+    z.looseObject({
+      type: z.string().optional(),
+      content: z.array(z.looseObject({ text: z.string().optional() })).optional(),
+    }),
+  ),
+});
+
+const WAV_HEADER_BYTES = 44;
+
+/** A WAV file around the samples: 16-bit, mono. */
+function wav(pcm: Buffer): Buffer {
+  const header = Buffer.alloc(WAV_HEADER_BYTES);
+  header.write("RIFF", 0);
+  header.writeUInt32LE(WAV_HEADER_BYTES - 8 + pcm.length, 4);
+  header.write("WAVEfmt ", 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(SAMPLE_RATE, 24);
+  header.writeUInt32LE(SAMPLE_RATE * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+
+/**
+ * Writes down what is said, in English. One try: the user is waiting, and the page has the
+ * browser's own text. This model answers on the Interactions API only; `store: false` asks
+ * Google not to keep the recording for later requests.
+ */
+export function geminiTranscribe(model: string, apiUrl: string = GEMINI_API): Transcribe {
+  return async (key, pcm, signal) => {
+    const response = await send(`${apiUrl}/interactions`, key, {
+      method: "POST",
+      body: JSON.stringify({
+        model,
+        input: [{ type: "audio", data: wav(pcm).toString("base64"), mime_type: "audio/wav" }],
+        generation_config: { transcription_config: { language_codes: ["en-US"] } },
+        store: false,
+      }),
+      signal,
+    });
+    const { steps } = interactionSchema.parse(await response.json());
+    return steps
+      .filter((step) => step.type === undefined || step.type === "model_output")
+      .flatMap((step) => step.content ?? [])
+      .map((content) => content.text ?? "")
+      .join(" ");
+  };
 }
 
 /**
