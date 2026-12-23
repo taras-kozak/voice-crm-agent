@@ -106,12 +106,18 @@ describe("Given the machine's deploy program", () => {
 
   describe("when a commit and its settings arrive", () => {
     it("then the server starts with every value as it was set", async () => {
-      const values = { ...SETTINGS, ANTHROPIC_API_KEY: 'k$HOME "x"', DAILY_TOKEN_BUDGET: "0" };
+      const values = {
+        ...SETTINGS,
+        ANTHROPIC_API_KEY: 'k$HOME "x"',
+        GEMINI_API_KEY: "a-gemini-key",
+        DAILY_TOKEN_BUDGET: "0",
+      };
 
       expect(deploy(FIRST, values).status).toBe(0);
 
       const env = (await fileInHome("started.env")) ?? "";
       expect(env).toContain(`ANTHROPIC_API_KEY='k$HOME "x"'\n`);
+      expect(env).toContain("GEMINI_API_KEY='a-gemini-key'\n");
       expect(env).toContain("DAILY_TOKEN_BUDGET='0'\n");
       expect(env).toContain(`DEMO_HOST='${SETTINGS.DEMO_HOST}'\n`);
       expect(env).not.toContain("VIDEO_URL");

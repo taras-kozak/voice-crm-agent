@@ -72,7 +72,7 @@ export async function connectClaude(
     if (!known) {
       log("server_credential_missing", {
         ...describeApiError(error),
-        hint: "Every call needs the visitor's own key. To give the server a credential, run `ant auth login` or set ANTHROPIC_API_KEY, then restart the server.",
+        hint: "Unless GEMINI_API_KEY is set, every call needs the visitor's own key. To give the server a Claude credential, run `ant auth login` or set ANTHROPIC_API_KEY, then restart the server.",
       });
     }
     return known;

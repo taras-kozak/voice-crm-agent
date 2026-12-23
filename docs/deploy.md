@@ -81,14 +81,18 @@ echo "https://<host>/#code=$code"
 Optional settings, set by hand:
 
 ```sh
-gh secret set ANTHROPIC_API_KEY --env demo          # asks for the value
+gh secret set GEMINI_API_KEY --env demo             # asks for the value
+gh secret set ANTHROPIC_API_KEY --env demo          # the same, for Claude
 gh variable set VIDEO_URL --env demo --body "https://…"
 gh variable set DAILY_TOKEN_BUDGET --env demo --body 2000000
 ```
 
-Without `ANTHROPIC_API_KEY` the server starts with no credential of its own, and every call
-needs the visitor's own key, for Claude or Gemini, entered on the page. With it, make the key for
-this demo alone and give it a spending limit at the provider.
+With neither key the server starts with no credential of its own, and every call needs the
+visitor's own key, for Claude or Gemini, entered on the page. With both, calls run on Gemini. Make
+the key for this demo alone and give it a spending limit at the provider: everyone who has the
+reviewers' link talks on it. A secret reaches the server with the next deploy: a push to `main`, or
+`gh workflow run deploy.yml`. On Gemini's free tier Google may read what is sent, and its terms ask
+for a paid key when people in the EEA, Switzerland or the UK use the demo.
 
 Because the environment accepts deploys from `main` only, a workflow on another branch cannot
 read its secrets.
@@ -104,7 +108,7 @@ the `.env` and start the containers.
 This narrows what the key does by accident; it does not contain a stolen one. A deploy brings its
 own `compose.yaml`, so whoever holds the key can start a container that mounts the machine's
 disk, and is root from there. Treat the key as root's. If it leaks, a new key is not enough:
-rebuild the machine, connect it again, and replace the access code and the Claude key.
+rebuild the machine, connect it again, and replace the access code and the API keys.
 
 The workflow accepts the machine only by the host key in `DEPLOY_HOST_KEY`. If the machine is
 replaced, run `connect-github.sh` for the new one; it replaces every value.

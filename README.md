@@ -23,12 +23,12 @@ open the full link again after a reload.
    system's sound: allow it, so the agent does not hear itself.
 3. Say who the contact is. Use **invented details only**: the CRM is a public demo that anyone
    can read, speech recognition sends your audio to the browser's vendor (and to Google, on a
-   Gemini key), and your words and the
-   CRM text the agent reads go to the model's API, Claude or Gemini.
+   Gemini key, yours or the server's), and your words and the CRM text the agent reads go to the
+   model's API, Claude or Gemini.
 
-If the server has no Claude credential of its own, or its daily budget is spent, the page asks for
-**your own API key, for Claude or for Gemini**; **Use my own API key** lets you give one before any
-call. A Claude key needs an account with API credit. Google has a free tier for Gemini; on it Google
+If the server has no credential of its own, for Claude or Gemini, or its daily budget is spent, the
+page asks for **your own API key, for Claude or for Gemini**; **Use my own API key** lets you give
+one before any call. A Claude key needs an account with API credit. Google has a free tier for Gemini; on it Google
 may read what is sent, and its terms ask for a paid key in the EEA, Switzerland and the UK. The key
 is sent once, over HTTPS, used for that one call, kept in the server's memory until the call ends,
 and never written to a log or a file or sent back to the page. Make a key for this trial, give it
@@ -45,9 +45,9 @@ pnpm exec playwright install chromium
 pnpm start
 ```
 
-Then open <http://127.0.0.1:3000>. The server needs a Claude credential, given in one of three
-ways: `ant auth login` on the same machine, `ANTHROPIC_API_KEY` in `.env` (copy `.env.example`),
-or a key typed into the page, which may also be a Gemini key. Everything else has a default;
+Then open <http://127.0.0.1:3000>. The server needs a credential, given in one of three ways:
+`GEMINI_API_KEY` or `ANTHROPIC_API_KEY` in `.env` (copy `.env.example`), `ant auth login` for Claude
+on the same machine, or a key typed into the page. Everything else has a default;
 `.env.example` lists every setting. Run it as a normal user, not as root: Chromium's sandbox stays
 on, and on Linux Chromium refuses to start as root with it, so no call would open.
 
@@ -100,7 +100,7 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   reads the stored record back through EspoCRM's REST API and compares it with the form.
 - **The agent** (`src/server/agent/`) is a streaming tool loop on the Claude Messages API
   (`claude-opus-5-5`, effort `low`). Its tools are the driver's actions and the read-back. On a
-  visitor's Gemini key the same loop runs on `gemini-3.5-flash-lite`, translated at the edge.
+  Gemini key the same loop runs on `gemini-3.5-flash-lite`, translated at the edge.
 
 ## Decisions
 
@@ -140,7 +140,7 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   fixed, the browser cannot navigate outside the CRM, and a record opens only by a well-formed id
   that the CRM holds.
 - **Browser speech, not a speech service.** No extra paid service and no extra key for whoever
-  runs it. The browser mishears names and addresses, so on a visitor's Gemini key the final text
+  runs it. The browser mishears names and addresses, so on a Gemini key the final text
   comes from Gemini, on the same key, and the browser's words are used when that fails. What
   browser speech costs is under Limits; the next step, if it cannot hold a call on speakers, is a
   streaming speech-to-text service.

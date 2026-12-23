@@ -244,6 +244,24 @@ describe("Given one API address for each provider", () => {
   });
 });
 
+describe("Given a server with a Gemini key of its own", () => {
+  const SERVER_KEY = "AIza-server-key-for-this-test-only";
+
+  describe.each([
+    { title: "no key", visitor: undefined, used: SERVER_KEY },
+    { title: "a Gemini key", visitor: { provider: "gemini", key: KEY } as const, used: KEY },
+  ])("when a visitor brings $title", ({ visitor, used }) => {
+    it("then the call's requests carry the right key", async () => {
+      const { url, requests } = await givenApi({ chunks: [piece([{ text: "Hi" }], "STOP")] });
+      const modelFor = modelForCall(loadConfig({ GEMINI_API_KEY: SERVER_KEY }), url);
+
+      await modelFor(visitor).request([QUESTION]).reply;
+
+      expect(requests[0]?.headers["x-goog-api-key"]).toBe(used);
+    });
+  });
+});
+
 describe("Given a call whose agent runs on Gemini", () => {
   describe("when the user speaks after a tool ran, and again after a request failed", () => {
     it("then the CRM moved, the user heard the reply, and every request keeps the turns in order", async () => {

@@ -1,6 +1,5 @@
-// The one place that talks to the Gemini API over HTTP. It is used only on a key the visitor
-// brought: the server has no Gemini credential of its own, and the key is passed to each
-// request and kept nowhere here.
+// The one place that talks to the Gemini API over HTTP. The key, the visitor's or the server's
+// own, is passed to each request and kept nowhere here.
 //
 // Plain `fetch` instead of Google's SDK: the server needs one streaming request and one key
 // check, and the SDK brings 38 packages for them.

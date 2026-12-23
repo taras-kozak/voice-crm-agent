@@ -4,7 +4,7 @@ import type { CrmDriver } from "./crm/types.ts";
 import type { EndReason } from "./protocol.ts";
 import type { ModelProvider } from "./start-call-limits.ts";
 
-/** A key the visitor brought for one call, and the API it is for. */
+/** An API key a call runs on, and the API it is for: the visitor's, or the server's own. */
 export interface VisitorKey {
   readonly provider: ModelProvider;
   readonly key: string;

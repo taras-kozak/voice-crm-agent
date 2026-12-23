@@ -12,7 +12,7 @@ if [[ ! "${DEMO_HOST:-}" =~ ^[a-z0-9.-]+$ ]]; then
   exit 1
 fi
 
-for name in ACCESS_CODE DEMO_HOST ANTHROPIC_API_KEY VIDEO_URL DAILY_TOKEN_BUDGET; do
+for name in ACCESS_CODE DEMO_HOST ANTHROPIC_API_KEY GEMINI_API_KEY VIDEO_URL DAILY_TOKEN_BUDGET; do
   value="${!name:-}"
   case "$value" in
     "") continue ;;
