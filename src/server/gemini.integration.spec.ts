@@ -34,8 +34,9 @@ interface ApiRequest {
 
 /** One answer: an error with its status and reason, or the pieces of a streamed reply. */
 type Answer =
-  | { status: number; type: string; reason?: string }
-  /** `tail` is sent as it is, after the pieces. `afterMs`: how long the API is silent first. */
+  /** `afterMs`: how long the API is silent first. */
+  | { status: number; type: string; reason?: string; afterMs?: number }
+  /** `tail` is sent as it is, after the pieces. */
   | { chunks: object[]; staysOpen?: boolean; tail?: string; afterMs?: number }
   /** A whole body, as the Interactions API answers. */
   | { status: number; json: unknown }
@@ -69,6 +70,9 @@ async function givenApi(...answers: Answer[]): Promise<{ url: string; requests: 
       if ("silent" in answer) {
         return;
       }
+      if ("afterMs" in answer) {
+        await sleep(answer.afterMs);
+      }
       if ("redirectTo" in answer) {
         response.writeHead(307, { Location: answer.redirectTo }).end();
         return;
@@ -89,9 +93,6 @@ async function givenApi(...answers: Answer[]): Promise<{ url: string; requests: 
         const error = { code: status, message: API_ERROR_TEXT, status: type, details };
         response.end(JSON.stringify(status === 200 ? { models: [] } : { error }));
         return;
-      }
-      if (answer.afterMs !== undefined) {
-        await sleep(answer.afterMs);
       }
       response.writeHead(200, { "Content-Type": "text/event-stream" });
       // Cut in the middle of events and characters, as a network may.
@@ -271,8 +272,8 @@ describe("Given a call whose agent runs on Gemini", () => {
 describe("Given a call on a Gemini API that keeps the user waiting", () => {
   const overloaded = { status: 503, type: "UNAVAILABLE" };
 
-  /** Starts a call and returns what the log says of its first request to the model. */
-  async function loggedRequest(url: string, interruptWhen?: () => boolean) {
+  /** Starts a call, and returns its page and what the log says of its first model request. */
+  async function firstRequest(url: string, interruptWhen?: () => boolean) {
     const started = await startTestServer({ model: modelAt(url) });
     server = started;
     const page = await started.connect();
@@ -284,7 +285,7 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       await until(interruptWhen);
       page.send({ type: "user_text", text: "Are you there?" });
     }
-    return vi.waitFor(
+    const logged = await vi.waitFor(
       () => {
         const line = started.logs.find(({ event }) => event === "model_request");
         expect(line).toBeDefined();
@@ -292,6 +293,7 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       },
       { timeout: 10_000 },
     );
+    return { page, logged };
   }
 
   describe("when it was overloaded twice before it replied", () => {
@@ -302,7 +304,7 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       };
       const { url } = await givenApi(overloaded, overloaded, { chunks: [answer] });
 
-      const logged = await loggedRequest(url);
+      const { logged } = await firstRequest(url);
 
       expect(logged).toMatchObject({ outcome: "replied", retries: 2, thinkingTokens: 12 });
       // The two pauses, less what a timer may be early.
@@ -314,7 +316,7 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
     it("then the log holds the time and the new tries of the request that failed", async () => {
       const { url } = await givenApi(overloaded);
 
-      const logged = await loggedRequest(url);
+      const { logged } = await firstRequest(url);
 
       expect(logged).toMatchObject({ outcome: "failed", retries: 3 });
       expect(logged?.["thinkingTokens"]).toBeUndefined();
@@ -323,13 +325,14 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
   });
 
   describe("when it leaves the request without an answer", () => {
-    it("then the same request goes out once more, and the user hears the reply to that one", async () => {
+    it("then the same request goes out once more, and the user hears the reply to that one once", async () => {
       const { url, requests } = await givenApi(
         { silent: true },
         { chunks: [piece([{ text: "Hi" }], "STOP", 30)] },
       );
 
-      const logged = await loggedRequest(url);
+      const { logged, page } = await firstRequest(url);
+      await page.sentence(2);
 
       expect(logged).toMatchObject({ outcome: "replied", retries: 0, copy: "answered" });
       expect(requests).toHaveLength(2);
@@ -337,22 +340,126 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       await vi.waitFor(() => {
         expect(requests[0]?.closed).toBe(true);
       });
+      expect(page.said().filter(({ text: said }) => said === "Hi")).toHaveLength(1);
+    }, 15_000);
+
+    it("then the request that was given up counts as much as the reply", async () => {
+      const { url } = await givenApi(
+        { silent: true },
+        { chunks: [piece([{ text: "Hi" }], "STOP", 30)] },
+      );
+
+      const reply = await modelAt(url).request([QUESTION]).reply;
+
+      expect(reply.tokens).toBe(60);
+    }, 15_000);
+
+    it("then both requests stop when the user speaks", async () => {
+      const { url, requests } = await givenApi({ silent: true });
+
+      const { logged } = await firstRequest(url, () => requests.length === 2);
+
+      expect(logged).toMatchObject({ outcome: "stopped", copy: "sent" });
+      await vi.waitFor(() => {
+        expect(requests.slice(0, 2).map(({ closed }) => closed)).toEqual([true, true]);
+      });
+    }, 15_000);
+  });
+
+  describe("when a slow request is answered before its copy", () => {
+    it("then its reply is used and the copy stops", async () => {
+      const { url, requests } = await givenApi(
+        { chunks: [piece([{ text: "Hi" }], "STOP")], afterMs: 2600 },
+        { silent: true },
+      );
+
+      const { logged } = await firstRequest(url);
+
+      expect(logged).toMatchObject({ outcome: "replied", copy: "sent" });
+      expect(requests).toHaveLength(2);
+      await vi.waitFor(() => {
+        expect(requests[1]?.closed).toBe(true);
+      });
     }, 15_000);
   });
 
   describe("when the copy of a slow request is refused", () => {
-    it("then the reply to the first request still counts", async () => {
+    it("then it is not tried again, and the reply to the first request counts alone", async () => {
       const { url, requests } = await givenApi(
-        { chunks: [piece([{ text: "Hi" }], "STOP", 30)], afterMs: 2600 },
-        { status: 429, type: "RESOURCE_EXHAUSTED" },
+        // Long enough for a new try of the copy to show.
+        { chunks: [piece([{ text: "Hi" }], "STOP", 30)], afterMs: 3000 },
+        overloaded,
       );
 
       const reply = await modelAt(url).request([QUESTION]).reply;
 
       expect(requests).toHaveLength(2);
       expect(reply.content).toContainEqual({ type: "text", text: "Hi" });
-      // Both requests may be billed, and only one reported what it used.
-      expect(reply.tokens).toBe(60);
+      expect(reply.tokens).toBe(30);
+    }, 15_000);
+  });
+
+  describe("when the copy of a slow request ends without a reply that can be used", () => {
+    it.each([
+      ["cut at the token limit", piece([{ text: "H" }], "MAX_TOKENS", 5)],
+      ["empty", piece([], "STOP", 5)],
+    ])(
+      "then the reply to the first request is used (%s), and both are counted",
+      async (_, unusable) => {
+        const { url } = await givenApi(
+          { chunks: [piece([{ text: "Hi" }], "STOP", 30)], afterMs: 2600 },
+          { chunks: [unusable] },
+        );
+
+        const reply = await modelAt(url).request([QUESTION]).reply;
+
+        expect(reply.stopReason).toBe("end_turn");
+        expect(reply.content).toContainEqual({ type: "text", text: "Hi" });
+        expect(reply.tokens).toBe(35);
+      },
+      15_000,
+    );
+  });
+
+  describe("when a slow request and its copy both fail", () => {
+    it("then the error of the first one is reported", async () => {
+      const { url, requests } = await givenApi(
+        { status: 429, type: "RESOURCE_EXHAUSTED", afterMs: 2500 },
+        { status: 400, type: "INVALID_ARGUMENT" },
+      );
+
+      const outcome = await outcomeOf(modelAt(url).request([QUESTION]).reply);
+
+      expect(requests).toHaveLength(2);
+      expect(outcome).toMatchObject({ status: 429 });
+    }, 15_000);
+  });
+
+  describe("when it refuses the request just before a copy is due", () => {
+    it("then the request is tried again, and no copy is sent", async () => {
+      const { url, requests } = await givenApi(
+        { ...overloaded, afterMs: 1700 },
+        { chunks: [piece([{ text: "Hi" }], "STOP")] },
+      );
+
+      const { logged } = await firstRequest(url);
+
+      expect(logged).toMatchObject({ outcome: "replied", retries: 1 });
+      expect(logged?.["copy"]).toBeUndefined();
+      expect(requests).toHaveLength(2);
+    }, 15_000);
+  });
+
+  describe("when the model may think longer than the least", () => {
+    it("then its silence brings no copy", async () => {
+      const { url, requests } = await givenApi({
+        chunks: [piece([{ text: "Hi" }], "STOP")],
+        afterMs: 2500,
+      });
+
+      await modelAt(url, { GEMINI_THINKING_LEVEL: "low" }).request([QUESTION]).reply;
+
+      expect(requests).toHaveLength(1);
     }, 15_000);
   });
 
@@ -378,7 +485,7 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
     it("then the log holds the request that was stopped, with its new try", async () => {
       const { url, requests } = await givenApi(overloaded, { silent: true });
 
-      const logged = await loggedRequest(url, () => requests.length === 2);
+      const { logged } = await firstRequest(url, () => requests.length === 2);
 
       expect(logged).toMatchObject({ outcome: "stopped", retries: 1 });
       // One pause, less what a timer may be early.

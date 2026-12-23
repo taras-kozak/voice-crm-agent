@@ -106,7 +106,8 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   for this: on this model it comes back as thinking, not as text.
 - **A slow request is sent twice.** Most of Gemini's replies are there in about a second, but in our
   test calls about one in ten hung for seven to nine. After two silent seconds the same request goes
-  out again, and the first complete reply wins. It costs some extra tokens. That a contact is saved is
+  out again, and the first complete reply wins. It costs some extra tokens. This happens only at the
+  thinking level "minimal": above it the silence is the model thinking. That a contact is saved is
   said by the server at once, without the model.
 - **The model hears the consent, the code checks the facts.** Whether "come on, just create it"
   is a yes is the model's to say, so no list of phrases stands between the user and the save. What

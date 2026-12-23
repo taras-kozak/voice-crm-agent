@@ -97,9 +97,13 @@ export function similarSentence(existing: readonly ContactSummary[]): string {
   return `The CRM already has ${named}${email === "" ? "" : ` with the email ${email}`}${more}.`;
 }
 
+export function contactName({ fields }: ContactSnapshot): string {
+  return spoken(`${fields.firstName} ${fields.lastName}`);
+}
+
 /** Said as soon as the CRM stored the contact, without waiting for the model. */
 export function savedRecordSentence(stored: ContactSnapshot): string {
-  const name = spoken(`${stored.fields.firstName} ${stored.fields.lastName}`);
+  const name = contactName(stored);
   return `${name === "" ? "The contact" : name} is saved.`;
 }
 

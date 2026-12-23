@@ -1100,24 +1100,93 @@ describe("Given a form that was read back to the user", () => {
       expect(String(result?.["content"])).toContain(crm.saved[0]?.id);
     });
 
-    it("then the user hears so before the model is asked, and the model is told not to repeat it", async () => {
+    /** Saves, and cuts the news of it off after these words. Returns the request after that. */
+    async function cutOffTheNews(spoken: string): Promise<string> {
       const model = new ScriptedModel(
         calls(toolUse("read_back", {})),
         calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes" })),
         new HeldReply(replies("Anyone else?")),
+        replies("One moment."),
       );
       const { crm, say, page, requestNumber } = await openCall(model);
       withAnnaOnTheForm(crm);
       say("That's everything");
       await page.sentence(3);
       await wait(10);
+      page.autoSpeak = false;
+      say("Yes");
+      page.heard((await page.sentence(4)).id);
+      const { id, text } = await page.sentence(5);
+      await requestNumber(3);
+      expect(text).toContain(FULL_NAME);
+
+      page.send({ type: "interrupt", spoken, approximate: false });
+      page.send({ type: "speech_done", id, complete: false, spoken, approximate: false });
+      say("And her phone?");
+      await requestNumber(4);
+      const next = textOf(lastMessage(model.requests[3]));
+      await server?.close();
+      return next;
+    }
+
+    it("then the user hears so before the model replies, and cut off before a word, the model learns that they did not", async () => {
+      expect(await cutOffTheNews("")).toContain(FULL_NAME);
+      expect(await cutOffTheNews(ANNA.firstName)).not.toContain(FULL_NAME);
+    });
+
+    it("then the model is told something else when an interruption kept the server from saying so", async () => {
+      const saveResult = async (interrupts: boolean) => {
+        const model = new ScriptedModel(
+          calls(toolUse("read_back", {})),
+          calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes" })),
+          replies("Anyone else?"),
+        );
+        const { crm, say, page, requestNumber } = await openCall(model);
+        withAnnaOnTheForm(crm);
+        crm.storeMs = 60;
+        say("That's everything");
+        await page.sentence(3);
+        await wait(10);
+        say("Yes");
+        if (interrupts) {
+          await until(() => crm.actions.includes("save"));
+          await wait(20);
+          say("And another one");
+        }
+        await requestNumber(3);
+        const told = page.said().some(({ text }) => text.includes(FULL_NAME));
+        const saved = crm.saved.length;
+        const [result] = resultsOf(lastMessage(model.requests[2]));
+        await server?.close();
+        return { told, saved, result: toldBeforeData(String(result?.["content"])) };
+      };
+
+      const usual = await saveResult(false);
+      const interrupted = await saveResult(true);
+
+      expect(usual).toMatchObject({ told: true, saved: 1 });
+      expect(interrupted).toMatchObject({ told: false, saved: 1 });
+      expect(interrupted.result).not.toBe(usual.result);
+    });
+
+    it("then the page shows the save while the sentence before it is still spoken", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes" })),
+      );
+      const { crm, say, page } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      await page.sentence(3);
+      await wait(10);
+      page.autoSpeak = false;
 
       say("Yes");
-      await requestNumber(3);
+      await page.sentence(4);
+      await until(() => page.messages.some((message) => message.type === "action"));
 
-      expect(page.said().at(-1)?.text).toContain(FULL_NAME);
-      const [result] = resultsOf(lastMessage(model.requests[2]));
-      expect(toldBeforeData(String(result?.["content"]))).toContain("do not say that again");
+      expect(crm.saved).toHaveLength(1);
+      expect(page.said()).toHaveLength(4);
     });
 
     it("then the model learns where the next contact starts, since the browser left the list", async () => {

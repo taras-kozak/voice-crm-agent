@@ -23,17 +23,18 @@ import type {
 import {
   changesSentence,
   CLOSED_FORM_ACTION,
+  contactName,
   isEmptyForm,
   OPENED_FORM_ACTION,
   readBackSentence,
   SAVE_QUESTION,
+  SAVED_ACTION,
   savedRecordSentence,
   similarSentence,
 } from "./read-back.ts";
 import { checkSave, type SaveGateState } from "./save-gate.ts";
 import { heardNothingOf, SpeechTrack, type Sentence } from "./speech.ts";
 import {
-  contactName,
   describeAccount,
   describeAccountNames,
   describeContacts,
@@ -274,6 +275,8 @@ class ContactAgent implements CallAgent {
   /** The form as the user last heard it to the end. */
   private heardForm: ContactSnapshot | undefined;
   private savedName: string | undefined;
+  /** The sentence that the contact is saved, while it is not known whether the user heard it. */
+  private savedNotice: Sentence | undefined;
   private unsavedForm = false;
   /** A save in progress: past its click it finishes even when the call stops. */
   private saving: Promise<unknown> | undefined;
@@ -518,6 +521,22 @@ class ContactAgent implements CallAgent {
     this.interruption = undefined;
   }
 
+  /** The result of the save says that the user was told. Cut off before a word, they were not. */
+  private noteUnheardSave(): void {
+    const notice = this.savedNotice;
+    if (notice?.end === undefined) {
+      return;
+    }
+    this.savedNotice = undefined;
+    if (heardNothingOf(notice)) {
+      this.lateNotes.push(
+        textBlock(
+          `[The user was interrupted before they heard any of the sentence below, so they do not know yet that the contact is saved. Tell them in your next reply, also when another note says not to repeat a sentence.\n${crmDataBlock({ notHeard: notice.text })}]`,
+        ),
+      );
+    }
+  }
+
   private abortRequest(): void {
     this.requestSerial += 1;
     this.request?.abort();
@@ -584,6 +603,7 @@ class ContactAgent implements CallAgent {
       this.context.requestEnd(limit);
       return;
     }
+    this.noteUnheardSave();
     // Tool results first, as the API wants them, then the server's notes, then the user's words.
     const results = this.pending.filter((block) => block.type === "tool_result");
     const rest = this.pending.filter((block) => block.type !== "tool_result");
@@ -1159,7 +1179,11 @@ class ContactAgent implements CallAgent {
       this.deps.log("contact_saved", { session: this.context.sessionId, id: outcome.id });
       this.savedName = contactName(outcome.stored) || "you gave me";
       this.formChanged(false);
-      return describeSave(outcome, await this.narrate(savedRecordSentence(outcome.stored), signal));
+      // At once: the next sentence still waits for the end of the one before the save.
+      this.context.port.action(SAVED_ACTION);
+      const told = await this.narrate(savedRecordSentence(outcome.stored), signal);
+      this.savedNotice = told ? this.speech.lastSaid : undefined;
+      return describeSave(outcome, told);
     }
     if (outcome.reason === "unknown") {
       this.saveUnconfirmed = true;

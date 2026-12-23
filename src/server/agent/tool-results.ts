@@ -10,7 +10,7 @@ import type {
   SaveOutcome,
 } from "../crm/types.ts";
 import { crmDataBlock } from "./crm-text.ts";
-import { FILLED_ACTION, SAVE_QUESTION, SAVED_ACTION } from "./read-back.ts";
+import { FILLED_ACTION, SAVE_QUESTION } from "./read-back.ts";
 
 export interface ToolOutcome {
   text: string;
@@ -136,13 +136,14 @@ export function describeContacts(contacts: ContactSummary[], total: number): Too
   return { text: withData(`Found ${total} contacts. The first ones:`, { contacts }) };
 }
 
-/** EspoCRM goes from the saved form to the new record by itself. */
 const SAVED_AND_TOLD =
   "Saved, and the user was just told that the contact is saved: do not say that again.";
+/** EspoCRM goes from the saved form to the new record by itself. */
 const RECORD_SHOWN =
   "The browser already shows the saved record: do not offer to open it. Another contact starts with open_contacts.";
 
 /**
+ * The page learns of a save from the agent, before the user is told: there is no `action` here.
  * `told`: the server itself told the user, that the contact is saved or that the CRM has a similar
  * one (and then asked its save question).
  */
@@ -161,7 +162,6 @@ export function describeSave(outcome: SaveOutcome, told = false): ToolOutcome {
           differences: outcome.differences,
         },
       ),
-      action: SAVED_ACTION,
     };
   }
   if (outcome.reason === "interrupted") {
@@ -195,8 +195,4 @@ export function describeSave(outcome: SaveOutcome, told = false): ToolOutcome {
     }),
     isError: true,
   };
-}
-
-export function contactName(snapshot: ContactSnapshot): string {
-  return `${snapshot.fields.firstName} ${snapshot.fields.lastName}`.trim();
 }
