@@ -24,6 +24,14 @@ describe("unheardDetails", () => {
     expect(unheardDetails(EMAIL, ["Create a contact", said])).toEqual([]);
   });
 
+  it.each(["a.testenko@", "Her email is a.testenko@.", "anna dot testenko at"])(
+    "does not take %j for an address: its end is missing",
+    (said) => {
+      expect(unheardDetails(EMAIL, [said])).toEqual(["email address"]);
+      expect(unheardDetails(EMAIL, [said, "gmail.com"])).toEqual([]);
+    },
+  );
+
   it.each(["At this point, add her email", "That's a good point, add an email"])(
     "does not take %j for an address",
     (said) => {

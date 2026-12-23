@@ -7,6 +7,8 @@
  */
 const ADDRESS_SIGN =
   /@|\p{L}\.\p{L}|\b(?:dot|underscore|com|net|org|io|gmail|outlook|yahoo|hotmail|icloud|proton|protonmail)\b|\bat (?!this|that|some|the|a|any|no|what)\p{L}+ (?:point|period)\b/iu;
+/** "anna.testenko@": the user was cut off, and a model would make up the rest. */
+const UNFINISHED_ADDRESS = /(?:@|\bat)[^\p{L}\p{N}]*$/iu;
 const ADDRESS = /\S+@\S+/gu;
 /** Three digits or number words in a row: "wait, one moment" and "two fields" give no number. */
 const NUMBER_SIGN =
@@ -23,7 +25,8 @@ export function unheardDetails(
 ): string[] {
   const unheard: string[] = [];
   const { emailAddress = "", phoneNumber = "" } = fields;
-  if (emailAddress !== "" && !userMessages.some((said) => ADDRESS_SIGN.test(said))) {
+  const holdsAddress = (said: string) => ADDRESS_SIGN.test(said) && !UNFINISHED_ADDRESS.test(said);
+  if (emailAddress !== "" && !userMessages.some(holdsAddress)) {
     unheard.push("email address");
   }
   if (

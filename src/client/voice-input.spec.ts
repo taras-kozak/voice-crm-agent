@@ -887,15 +887,18 @@ describe("Given the microphone tells when the user is silent", () => {
     expect(wordsAndStops()).toEqual(["The address:", "anna@example.com"]);
   });
 
-  it.each(["add", "change", "her email is"])("waits longer after %j", async (words) => {
-    voice.interim(words, startedAt);
-    await pass(300, true);
+  it.each(["add", "change", "her email is", "anna.testenko@"])(
+    "waits longer after %j",
+    async (words) => {
+      voice.interim(words, startedAt);
+      await pass(300, true);
 
-    await pass(1000);
-    await answer(0, "The text.");
+      await pass(1000);
+      await answer(0, "The text.");
 
-    expect(wordsAndStops()).toEqual([]);
-  });
+      expect(wordsAndStops()).toEqual([]);
+    },
+  );
 
   it("sends only what is new when the recording of it gives no text", async () => {
     await saidAndSent(CONTACT);

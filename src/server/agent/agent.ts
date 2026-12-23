@@ -861,7 +861,7 @@ class ContactAgent implements CallAgent {
       if (unheard.length > 0) {
         this.deps.log("detail_not_heard", { session: this.context.sessionId });
         return {
-          text: `Nothing was filled: the user has not told you any ${unheard.join(" or ")}. Never make one up. Fill the other fields without it, and ask the user for it.`,
+          text: `Nothing was filled: the user has not told you any ${unheard.join(" or ")}, or only the beginning. Never make one up or complete it. Fill the other fields without it, and ask the user for it.`,
           isError: true,
         };
       }

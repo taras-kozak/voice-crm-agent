@@ -24,7 +24,7 @@ const ACTIVITY_EVERY_MS = 500;
 const SILENCE_MS = 300;
 /** The user who said nothing more for this long is done. */
 const TURN_END_MS = 700;
-/** After "her email is" the rest is still to come: the page waits longer for it. */
+/** After "her email is" or "anna@" the rest is still to come: the page waits longer for it. */
 const UNFINISHED_TURN_END_MS = 1500;
 /** After this much silence the recording is written down already, in case the user is done. */
 const DRAFT_AFTER_MS = 400;
@@ -36,7 +36,7 @@ const LATE_WORDS_MS = 1000;
 const TICK_MS = 100;
 /** Words a sentence rarely ends with. */
 const UNFINISHED =
-  /\b(?:and|or|but|with|for|to|of|at|dot|is|are|the|a|an|my|her|his|their|name|email|called|add|change)$/iu;
+  /(?:\b(?:and|or|but|with|for|to|of|at|dot|is|are|the|a|an|my|her|his|their|name|email|called|add|change)|@)$/iu;
 /** A turn is sent before its recording gets too long to be written down. */
 const LONGEST_TURN_MS = 25_000;
 /** A save on the user's permission can still be on its way this long: a slow model takes a minute. */

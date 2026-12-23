@@ -32,11 +32,16 @@ Every tool input SHALL be described by one schema, from which both the definitio
 
 ### Requirement: Contact details come from the user
 
-`fill_form` SHALL NOT type an email address when no message of the user in this call holds anything like one: an "@", two words joined by a dot, or a word people say in an address ("dot", "com", "gmail"), or "point" or "period" after "at" and a word. It SHALL NOT type a phone number when no message holds three digits or number words in a row, those of an email address left out. In both cases nothing is typed, and the `tool_result` SHALL tell the model to ask for the detail. The value itself is not compared, because speech arrives misheard and the model repairs it. Emptying a field is always allowed.
+`fill_form` SHALL NOT type an email address when no message of the user in this call holds anything like one: an "@", two words joined by a dot, or a word people say in an address ("dot", "com", "gmail"), or "point" or "period" after "at" and a word. A message that ends in "@" or "at" holds none: the rest of the address is missing. It SHALL NOT type a phone number when no message holds three digits or number words in a row, those of an email address left out. In both cases nothing is typed, and the `tool_result` SHALL tell the model to ask for the detail. The value itself is not compared, because speech arrives misheard and the model repairs it. Emptying a field is always allowed.
 
 #### Scenario: Address the user did not say
 
 - **WHEN** the user said "Anna Kovalenko. Add also please a mail." and the model calls `fill_form` with `anna.kovalenko@example.com`
+- **THEN** no field is typed, and the model learns that it has to ask for the address
+
+#### Scenario: Address cut off after the "@"
+
+- **WHEN** the user's words arrived as "a.kovalenko@" and the model fills `a.kovalenko@example.com`
 - **THEN** no field is typed, and the model learns that it has to ask for the address
 
 #### Scenario: Misheard address
