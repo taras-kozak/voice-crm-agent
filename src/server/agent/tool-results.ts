@@ -136,11 +136,11 @@ export function describeContacts(contacts: ContactSummary[], total: number): Too
   return { text: withData(`Found ${total} contacts. The first ones:`, { contacts }) };
 }
 
-/** `askedAnyway`: the server told the user of the similar contact and asked its save question. */
 /** EspoCRM goes from the saved form to the new record by itself. */
 const RECORD_SHOWN =
   "The browser already shows the saved record: do not offer to open it. Another contact starts with open_contacts.";
 
+/** `askedAnyway`: the server told the user of the similar contact and asked its save question. */
 export function describeSave(outcome: SaveOutcome, askedAnyway = false): ToolOutcome {
   if (outcome.ok) {
     const differs = outcome.differences.length > 0;
