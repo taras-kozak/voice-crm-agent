@@ -37,15 +37,38 @@ export function isEmptyForm(form: ContactSnapshot): boolean {
   );
 }
 
+/** Every value the form can hold with its label, in the order they are read; "" for an empty one. */
+function valuesOf(form: ContactSnapshot): { label: string; value: string }[] {
+  const accounts = form.accounts.map(spoken).filter((name) => name !== "");
+  return [
+    ...CONTACT_FIELDS.map((field) => ({
+      label: SPOKEN_LABELS[field],
+      value: spoken(form.fields[field]),
+    })),
+    { label: "Account", value: accounts.join(", ") },
+  ];
+}
+
+/**
+ * Only what differs from the form the user has already heard. Undefined when nothing does, or when
+ * the whole form is no longer to say.
+ */
+export function changesSentence(form: ContactSnapshot, heard: ContactSnapshot): string | undefined {
+  const before = valuesOf(heard);
+  const now = valuesOf(form);
+  const changed = now.filter(({ value }, index) => value !== before[index]?.value);
+  if (changed.length === 0 || changed.length >= now.filter(({ value }) => value !== "").length) {
+    return undefined;
+  }
+  const parts = changed.map(({ label, value }) => item(label, value === "" ? "now empty" : value));
+  return `Here is what changed. ${parts.join(" ")}`;
+}
+
 /** Empty fields are left out; an empty form is said to be empty. */
 export function readBackSentence(form: ContactSnapshot): string {
-  const parts = CONTACT_FIELDS.filter((field) => spoken(form.fields[field]) !== "").map((field) =>
-    item(SPOKEN_LABELS[field], spoken(form.fields[field])),
-  );
-  const accounts = form.accounts.map(spoken).filter((name) => name !== "");
-  if (accounts.length > 0) {
-    parts.push(item("Account", accounts.join(", ")));
-  }
+  const parts = valuesOf(form)
+    .filter(({ value }) => value !== "")
+    .map(({ label, value }) => item(label, value));
   if (parts.length === 0) {
     return "The form is empty so far.";
   }

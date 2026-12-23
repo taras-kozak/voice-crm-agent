@@ -14,6 +14,11 @@ export interface Sentence {
   end: SpeechEnd | undefined;
 }
 
+/** Whether the page reported that the sentence was cut off before its first word was over. */
+export function heardNothingOf({ end }: Sentence): boolean {
+  return end?.complete === false && end.spoken.trim() === "";
+}
+
 type WaitOutcome = "ended" | "timeout" | "stopped";
 
 export class SpeechTrack {
@@ -35,13 +40,13 @@ export class SpeechTrack {
   /**
    * Whether the user heard no whole word of any sentence said after this one. The page reports
    * the words before the one it was cut off in, so a first word may have begun: too little for the
-   * user to answer it.
+   * user to answer it. The ones in `repeats` do not count.
    */
-  isLastHeard(sentence: Sentence): boolean {
+  isLastHeard(sentence: Sentence, repeats: ReadonlySet<Sentence>): boolean {
     const all = [...this.sentences.values()];
     return all
       .slice(all.indexOf(sentence) + 1)
-      .every(({ end }) => end?.complete === false && end.spoken.trim() === "");
+      .every((later) => repeats.has(later) || heardNothingOf(later));
   }
 
   /** Sends a sentence to the page for speech. */

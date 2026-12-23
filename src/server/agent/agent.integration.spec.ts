@@ -1948,10 +1948,10 @@ describe("Given a read-back that is being spoken", () => {
   describe.each(["values", "question"] as const)(
     "when the browser cuts off the %s and no words follow",
     (part) => {
-      it("then the agent goes on by itself, and a later 'Yes, save it' does not save", async () => {
+      it("then the agent goes on by itself, and a later 'Yes' does not save", async () => {
         const { page, crm, say, requestNumber, values } = await valuesBeingSpoken(
           replies("Shall I go on?"),
-          calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes, save it" })),
+          calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes" })),
           replies("Let me read it again."),
         );
         let cut = values;
@@ -1971,7 +1971,7 @@ describe("Given a read-back that is being spoken", () => {
         const goOn = await page.sentence(part === "question" ? 4 : 3);
         page.heard(goOn.id);
         await wait(10);
-        say("Yes, save it");
+        say("Yes");
         await requestNumber(4);
 
         expect(goOn.text).toBe("Shall I go on?");
@@ -1981,10 +1981,10 @@ describe("Given a read-back that is being spoken", () => {
   );
 
   describe("when the values are reported as cut off only after the question was asked", () => {
-    it("then 'Yes, save it' does not save, because the user has not heard them all", async () => {
+    it("then 'Yes' does not save, because the user has not heard them all", async () => {
       const model = new ScriptedModel(
         calls(toolUse("read_back", {})),
-        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes, save it" })),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes" })),
         replies("Let me read it again."),
       );
       const { page, crm, say, requestNumber } = await openCall(model, {
@@ -2004,7 +2004,7 @@ describe("Given a read-back that is being spoken", () => {
         approximate: false,
       });
       page.heard(question.id);
-      say("Yes, save it");
+      say("Yes");
       await requestNumber(3);
 
       expect(crm.actions).not.toContain("save");
@@ -2041,11 +2041,11 @@ describe("Given a read-back that is being spoken", () => {
     });
   });
 
-  describe("when the user cuts it off with 'Save it'", () => {
-    it("then the contact is not saved, because the user has not heard the details", async () => {
+  describe("when the user cuts it off with a 'Yes'", () => {
+    it("then the contact is not saved, because the 'Yes' can be about one of the values", async () => {
       const model = new ScriptedModel(
         calls(toolUse("read_back", {})),
-        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Save it" })),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes" })),
         replies("Let me read it to you first."),
       );
       const { crm, say, requestNumber, page } = await openCall(model, { manualSpeech: true });
@@ -2061,7 +2061,7 @@ describe("Given a read-back that is being spoken", () => {
         spoken: "Here is",
         approximate: false,
       });
-      say("Save it");
+      say("Yes");
       await requestNumber(3);
 
       expect(crm.saved).toHaveLength(0);
@@ -2070,10 +2070,10 @@ describe("Given a read-back that is being spoken", () => {
   });
 
   describe("when the user cuts it off while the save question already waits on the page", () => {
-    it("then the model learns what they heard, and 'Save it' does not save", async () => {
+    it("then the model learns what they heard, and 'Yes' does not save", async () => {
       const model = new ScriptedModel(
         calls(toolUse("read_back", {})),
-        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Save it" })),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes" })),
         replies("Let me read it to you first."),
       );
       const { crm, say, requestNumber, page } = await openCall(model, {
@@ -2100,12 +2100,188 @@ describe("Given a read-back that is being spoken", () => {
         spoken: "",
         approximate: false,
       });
-      say("Save it");
+      say("Yes");
       await requestNumber(3);
 
       expect(textOf(lastMessage(model.requests[1]))).toContain("Here is");
       expect(crm.saved).toHaveLength(0);
       expect(crm.actions).not.toContain("save");
+    });
+  });
+
+  /** What the page sends when the user talks over a sentence. */
+  function cutOff(page: Awaited<ReturnType<typeof valuesBeingSpoken>>["page"], id: string) {
+    page.send({ type: "interrupt", spoken: "Here is", approximate: false });
+    page.send({ type: "speech_done", id, complete: false, spoken: "Here is", approximate: false });
+  }
+
+  describe("when the user asks over it to create the contact", () => {
+    const REQUEST = "I already checked it. This is correct. Please create a contact.";
+
+    it("then the contact is saved, and the form is not read again", async () => {
+      const { page, crm, say, requestNumber, values } = await valuesBeingSpoken(
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: REQUEST })),
+        replies("Saved."),
+      );
+
+      cutOff(page, values.id);
+      say(REQUEST);
+      page.heard((await page.sentence(3)).id);
+      await requestNumber(3);
+
+      expect(crm.saved).toHaveLength(1);
+      expect(page.said().filter(({ text }) => text.includes(ANNA.lastName))).toHaveLength(1);
+    });
+
+    it("then a model that reads the form back again is sent to the save, and nothing is spoken", async () => {
+      const { page, crm, say, requestNumber, values, model } = await valuesBeingSpoken(
+        calls(toolUse("read_back", {})),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: REQUEST })),
+        replies("Saved."),
+      );
+
+      cutOff(page, values.id);
+      say(REQUEST);
+      await requestNumber(3);
+      const next = await page.sentence(3);
+      page.heard(next.id);
+      await requestNumber(4);
+
+      expect(next.text).toBe(SAY);
+      expect(resultsOf(lastMessage(model.requests[2]))[0]?.content).toContain("save_contact");
+      expect(crm.saved).toHaveLength(1);
+    });
+  });
+
+  describe("when the user asks for the save before they heard a word of it", () => {
+    it("then the contact is not saved", async () => {
+      const { page, crm, say, requestNumber, values } = await valuesBeingSpoken(
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Please create it" })),
+        replies("Let me read it to you first."),
+      );
+
+      page.send({ type: "interrupt", spoken: "", approximate: false });
+      page.send({
+        type: "speech_done",
+        id: values.id,
+        complete: false,
+        spoken: "",
+        approximate: false,
+      });
+      say("Please create it");
+      await requestNumber(3);
+
+      expect(crm.actions).not.toContain("save");
+    });
+  });
+
+  describe("when another contact with the same last name follows", () => {
+    it("then all of its values are read", async () => {
+      const { page, say, values } = await valuesBeingSpoken(
+        calls(
+          toolUse("cancel_form", { say: SAY }),
+          toolUse("start_new_contact", { say: SAY }),
+          toolUse("fill_form", {
+            say: SAY,
+            fields: { firstName: "Olha", lastName: ANNA.lastName },
+          }),
+          toolUse("read_back", {}),
+        ),
+      );
+      page.heard(values.id);
+      page.heard((await page.sentence(3)).id);
+
+      say("Not her. Make it Olha with the same last name.");
+      for (const sentence of [4, 5, 6]) {
+        page.heard((await page.sentence(sentence)).id);
+      }
+
+      expect((await page.sentence(7)).text).toContain(ANNA.lastName);
+    });
+  });
+
+  describe("when the user says 'Yes' over it and the model reads the form back again", () => {
+    it("then only the question is asked, and a second 'Yes' saves", async () => {
+      const { page, crm, say, requestNumber, values } = await valuesBeingSpoken(
+        calls(toolUse("read_back", {})),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes" })),
+        replies("Saved."),
+      );
+
+      cutOff(page, values.id);
+      say("Yes, please");
+      const question = await page.sentence(3);
+      page.heard(question.id);
+      say("Yes");
+      page.heard((await page.sentence(4)).id);
+      await requestNumber(4);
+
+      expect(question.text).not.toContain(ANNA.lastName);
+      expect(crm.saved).toHaveLength(1);
+    });
+  });
+
+  describe("when the user objects over it and the model reads the form back again", () => {
+    it("then the values are read again", async () => {
+      const { page, say, values } = await valuesBeingSpoken(calls(toolUse("read_back", {})));
+
+      cutOff(page, values.id);
+      say("No, her name is Hanna");
+
+      expect((await page.sentence(3)).text).toContain(ANNA.lastName);
+    });
+  });
+
+  describe("when the user says 'Yes' over the save question", () => {
+    it("then the contact is saved, because they heard all the values", async () => {
+      const { page, crm, say, requestNumber, values } = await valuesBeingSpoken(
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes" })),
+        replies("Saved."),
+      );
+      page.heard(values.id);
+      const question = await page.sentence(3);
+
+      page.send({ type: "interrupt", spoken: "Shall I", approximate: false });
+      page.send({
+        type: "speech_done",
+        id: question.id,
+        complete: false,
+        spoken: "Shall I",
+        approximate: false,
+      });
+      say("Yes");
+      page.heard((await page.sentence(4)).id);
+      await requestNumber(3);
+
+      expect(crm.saved).toHaveLength(1);
+    });
+  });
+
+  describe("when the user corrects one value after hearing all of them", () => {
+    it("then only the changed value is read, and a 'Yes' saves the corrected contact", async () => {
+      const { page, crm, say, requestNumber, values } = await valuesBeingSpoken(
+        calls(
+          toolUse("fill_form", { say: SAY, fields: { firstName: "Hanna" } }),
+          toolUse("read_back", {}),
+        ),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes" })),
+        replies("Saved."),
+      );
+      page.heard(values.id);
+      page.heard((await page.sentence(3)).id);
+
+      say("Her first name is Hanna");
+      page.heard((await page.sentence(4)).id);
+      const changes = await page.sentence(5);
+      page.heard(changes.id);
+      page.heard((await page.sentence(6)).id);
+      say("Yes");
+      page.heard((await page.sentence(7)).id);
+      await requestNumber(4);
+
+      expect(changes.text).toContain("Hanna");
+      expect(changes.text).not.toContain(ANNA.lastName);
+      expect(crm.saved).toHaveLength(1);
     });
   });
 });
