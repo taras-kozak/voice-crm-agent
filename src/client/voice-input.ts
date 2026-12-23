@@ -104,6 +104,8 @@ export interface VoiceInputDeps {
   recording(): boolean;
   /** When the microphone last heard a sound; undefined when it heard none, or is not recorded. */
   lastSound(): number | undefined;
+  /** Whether the agent's voice is taken out of the microphone. */
+  hearsOnlyUser(): boolean;
 }
 
 /** Whether a turn is sent though the user still speaks. */
@@ -297,7 +299,7 @@ export class VoiceInput {
     } else if (!this.beganInSilence(text)) {
       this.heardInSilence = [];
     }
-    const stopsAgent = interruptsAgent(words, agent);
+    const stopsAgent = this.stopsAgent(words, agent);
     // What an earlier version of these words showed is not the user's, or out of date.
     if (words === "" || (this.deps.speaker.speaking && !stopsAgent && known === 0)) {
       this.dropInterim();
@@ -939,7 +941,7 @@ export class VoiceInput {
       known === 0 &&
       this.deps.speaker.speaking &&
       this.canRecord() &&
-      !interruptsAgent(words, agent) &&
+      !this.stopsAgent(words, agent) &&
       !isRequestOfUser(words, agent)
     );
   }
@@ -967,6 +969,17 @@ export class VoiceInput {
   /** Whether a save is likely to follow these words. */
   private allowsSave(text: string): boolean {
     return this.isFormOpen && canSave(text, { knowsSimilar: this.knowsSimilar });
+  }
+
+  /**
+   * With the agent taken out of the microphone, a sound in it is the user's, and one word over
+   * the agent's voice is enough: the recognizer needs half a second or more for each.
+   */
+  private stopsAgent(words: string, agent: AgentSpeech): boolean {
+    const sinceSound = performance.now() - (this.deps.lastSound() ?? -Infinity);
+    const isClean =
+      this.deps.speaker.speaking && this.deps.hearsOnlyUser() && sinceSound <= LATE_WORDS_MS;
+    return interruptsAgent(words, agent, isClean);
   }
 
   /** Whether the agent was speaking and was stopped. */

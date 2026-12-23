@@ -69,6 +69,13 @@ export class Recorder {
     return this.stream?.getAudioTracks().find((track) => track.readyState === "live");
   }
 
+  /** Whether the browser takes out all the computer plays: with less the agent can be heard. */
+  get hearsOnlyUser(): boolean {
+    // The DOM typings know only `boolean` here.
+    const echoCancellation: unknown = this.track?.getSettings().echoCancellation;
+    return echoCancellation === "all";
+  }
+
   /** Never rejects: without a track the recognizer opens the microphone itself. */
   async start(keepsSound: boolean): Promise<void> {
     this.stop();

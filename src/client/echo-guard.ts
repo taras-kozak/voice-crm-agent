@@ -59,7 +59,7 @@ const REFUSALS = new Set([
   "later",
 ]);
 
-/** The recognizer writes the agent's "I am" as "I'm" and "1 more" as "one more", and the other way round. */
+/** The recognizer writes the agent's "I am" as "I'm", and the other way round. */
 const SHORT_FORMS = new Map([
   ["i'm", ["i", "am"]],
   ["i've", ["i", "have"]],
@@ -71,7 +71,6 @@ const SHORT_FORMS = new Map([
   ["what's", ["what", "is"]],
   ["you're", ["you", "are"]],
   ["we're", ["we", "are"]],
-  ["1", ["one"]],
 ]);
 
 /** A piece of a phone number, as the recognizer writes it; the last one can end a phrase. */
@@ -122,9 +121,17 @@ export interface AgentSpeech {
   knowsSimilar?: boolean;
 }
 
+/**
+ * The recognizer writes the agent's "and 1 more" with "one" too. Any other "one" stays as it is: in
+ * "hold on one second" over "+1 555" it is the user's.
+ */
+function withCountAsDigit(text: string): string {
+  return text.replaceAll(/\bone(?=\s+more\b)/gi, "1");
+}
+
 function wordsOf(text: string): string[] {
   return (
-    text
+    withCountAsDigit(text)
       .toLowerCase()
       .replaceAll("’", "'")
       .replaceAll(/[^\p{L}\p{N}\s']/gu, " ")
@@ -467,7 +474,9 @@ export function userWords(result: string, agent: AgentSpeech): string {
   }
   const sentences = sentencesOf(agent);
   const tokens = result.split(/\s+/).filter((token) => token !== "");
-  const heard = tokens.flatMap((token, index) => wordsOf(token).map((word) => ({ word, index })));
+  const heard = tokensOf(withCountAsDigit(result)).flatMap((token, index) =>
+    wordsOf(token).map((word) => ({ word, index })),
+  );
   const written = heard.map(({ word }) => word);
   const words = asSaid(written, agent);
   // The user's own answer ends the echo: "no, shall I create this contact" begins with their "no".
@@ -539,11 +548,6 @@ function standsIn(run: string[], said: string[]): boolean {
   return ` ${said.join(" ")} `.includes(` ${run.join(" ")} `);
 }
 
-/** `wordsOf` writes the digit "1" as "one". */
-function isDigits(word: string): boolean {
-  return word === "one" || IS_NUMBER.test(word);
-}
-
 /**
  * Where the user's words begin. A number the cut would split belongs to them as a whole, unless
  * its first part is a number the agent said to its end in the sentence the echo repeats.
@@ -566,7 +570,7 @@ function restStart(
   const number = wordsOf(tokens.slice(start, end).join(" "));
   const saidWhole =
     next !== lastCut &&
-    !isDigits(echo.next ?? "") &&
+    !IS_NUMBER.test(echo.next ?? "") &&
     number.join(" ") === echo.spoken.slice(echo.spoken.length - number.length).join(" ");
   return saidWhole ? end : start;
 }
@@ -786,14 +790,15 @@ export function isShortAnswer(words: string): boolean {
 
 /**
  * Whether words that may still change are enough to stop the agent. One unfamiliar word can be
- * the agent's own, misheard; an answer such as "no" or "stop" is never too short.
+ * the agent's own, misheard, unless the microphone does not hear the agent (`isClean`). An answer
+ * such as "no" or "stop" is never too short.
  */
-export function interruptsAgent(words: string, agent: AgentSpeech): boolean {
+export function interruptsAgent(words: string, agent: AgentSpeech, isClean = false): boolean {
   const own = wordsOf(words);
   return (
     ownAnswerAt(own, agent) !== -1 ||
     (asksToSave(asRead(words, agent)) && isOwnRequest(words, own, agent)) ||
-    countUnfamiliar(own, agent) >= USER_WORDS
+    countUnfamiliar(own, agent) >= (isClean ? 1 : USER_WORDS)
   );
 }
 

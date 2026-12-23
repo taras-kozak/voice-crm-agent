@@ -21,6 +21,8 @@ let recordings:
 let soundAt: number | undefined;
 /** How often the page stopped the agent's voice. */
 let stopped: number;
+/** Whether the agent's voice is taken out of the microphone. */
+let hearsOnlyUser = false;
 let speaker: { speaking: boolean; current: string | undefined };
 
 beforeEach(() => {
@@ -29,6 +31,7 @@ beforeEach(() => {
   lines = [];
   recordings = undefined;
   soundAt = undefined;
+  hearsOnlyUser = false;
   stopped = 0;
   const transcript = {
     add: (_kind: string, text: string) => {
@@ -64,6 +67,7 @@ beforeEach(() => {
     },
     recording: () => recordings !== undefined,
     lastSound: () => soundAt,
+    hearsOnlyUser: () => hearsOnlyUser,
     send: (message) => {
       sent.push(message);
     },
@@ -2648,5 +2652,81 @@ describe("Given the user began to speak before the agent did", () => {
     voice.final("create a contact", performance.now());
 
     expect(userTexts()).toEqual([]);
+  });
+});
+
+describe("one word over the agent's voice", () => {
+  const ONE_WORD = "Testenko";
+
+  beforeEach(() => {
+    const sentence = "Here is what the form holds.";
+    speaker = Object.assign(speaker, { speaking: true, current: sentence });
+  });
+
+  it("stops the agent at once when the microphone hears the user alone", () => {
+    hearsOnlyUser = true;
+    soundAt = performance.now();
+
+    voice.interim(ONE_WORD, performance.now());
+
+    expect(stopped).toBe(1);
+  });
+
+  it("stops it at once for a word the browser ended, without waiting for its recording", () => {
+    hearsOnlyUser = true;
+    recordings = [];
+    soundAt = performance.now();
+
+    voice.final(ONE_WORD, performance.now());
+
+    expect(stopped).toBe(1);
+  });
+
+  it("keeps a permission to save when the agent is silent and the word is taken back", () => {
+    hearsOnlyUser = true;
+    speaker = Object.assign(speaker, { speaking: false, current: undefined });
+    voice.formOpen(true);
+    voice.sendTyped("Yes, save it.");
+    soundAt = performance.now();
+
+    voice.interim(ONE_WORD, performance.now());
+    voice.interim("", performance.now());
+
+    expect(sent.filter((message) => message.type === "interrupt")).toEqual([]);
+  });
+
+  it("does not stop it when the microphone can hear the agent too", () => {
+    soundAt = performance.now();
+
+    voice.interim(ONE_WORD, performance.now());
+
+    expect(stopped).toBe(0);
+  });
+
+  it("does not stop it when the microphone heard no voice", () => {
+    hearsOnlyUser = true;
+    soundAt = performance.now();
+    vi.advanceTimersByTime(3000);
+
+    voice.interim(ONE_WORD, performance.now());
+
+    expect(stopped).toBe(0);
+  });
+
+  it("does not stop it when the page does not record the microphone", () => {
+    hearsOnlyUser = true;
+
+    voice.interim(ONE_WORD, performance.now());
+
+    expect(stopped).toBe(0);
+  });
+
+  it("does not stop it for its own word, misheard", () => {
+    hearsOnlyUser = true;
+    soundAt = performance.now();
+
+    voice.interim("farm", performance.now());
+
+    expect(stopped).toBe(0);
   });
 });
