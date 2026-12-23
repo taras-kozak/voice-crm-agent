@@ -534,6 +534,16 @@ describe("when the text comes from a recording", () => {
     expect(userWordsRecorded(recorded, "last name chef chenko", agent)).toBe(recorded);
   });
 
+  it("drops the end of the agent's sentence when a name in it was misheard", () => {
+    const agent = ended(
+      "Here is what the form holds. First name: Tetiana. Last name: Testenko.",
+      0,
+    );
+    const recorded = "form holds. First name Tishiana. Add a phone number";
+
+    expect(userWordsRecorded(recorded, "add a phone number", agent)).toBe("Add a phone number");
+  });
+
   it("keeps an answer made of the agent's words only", () => {
     const question = ended("Should I open the existing one or create a new one?", 300);
 
@@ -652,6 +662,10 @@ describe("when the recognizer misheard names in the agent's voice", () => {
     expect(userWords("tatyana.testenko at example yes please", cutOffAtEmail)).toBe("yes please");
   });
 
+  it("keeps a correction to a short name one letter away from the agent's", () => {
+    expect(userWords("and the last name is Kim", speaking("So the last name is Tim."))).toBe("Kim");
+  });
+
   it("does not stop the agent for its own name, misheard", () => {
     expect(interruptsAgent("Tishiana Testenka", speaking(VALUES))).toBe(false);
   });
@@ -752,6 +766,7 @@ describe("when the user begins where a name of the agent's would come", () => {
       "here is what the form holds first name please create the contact",
       "please create the contact",
     ],
+    ["here is what the form holds first name create the contact", "create the contact"],
     ["here is what the form holds first name Tetiana change the last name", "change the last name"],
     ["here is what the form holds first name Tetiana create the contact", "create the contact"],
     ["here is what the form holds first name Tetiana hold on", "hold on"],
@@ -777,6 +792,13 @@ describe("when the user begins where a name of the agent's would come", () => {
     const agent = speaking("Here is what the form holds. Account: Testenko Savitsky.");
 
     expect(userWords("here is what the form holds account Testenka save it", agent)).toBe("");
+  });
+
+  it("takes a name for the agent's though the word before its label was misheard", () => {
+    const agent = speaking("Here is what the form holds. First name: Anna. Last name: Savitsky.");
+    const heard = "here is what the form holds first name Anna las name save it";
+
+    expect(userWords(heard, agent)).toBe("");
   });
 
   it.each([
@@ -816,12 +838,13 @@ describe("when the user begins where a name of the agent's would come", () => {
 
 describe("when a recording ends with the agent's next sentence", () => {
   it.each([
-    ["Tatiana. Shall I create this contact?", "Tatiana."],
-    ["Tatiana. Shall I", "Tatiana."],
-    ["Shall I create this contact?", ""],
-    ["Please create this contact", "Please create this contact"],
-  ])("takes %j for %j", (recorded, own) => {
-    expect(withoutNextSentences(recorded, [SAVE_QUESTION])).toBe(own);
+    ["Tatiana. Shall I create this contact?", "Tatiana.", SAVE_QUESTION],
+    ["Tatiana. Shall I", "Tatiana.", SAVE_QUESTION],
+    ["Shall I create this contact?", "", SAVE_QUESTION],
+    ["Please create this contact", "Please create this contact", SAVE_QUESTION],
+    ["Tatiana. I am saving Tishiana", "Tatiana.", "I'm saving Tetiana now."],
+  ])("takes %j for %j before %j", (recorded, own, next) => {
+    expect(withoutNextSentences(recorded, [next])).toBe(own);
   });
 });
 

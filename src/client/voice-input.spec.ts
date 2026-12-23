@@ -20,7 +20,7 @@ let recordings:
 /** When the microphone last heard a sound; undefined when it tells nothing. */
 let soundAt: number | undefined;
 /** How often the page stopped the agent's voice. */
-let stopped = 0;
+let stopped: number;
 let speaker: { speaking: boolean; current: string | undefined };
 
 beforeEach(() => {
@@ -29,6 +29,7 @@ beforeEach(() => {
   lines = [];
   recordings = undefined;
   soundAt = undefined;
+  stopped = 0;
   const transcript = {
     add: (_kind: string, text: string) => {
       const line = { text, removed: false };
@@ -1119,20 +1120,26 @@ describe("Given the agent's voice comes back through the microphone", () => {
   const VALUES =
     "Here is what the form holds. First name: Tetiana. Last name: Testenko. Phone: 555 0100.";
 
-  it("records from the user's words on when one result began with the agent's", () => {
+  it.each([
+    {
+      echo: "here is what the form holds first name Tishiana",
+      whole: "here is what the form holds first name Tishiana last name Testenko no wait",
+    },
+    {
+      echo: "name Tetiana last name Testenko",
+      whole: "name Tetiana last name Testenko no wait",
+    },
+  ])("records from the user's words on when one result began with $echo", ({ echo, whole }) => {
     recordings = [];
     const heardAt = performance.now();
     speaker.speaking = true;
     speaker.current = VALUES;
     vi.advanceTimersByTime(4000);
-    voice.interim("here is what the form holds first name Tishiana", heardAt);
+    voice.interim(echo, heardAt);
     const echoAt = performance.now();
     vi.advanceTimersByTime(500);
 
-    voice.interim(
-      "here is what the form holds first name Tishiana last name Testenko no wait",
-      heardAt,
-    );
+    voice.interim(whole, heardAt);
     soundAt = performance.now();
     vi.advanceTimersByTime(DONE_MS);
 
@@ -1154,7 +1161,6 @@ describe("Given the agent's voice comes back through the microphone", () => {
       soundAt = performance.now();
       speaker.speaking = true;
       speaker.current = "The first name is Tetiana.";
-      stopped = 0;
       voice.final("Titanic", performance.now());
       vi.advanceTimersByTime(DONE_MS);
     });
@@ -1209,6 +1215,20 @@ describe("Given the agent's voice comes back through the microphone", () => {
     });
   });
 
+  it("keeps a correction that repeats the sentence the agent began after it", async () => {
+    recordings = [];
+    soundAt = performance.now();
+    voice.final("no the last name is Testenka", performance.now());
+    vi.advanceTimersByTime(DONE_MS);
+    speaker.speaking = true;
+    speaker.current = "The last name is Testenko now.";
+
+    recordings.at(-1)?.answer("No, the last name is Testenka.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(userTexts()).toEqual(["No, the last name is Testenka."]);
+  });
+
   it("does not interrupt the server after a yes for words that can be the agent's", async () => {
     voice.sendTyped("Yes, that's right.");
     recordings = [];
@@ -1239,7 +1259,6 @@ describe("Given the agent's voice comes back through the microphone", () => {
     soundAt = performance.now();
     speaker.speaking = true;
     speaker.current = "The first name is Tetiana.";
-    stopped = 0;
     voice.final("Titanic", performance.now());
 
     goOn();
@@ -1260,7 +1279,6 @@ describe("Given the agent's voice comes back through the microphone", () => {
       soundAt = performance.now();
       speaker.speaking = true;
       speaker.current = "Here is what the form holds. First name: Anna. Last name: Savitsky.";
-      stopped = 0;
 
       voice.interim(
         "here is what the form holds first name Anna last name save",
@@ -1279,14 +1297,16 @@ describe("Given the agent's voice comes back through the microphone", () => {
     },
   );
 
-  it("stops the agent at once for a change the user asks for", () => {
+  it.each([
+    { what: "a change the user asks for", words: "change the name" },
+    { what: "a refusal that came only as final", words: "no the last name is wrong" },
+  ])("stops the agent at once for $what", ({ words }) => {
     recordings = [];
     soundAt = performance.now();
     speaker.speaking = true;
     speaker.current = "The first name is Tetiana.";
-    stopped = 0;
 
-    voice.final("change the name", performance.now());
+    voice.final(words, performance.now());
 
     expect(stopped).toBe(1);
   });
@@ -1294,7 +1314,6 @@ describe("Given the agent's voice comes back through the microphone", () => {
   it("stops the agent at once without a recording", () => {
     speaker.speaking = true;
     speaker.current = "The first name is Tetiana.";
-    stopped = 0;
 
     voice.final("Titanic", performance.now());
 
@@ -1320,17 +1339,20 @@ describe("Given the agent's voice comes back through the microphone", () => {
     expect(wordsAndStops()).toEqual(["Please create a contact"]);
   });
 
-  it("records a correction from its first word on, though it was close to the agent's words", () => {
+  it.each([
+    { state: "it was close to the agent's words", begins: "the last name Testenka" },
+    { state: "it began with a few of the agent's words", begins: "last name Testenko" },
+  ])("records a correction from its first word on, though $state", ({ begins }) => {
     recordings = [];
     speaker.speaking = true;
     speaker.current = VALUES;
     vi.advanceTimersByTime(4000);
     const heardAt = performance.now();
     vi.advanceTimersByTime(800);
-    voice.interim("the last name Testenka", heardAt);
+    voice.interim(begins, heardAt);
     vi.advanceTimersByTime(1000);
 
-    voice.interim("the last name Testenka please change it", heardAt);
+    voice.interim(`${begins} please change it`, heardAt);
     soundAt = performance.now();
     vi.advanceTimersByTime(DONE_MS);
 
