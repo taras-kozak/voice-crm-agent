@@ -152,14 +152,14 @@ const listener =
   Recognition === undefined
     ? undefined
     : new Listener(Recognition, {
-        interim: (text) => {
-          voice.interim(text);
+        interim: (text, heardAt) => {
+          voice.interim(text, heardAt);
         },
-        final: (text) => {
-          voice.final(text);
+        final: (text, heardAt) => {
+          voice.final(text, heardAt);
         },
         runEnded: () => {
-          voice.dropPending();
+          voice.runEnded();
         },
         failed: (reason) => {
           showMicrophone(reason);
@@ -184,7 +184,7 @@ function toggleMicrophone(): void {
   }
   if (listener.on) {
     listener.stop();
-    voice.dropPending();
+    voice.runEnded();
     showMicrophone("off");
   } else {
     startListening();
@@ -254,7 +254,7 @@ function sayAloud(id: string, text: string): void {
   const line = transcript.add("agent", text);
   speaker.say(text, (result, aloud) => {
     if (aloud) {
-      voice.sentenceEnded(result.spoken);
+      voice.sentenceEnded(result.spoken, text);
     } else if (result.complete) {
       voice.sentenceShown();
     }
@@ -298,7 +298,7 @@ function onServerMessage(message: ServerMessage): void {
       speaker.cancel();
       // The server takes no more words, so no more audio goes to the recognition service.
       listener?.stop();
-      voice.dropPending();
+      voice.runEnded();
       showMicrophone("idle");
       setControls("ending");
       setStatus("Ending the call…");

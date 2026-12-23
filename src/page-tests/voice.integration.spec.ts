@@ -568,6 +568,67 @@ describe("Given a call in which the agent is speaking", () => {
     });
   });
 
+  describe("when the user interrupts and the voice got a word further than reported", () => {
+    it("then that word is still taken for the agent's", async () => {
+      const { page, server: started } = await openPage();
+      const sentence = "I am updating the last name.";
+      await agentSpeaks(page, started, "s1", sentence);
+      await page.evaluate(`window.speechStandIn.boundary(${sentence.indexOf("last")})`);
+      await page.locator(`#${ids.interrupt}`).click();
+
+      await hear(page, "I am updating the last name", "final");
+
+      await received(page, started);
+      expect(userTexts(started)).toEqual(["marker"]);
+    });
+  });
+
+  describe("when the first interim word is one the sentence does not hold", () => {
+    it("then the agent keeps speaking: it can be its own voice, misheard", async () => {
+      const { page, server: started } = await openPage();
+      await agentSpeaks(page, started, "s1", SENTENCE);
+
+      await hear(page, "a", "interim");
+      await hear(page, "a contact", "interim");
+      await hear(page, "the contact is Anna", "interim");
+
+      expect(await page.evaluate("window.speechStandIn.speaking()")).toBe(SENTENCE);
+      expect(started.agents[0]?.interrupts).toEqual([]);
+      expect(await userWords(page)).toEqual([]);
+    });
+  });
+
+  describe("when its sentence and the user's answer come back as one result", () => {
+    it("then the server gets the answer without the agent's words", async () => {
+      const { page, server: started } = await openPage();
+      await agentSpeaks(page, started, "s1", SENTENCE);
+
+      await hear(page, "the contact is Anna Kovalenko no Hanna", "final");
+
+      await until(() => userTexts(started).length === 1);
+      expect(userTexts(started)).toEqual(["no Hanna"]);
+      expect(await userWords(page)).toEqual(["no Hanna"]);
+    });
+  });
+
+  describe("when its echo becomes final long after the sentence ended", () => {
+    it("then nothing is sent: the words were first heard while it spoke", async () => {
+      const { page, server: started } = await openPage();
+      await agentSpeaks(page, started, "s1", SENTENCE);
+      await hear(page, "the contact", "interim");
+      await page.evaluate("window.speechStandIn.finish()");
+      await until(() => started.agents[0]?.received.includes("speech_done:s1:true") === true);
+      await new Promise((resolve) => {
+        setTimeout(resolve, AFTER_THE_TAIL_MS);
+      });
+
+      await hear(page, "the contact is Anna Kovalenko", "final");
+
+      await received(page, started);
+      expect(userTexts(started)).toEqual(["marker"]);
+    });
+  });
+
   describe("when the user's words arrive only as a final result", () => {
     it("then speech stops, and the server gets one interrupt before the words", async () => {
       const { page, server: started } = await openPage();
@@ -687,6 +748,26 @@ describe("Given a call in which the agent has just asked a question", () => {
         () => started.agents[0]?.received.includes("user_text:create this contact") === true,
       );
       expect(await userWords(page)).toEqual(["create this contact"]);
+    });
+  });
+
+  describe("when the user turned the microphone off and on in the middle of a word before it", () => {
+    it("then the question repeated later still reaches the server", async () => {
+      const { page, server: started } = await openPage();
+      await hear(page, "create", "interim");
+      await microphone(page).click();
+      await microphone(page).click();
+      await agentSpeaks(page, started, "s1", QUESTION);
+      await page.evaluate("window.speechStandIn.finish()");
+      await until(() => started.agents[0]?.received.includes("speech_done:s1:true") === true);
+      await new Promise((resolve) => {
+        setTimeout(resolve, AFTER_THE_TAIL_MS);
+      });
+
+      await hear(page, QUESTION, "final");
+
+      await received(page, started);
+      expect(userTexts(started)).toEqual([QUESTION, "marker"]);
     });
   });
 

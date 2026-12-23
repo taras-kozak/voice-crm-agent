@@ -1,6 +1,7 @@
 // Decides whether a recognition result is the agent's own voice coming back through the
 // microphone. Browser speech recognition has no echo cancellation, so on speakers the
 // recognizer hears the agent too.
+import { permits } from "../server/agent/save-gate.ts";
 
 /** "Mostly": at least this share of the words. */
 const MOSTLY = 0.7;
@@ -11,7 +12,7 @@ export const ECHO_SPAN_MS = 10_000;
 /** That many words in a row from an earlier sentence are its echo; fewer can be an answer. */
 const ECHO_RUN_WORDS = 4;
 
-/** A word of an answer that the agent did not say is the user's, whatever stands beside it. */
+/** Words of an answer: one that is the user's makes the result theirs, whatever stands beside it. */
 const ANSWER_WORDS = new Set([
   "yes",
   "yeah",
@@ -21,13 +22,52 @@ const ANSWER_WORDS = new Set([
   "ok",
   "no",
   "nope",
+  "nah",
+  "incorrect",
   "not",
   "don't",
+  "stop",
+  "wait",
+  "cancel",
+  "actually",
+  "wrong",
+  "never",
+  "forget",
+  "later",
 ]);
+
+/** The recognizer writes the agent's "I am" as "I'm", and the other way round. */
+const SHORT_FORMS = new Map([
+  ["i'm", ["i", "am"]],
+  ["i've", ["i", "have"]],
+  ["i'll", ["i", "will"]],
+  ["it's", ["it", "is"]],
+  ["here's", ["here", "is"]],
+  ["that's", ["that", "is"]],
+  ["there's", ["there", "is"]],
+  ["what's", ["what", "is"]],
+  ["you're", ["you", "are"]],
+  ["we're", ["we", "are"]],
+]);
+
+/** A piece of a phone number, as the recognizer writes it; the last one can end a phrase. */
+const IS_NUMBER = /^(?:[+(]?\d[\d()./-]*[.,;:!?]*|-)$/;
+
+/** The agent's words at the start of a result are cut off it from this many on. */
+const ECHO_START_WORDS = 3;
+/** The recognizer can miss or invent this many words before the echo it hears. */
+const MISHEARD_AT_START = 1;
+/** Fewer words than this beside the agent's own can be its voice, misheard. */
+const USER_WORDS = 2;
+/** The voice can get this many words further than the part of a cut-off sentence reported. */
+const UNREPORTED_WORDS = 2;
 
 interface EndedSentence {
   /** The sentence, or its spoken part if it was cut off. */
   text: string;
+  /** The whole sentence: the voice can get further than the part that was reported. */
+  whole?: string;
+  /** How long before the result's first words it ended; 0 when it ended after them. */
   agoMs: number;
 }
 
@@ -46,7 +86,22 @@ function wordsOf(text: string): string[] {
     .replaceAll("’", "'")
     .replaceAll(/[^\p{L}\p{N}\s']/gu, " ")
     .split(/\s+/)
-    .filter((word) => word !== "");
+    .filter((word) => word !== "")
+    .flatMap((word) => SHORT_FORMS.get(word) ?? [word]);
+}
+
+/** The sentence as far as the voice can have got with it. */
+function wholeWordsOf(sentence: EndedSentence): string[] {
+  const spoken = wordsOf(sentence.text);
+  return sentence.whole === undefined
+    ? spoken
+    : wordsOf(sentence.whole).slice(0, spoken.length + UNREPORTED_WORDS);
+}
+
+/** Whether no voice of the agent could be heard when the words were: they are the user's. */
+export function isSilent(agent: AgentSpeech): boolean {
+  const last = agent.ended.at(-1);
+  return agent.speaking === undefined && (last === undefined || last.agoMs > ECHO_TAIL_MS);
 }
 
 /** Whether most of these words are among the others. */
@@ -67,6 +122,216 @@ function repeatsPieceOf(sentence: string[], words: string[]): boolean {
   });
 }
 
+/** The agent's sentences that can still come back through the microphone, in order. */
+function sentencesOf(agent: AgentSpeech): string[][] {
+  const ended = agent.ended.filter((sentence) => sentence.agoMs <= ECHO_SPAN_MS);
+  return [
+    ...ended.map(wholeWordsOf),
+    ...(agent.speaking === undefined ? [] : [wordsOf(agent.speaking)]),
+  ];
+}
+
+/**
+ * Where the first answer of the user's own stands in a result, or -1. That the agent said the same
+ * word is not enough to make it an echo: a read-back can hold "no" or "stop" too. The agent's
+ * comes back beside a word the agent said beside it, or as a sentence of that one word. The first
+ * word of a sentence can be the agent's with another word after it: the name after "Okay," is
+ * often misheard.
+ */
+function ownAnswerAt(words: string[], agent: AgentSpeech): number {
+  const sentences = sentencesOf(agent);
+  const audible = sentencesOf({
+    ...agent,
+    ended: agent.ended.filter((sentence) => sentence.agoMs <= ECHO_TAIL_MS),
+  });
+  return words.findIndex((word, index) => {
+    if (!ANSWER_WORDS.has(word)) {
+      return false;
+    }
+    const pairs = [words.slice(Math.max(0, index - 1), index + 1), words.slice(index, index + 2)];
+    const echoed =
+      audible.some((sentence, at) =>
+        opensSentence(words, index, sentence, audible[at - 1] ?? [], audible.flat()),
+      ) ||
+      sentences.some(
+        (sentence) =>
+          (words.length > 1 && sentence.length === 1 && sentence[0] === word) ||
+          pairs.some((pair) => pair.length === 2 && standsIn(pair, sentence)),
+      );
+    return !echoed;
+  });
+}
+
+/**
+ * Whether this word of a result can be the start of the agent's sentence: it opens the result or
+ * follows the end of the sentence before, whose last word can be a misheard name, and what comes
+ * next is misheard or stands near the start. "No, the contact" over "No problem, I'm saving the
+ * contact" is the user's.
+ */
+function opensSentence(
+  words: string[],
+  index: number,
+  sentence: string[],
+  before: string[],
+  said: string[],
+): boolean {
+  const next = words[index + 1];
+  return (
+    sentence[0] === words[index] &&
+    (index === 0 ||
+      words[index - 1] === before.at(-1) ||
+      (index > 1 &&
+        !said.includes(words[index - 1] ?? "") &&
+        words[index - 2] === before.at(-2))) &&
+    (next === undefined || !said.includes(next) || sentence.slice(1, 3).includes(next))
+  );
+}
+
+/** The agent's words found at the start of a result. */
+interface EchoStart {
+  /** How many of the first words they are. */
+  length: number;
+  /** The words that agree, less those that do not. */
+  score: number;
+  /** What the agent said up to the last of them, and its next word. */
+  spoken: string[];
+  next: string | undefined;
+}
+
+/**
+ * How many of the first words repeat what the agent said, from the start of a sentence on. Each
+ * word that agrees counts for the echo and each that does not counts against it, so a misheard
+ * word in the middle does not end the echo when the agent's words go on after it.
+ */
+function echoStart(words: string[], said: string[]): EchoStart {
+  const start = (skipped: number) => (skipped > MISHEARD_AT_START ? -Infinity : -skipped);
+  /** The best count for the words so far against each number of the agent's words. */
+  let row = [0, ...said].map((_, skipped) => start(skipped));
+  let best = ECHO_START_WORDS - 1;
+  let length = 0;
+  let end = 0;
+  for (const [index, word] of words.entries()) {
+    const next = [start(index + 1)];
+    for (const [position, other] of said.entries()) {
+      const agrees = word === other;
+      const score = Math.max(
+        (row[position] ?? -Infinity) + (agrees ? 1 : -1),
+        (row[position + 1] ?? -Infinity) - 1,
+        (next[position] ?? -Infinity) - 1,
+      );
+      next.push(score);
+      if (agrees && score > best) {
+        best = score;
+        length = index + 1;
+        end = position + 1;
+      }
+    }
+    row = next;
+  }
+  return { length, score: best, spoken: said.slice(0, end), next: said[end] };
+}
+
+/** The longest echo at the start of the words; of equal ones the closest, then the latest. */
+function longestEchoStart(words: string[], sentences: string[][]): EchoStart | undefined {
+  return sentences
+    .map((_, first) => echoStart(words, sentences.slice(first).flat()))
+    .toSorted((one, other) => one.length - other.length || one.score - other.score)
+    .at(-1);
+}
+
+/** Whether the words begin like a sentence of the agent, as an echo that follows others does. */
+export function beginsAsEcho(text: string, agent: AgentSpeech): boolean {
+  return (longestEchoStart(wordsOf(text), sentencesOf(agent))?.length ?? 0) > 0;
+}
+
+/**
+ * The user's own words in a result; "" when it is only the agent's voice coming back. One result
+ * often holds the end of the agent's sentence and the user's answer to it: the agent's words are
+ * cut off its start. Only words from the start of a sentence on are cut: "first name Anna, last
+ * name Shevchenko" corrects a read-back and stays whole. After a sentence has ended, its echo is
+ * cut only when it holds most of the sentence, as a late echo does. Nothing is cut when that would
+ * leave only permission to save and the part before it is not the agent's sentence word for word:
+ * it can hold the user's "never mind", and the Save check has to see it.
+ */
+export function userWords(result: string, agent: AgentSpeech): string {
+  const whole = isEcho(result, agent) ? "" : result;
+  const last = agent.ended.at(-1);
+  if (isSilent(agent)) {
+    return whole;
+  }
+  const sentences = sentencesOf(agent);
+  const tokens = result.split(/\s+/).filter((token) => token !== "");
+  const heard = tokens.flatMap((token, index) => wordsOf(token).map((word) => ({ word, index })));
+  const words = heard.map(({ word }) => word);
+  // The user's own answer ends the echo: "no, shall I create this contact" begins with their "no".
+  const answer = ownAnswerAt(words, agent);
+  const before = answer === -1 ? words : words.slice(0, answer);
+  const start = longestEchoStart(before, sentences);
+  const cut = start?.length ?? 0;
+  const lastCut = heard[cut - 1];
+  if (start === undefined || lastCut === undefined || cut === words.length) {
+    return whole;
+  }
+  const echo = words.slice(0, cut);
+  if (agent.speaking === undefined && last !== undefined && !mostlyIn(wordsOf(last.text), echo)) {
+    return whole;
+  }
+  // The rest can be made of the agent's words too ("create a contact" after "I can create a
+  // contact for you"). It is the user's when the sentence was heard to its last word before it.
+  const heardToTheEnd = agent.speaking === undefined && lastCut.word === sentences.at(-1)?.at(-1);
+  if (whole === "" && !heardToTheEnd) {
+    return "";
+  }
+  const said = sentences.flat();
+  const rest = tokens.slice(restStart(tokens, lastCut.index, heard[cut]?.index, start)).join(" ");
+  return permits(rest) && !standsIn(echo, said) ? result : rest;
+}
+
+/** Whether these words stand together in the agent's. */
+function standsIn(run: string[], said: string[]): boolean {
+  return ` ${said.join(" ")} `.includes(` ${run.join(" ")} `);
+}
+
+/**
+ * Where the user's words begin. A number the cut would split belongs to them as a whole, unless
+ * its first part is a number the agent said to its end in the sentence the echo repeats.
+ */
+function restStart(
+  tokens: string[],
+  lastCut: number,
+  next: number | undefined,
+  echo: EchoStart,
+): number {
+  const end = next === lastCut ? lastCut : lastCut + 1;
+  let start = end;
+  while (
+    start > 0 &&
+    IS_NUMBER.test(tokens[start] ?? "") &&
+    IS_NUMBER.test(tokens[start - 1] ?? "")
+  ) {
+    start -= 1;
+  }
+  const number = wordsOf(tokens.slice(start, end).join(" "));
+  const saidWhole =
+    next !== lastCut &&
+    !IS_NUMBER.test(echo.next ?? "") &&
+    number.join(" ") === echo.spoken.slice(echo.spoken.length - number.length).join(" ");
+  return saidWhole ? end : start;
+}
+
+/**
+ * Whether words that may still change are enough to stop the agent. One unfamiliar word can be
+ * the agent's own, misheard; an answer such as "no" or "stop" is never too short.
+ */
+export function interruptsAgent(words: string, agent: AgentSpeech): boolean {
+  const sentences = sentencesOf(agent);
+  const said = new Set(sentences.flat());
+  const own = wordsOf(words);
+  return (
+    ownAnswerAt(own, agent) !== -1 || own.filter((word) => !said.has(word)).length >= USER_WORDS
+  );
+}
+
 /**
  * While the agent speaks, a result made mostly of the sentence's words is an echo; the
  * sentence that ended just before counts too, since one result can span both. In the second
@@ -77,7 +342,7 @@ function repeatsPieceOf(sentence: string[], words: string[]): boolean {
  * earlier one. A piece is enough: the recognizer can split a long read-back anywhere. A piece
  * of the sentence that has just ended is not: it can be the answer to a question with options.
  * It is one again when a later sentence was only shown: that one is what the user answers.
- * A result with an answer in it that none of these sentences holds is never an echo: "yes
+ * A result with an answer of the user's own in it (see `ownAnswerAt`) is never an echo: "yes
  * create this contact" over that very question.
  */
 export function isEcho(result: string, agent: AgentSpeech): boolean {
@@ -86,15 +351,16 @@ export function isEcho(result: string, agent: AgentSpeech): boolean {
     .filter((sentence) => sentence.agoMs <= ECHO_SPAN_MS)
     .map((sentence) => wordsOf(sentence.text));
   const last = agent.ended.at(-1);
-  const recent = last !== undefined && last.agoMs <= ECHO_TAIL_MS ? wordsOf(last.text) : undefined;
-  const heard = new Set([...wordsOf(agent.speaking ?? ""), ...spanned.flat()]);
-  if (words.some((word) => ANSWER_WORDS.has(word) && !heard.has(word))) {
+  const fresh = last !== undefined && last.agoMs <= ECHO_TAIL_MS ? last : undefined;
+  const recent = fresh === undefined ? undefined : wordsOf(fresh.text);
+  const recentWhole = fresh === undefined ? [] : wholeWordsOf(fresh);
+  if (ownAnswerAt(words, agent) !== -1) {
     return false;
   }
   if (agent.speaking !== undefined) {
     const current = wordsOf(agent.speaking);
     return (
-      mostlyIn(words, [...current, ...(recent ?? [])]) ||
+      mostlyIn(words, [...current, ...recentWhole]) ||
       (mostlyIn(words, [...current, ...spanned.flat()]) &&
         spanned.some((sentence) => repeatsPieceOf(sentence, words)))
     );
@@ -104,7 +370,7 @@ export function isEcho(result: string, agent: AgentSpeech): boolean {
   }
   const earlier = agent.shownAfter === true ? spanned : spanned.slice(0, -1);
   return (
-    (mostlyIn(words, recent) && mostlyIn(recent, words)) ||
+    (mostlyIn(words, recentWhole) && mostlyIn(recent, words)) ||
     (mostlyIn(words, spanned.flat()) && earlier.some((sentence) => repeatsPieceOf(sentence, words)))
   );
 }

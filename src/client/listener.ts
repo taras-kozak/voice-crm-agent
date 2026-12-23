@@ -18,10 +18,11 @@ type RecognitionConstructor = new () => Recognition;
 /** Why recognition is off and will not come back by itself. */
 export type ListenerFailure = "blocked" | "no_microphone" | "failing";
 
+/** `heardAt` is when the first of the words was heard; a final result can come seconds later. */
 export interface ListenerEvents {
   /** Comes with every result: all the words that may still change, or "" when none are left. */
-  interim(text: string): void;
-  final(text: string): void;
+  interim(text: string, heardAt: number): void;
+  final(text: string, heardAt: number): void;
   /** A run ended: words that were shown and never became final are gone. */
   runEnded(): void;
   failed(reason: ListenerFailure): void;
@@ -53,6 +54,8 @@ export class Listener {
   private lostService = false;
   /** This run brought a result: however it ends, recognition works. */
   private heard = false;
+  /** The words of each result of this run, and when it first held one. */
+  private firstHeard = new Map<number, { text: string; at: number }>();
   private retry: ReturnType<typeof setTimeout> | undefined;
 
   constructor(Recognition: RecognitionConstructor, events: ListenerEvents) {
@@ -115,6 +118,7 @@ export class Listener {
     this.startedAt = performance.now();
     this.lostService = false;
     this.heard = false;
+    this.firstHeard = new Map();
     try {
       recognition.start();
     } catch {
@@ -154,18 +158,40 @@ export class Listener {
   /** `resultIndex` is the first result that changed: earlier ones may still be interim. */
   private results(event: SpeechRecognitionEvent): void {
     this.heard = true;
+    const now = performance.now();
     const interim: string[] = [];
+    let interimSince = now;
+    /** The browser can end the first part of a result and move the rest to the next place. */
+    let moved: { rest: string; at: number } | undefined;
     for (const [index, result] of [...event.results].entries()) {
       const text = result[0]?.transcript.trim() ?? "";
       if (text === "") {
+        this.firstHeard.delete(index);
         continue;
       }
+      const before = this.firstHeard.get(index);
+      const heardAt =
+        before?.at ?? (moved?.rest === wordAt(text, 0) ? moved?.at : undefined) ?? now;
+      const rest = before && wordAt(before.text, text.split(/\s+/).length);
+      moved = before !== undefined && rest !== undefined ? { rest, at: before.at } : undefined;
+      this.firstHeard.set(index, { text, at: heardAt });
       if (!result.isFinal) {
         interim.push(text);
+        interimSince = Math.min(interimSince, heardAt);
       } else if (index >= event.resultIndex) {
-        this.events.final(text);
+        this.events.final(text, heardAt);
       }
     }
-    this.events.interim(interim.join(" "));
+    // The browser can merge results: the next one at this place is new.
+    for (const index of this.firstHeard.keys()) {
+      if (index >= event.results.length) {
+        this.firstHeard.delete(index);
+      }
+    }
+    this.events.interim(interim.join(" "), interimSince);
   }
+}
+
+function wordAt(text: string, index: number): string | undefined {
+  return text.toLowerCase().split(/\s+/)[index];
 }

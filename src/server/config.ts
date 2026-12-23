@@ -20,7 +20,7 @@ const environmentSchema = z.object({
   CLAUDE_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("low"),
   // Adaptive thinking shares this limit with the reply; a turn that thinks past it is discarded.
   CLAUDE_MAX_TOKENS: integer(16_000, 1024, 64_000),
-  GEMINI_MODEL: z.string().default("gemini-3.8-flash"),
+  GEMINI_MODEL: z.string().default("gemini-3.5-flash-lite"),
   ALLOWED_ORIGINS: z.string().optional(),
   ACCESS_CODE: z
     .string()
@@ -32,7 +32,7 @@ const environmentSchema = z.object({
   MAX_CONCURRENT_CALLS: integer(2, 1, 20),
   CALL_IDLE_SECONDS: integer(120, 10, 3600),
   CALL_MAX_SECONDS: integer(600, 30, 7200),
-  CALL_MAX_TURNS: integer(40, 1, 500),
+  CALL_MAX_TURNS: integer(150, 1, 500),
   DAILY_TOKEN_BUDGET: integer(2_000_000, 0, 1_000_000_000),
   ACTION_TIMEOUT_MS: integer(15_000, 1000, 120_000),
   HEADLESS: z.enum(["true", "false"]).default("true"),

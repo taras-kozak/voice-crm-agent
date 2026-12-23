@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
+import { checkSave } from "../server/agent/save-gate.ts";
 import { readBackSentence, SAVE_QUESTION } from "../server/agent/read-back.ts";
-import { ECHO_SPAN_MS, ECHO_TAIL_MS, isEcho, type AgentSpeech } from "./echo-guard.ts";
+import {
+  ECHO_SPAN_MS,
+  ECHO_TAIL_MS,
+  interruptsAgent,
+  isEcho,
+  userWords,
+  type AgentSpeech,
+} from "./echo-guard.ts";
 
 function speaking(sentence: string): AgentSpeech {
   return { speaking: sentence, ended: [] };
@@ -206,5 +214,325 @@ describe("once the tail has passed", () => {
 describe("when the agent has said nothing", () => {
   it("lets every result pass", () => {
     expect(isEcho("create a contact", { speaking: undefined, ended: [] })).toBe(false);
+  });
+});
+
+// Results from a call on loudspeakers. The agent heard itself, stopped, and took its own words
+// for the user's.
+describe("when one result holds the agent's voice and the user's", () => {
+  /** The voice was cut off, and the recognizer heard a little more than was reported. */
+  function cutOff(text: string, whole: string): AgentSpeech {
+    return { speaking: undefined, ended: [{ text, whole, agoMs: 0 }] };
+  }
+  const GREETING =
+    "Hi! I can create a contact in the CRM for you while you watch. Who is the contact?";
+  const READ_BACK = "Here is what the form holds. First name: Anna. Last name: Testenko.";
+
+  it.each([
+    {
+      result:
+        "High I can create a contact in the CRM for you while you watch who is the contact create a contact Anna",
+      agent: ended(GREETING, 0),
+      words: "create a contact Anna",
+    },
+    {
+      result:
+        "It sounds like something needs to change what would you like to update on the form no remove please Tesla",
+      agent: ended(
+        "It sounds like something needs to change. What would you like to update on the form?",
+        0,
+      ),
+      words: "no remove please Tesla",
+    },
+    {
+      result: "Here is what the form holds no no",
+      agent: cutOff("Here is what the form holds. First", READ_BACK),
+      words: "no no",
+    },
+    {
+      result: "Here is what the Forum holds first name Anna last name chistenko no stop",
+      agent: speaking(READ_BACK),
+      words: "chistenko no stop",
+    },
+    {
+      result:
+        "Here's what the form holds first name Anna last name Testenko shall I create this contact no the email",
+      agent: {
+        speaking: SAVE_QUESTION,
+        ended: [{ text: READ_BACK, agoMs: ECHO_TAIL_MS + 1 }],
+      },
+      words: "no the email",
+    },
+  ])("keeps only the user's part of $result", ({ result, agent, words }) => {
+    expect(userWords(result, agent)).toBe(words);
+  });
+
+  // Sentences of the agent, not of a real call.
+  it.each([
+    ["shall I create this contact no", "no", SAVE_QUESTION],
+    ["what is the last name Kovalenko", "Kovalenko", "What is the last name?"],
+  ])("keeps a one-word answer after the whole question in %j", (result, answer, question) => {
+    expect(userWords(result, ended(question, 300))).toBe(answer);
+  });
+
+  it.each([
+    ["the phone is 1-555-0199 please change it", "1-555-0199 please change it"],
+    ["the phone is +1 555 0199 please change it", "+1 555 0199 please change it"],
+    ["the phone is +1 555 0199, please change it", "+1 555 0199, please change it"],
+    ["The phone is +1 555 0199. Please change it.", "+1 555 0199. Please change it."],
+  ])("does not split the number in %j", (result, words) => {
+    expect(userWords(result, speaking("The phone is +1 555 0100, right?"))).toBe(words);
+  });
+
+  it.each([
+    ["The extension is 555.", "The phone is 555 0100.", "555 0199 please change it"],
+    ["The phone is 555.", "The phone is 555 0100.", "555 0199 please change it"],
+    ["The home phone is 555 0100.", "The phone is 555.", "0199 please change it"],
+    ["The phone is 555 0100.", "The work phone is 555.", "555 0199 please change it"],
+  ])("compares a number with the sentence it repeats: %j, %j", (first, second, words) => {
+    const agent: AgentSpeech = {
+      speaking: undefined,
+      ended: [
+        { text: first, agoMs: 900 },
+        { text: second, agoMs: 300 },
+      ],
+    };
+
+    expect(userWords("the phone is 555 0199 please change it", agent)).toBe(words);
+  });
+
+  it("cuts off a number the agent said to its end, and keeps the one after it", () => {
+    const agent = ended("The phone is 1 555 0100.", 300);
+
+    expect(userWords("the phone is 1 555 0100 555 0199", agent)).toBe("555 0199");
+  });
+
+  it("lets a correction pass that goes on where an early interruption cut the agent off", () => {
+    const correction = "first name Hanna last name Testenko";
+    const agent = cutOff("First name", "First name: Anna. Last name: Testenko.");
+
+    expect(userWords(correction, agent)).toBe(correction);
+  });
+
+  it.each([
+    "no shall I create this contact okay",
+    "don't shall I create this contact yes",
+    "cancel shall I create this contact okay",
+    "never shall I create this contact yes save it",
+    "shall I please not create this contact okay",
+    "never mind shall I create this contact okay",
+    // "Email" is in the read-back, but not before the question.
+    "email shall I create this contact yes",
+  ])("never leaves permission to save of %j", (result) => {
+    const sent = userWords(result, {
+      speaking: undefined,
+      ended: [
+        { text: `${READ_BACK} Email: anna@example.com. Phone: 555 0100.`, agoMs: 2000 },
+        { text: SAVE_QUESTION, agoMs: 300 },
+      ],
+    });
+    const decision = checkSave(
+      {
+        formVersion: 1,
+        readBack: { formVersion: 1, userMessagesBefore: 0, agentSentencesBefore: 0 },
+        userMessages: [sent],
+        answersSaveQuestion: true,
+        agentSentences: [READ_BACK, SAVE_QUESTION],
+      },
+      sent,
+    );
+
+    expect(decision.allowed).toBe(false);
+  });
+
+  it("keeps a 'no' said before the question together with what follows it", () => {
+    const result = "no shall I create this contact the email is wrong";
+
+    expect(userWords(result, ended(SAVE_QUESTION, 300))).toBe(result);
+  });
+
+  it.each(["no shall I create this contact okay", "no shall I create this contact"])(
+    "keeps the user's 'no' in %j though the read-back holds one too",
+    (result) => {
+      const agent: AgentSpeech = {
+        speaking: undefined,
+        ended: [
+          { text: "Here is what the form holds. There is no phone number.", agoMs: 2000 },
+          { text: SAVE_QUESTION, agoMs: 300 },
+        ],
+      };
+
+      expect(userWords(result, agent)).toBe(result);
+    },
+  );
+
+  it.each([
+    ["There is no phone number. Shall I create this contact?", "there is no phone number shall I"],
+    ["Okay. Shall I create this contact?", "okay shall I create this contact"],
+  ])("still drops the agent's own answer word in the echo of %j", (sentence, echo) => {
+    expect(userWords(echo, speaking(sentence))).toBe("");
+  });
+
+  it.each([
+    ["Okay, Testenko it is. What is the email?", "okay chistenko it is what is the email"],
+    ["No account matches Acme, so I left it empty.", "no a count matches Acme so I left it empty"],
+  ])("drops the echo of %j though the word after its first is misheard", (sentence, echo) => {
+    expect(userWords(echo, speaking(sentence))).toBe("");
+    expect(interruptsAgent(echo.split(" ").slice(0, 2).join(" "), speaking(sentence))).toBe(false);
+  });
+
+  it.each(["there is no", "a no phone number"])(
+    "takes the answer word in %j, from the middle of a sentence, for the agent's by one neighbour",
+    (echo) => {
+      expect(isEcho(echo, speaking("There is no phone number."))).toBe(true);
+    },
+  );
+
+  it("drops the echo of a sentence that has just ended though the word after its first is misheard", () => {
+    const agent: AgentSpeech = {
+      speaking: "What is the email?",
+      ended: [{ text: "Okay, Testenko it is.", agoMs: 300 }],
+    };
+
+    expect(userWords("okay chistenko it is what is the email", agent)).toBe("");
+  });
+
+  it("leaves an answer whole that shares only its first words with the question", () => {
+    const question = "Should I open the existing one or create a new one?";
+    const answer = "should I open the second one please";
+
+    expect(userWords(answer, ended(question, 300))).toBe(answer);
+  });
+
+  it("still leaves the 'okay' after a question heard as the agent said it", () => {
+    expect(userWords("shall I create this contact okay", ended(SAVE_QUESTION, 300))).toBe("okay");
+  });
+
+  it.each([
+    ["I am opening the contact", "I am opening the", "I am opening the Contacts list."],
+    ["I am updating the last", "I am updating the", "I am updating the last name."],
+  ])("takes %j for an echo of a sentence cut off a word earlier", (result, text, whole) => {
+    expect(userWords(result, cutOff(text, whole))).toBe("");
+  });
+
+  it("leaves a result whole that starts inside the read-back: it corrects it", () => {
+    const correction = "last name Shevchenko with a V";
+
+    expect(userWords(correction, speaking(READ_BACK))).toBe(correction);
+  });
+
+  it.each([
+    ["Create a new one or open the existing one?", "create a new one"],
+    ["The email is anna@example.com. Is that right?", "the email is hanna@example.com"],
+  ])("leaves the answer to %j whole: a late echo would hold most of it", (question, answer) => {
+    expect(userWords(answer, ended(question, 300))).toBe(answer);
+  });
+
+  it("leaves a result whole that the user began after a silence", () => {
+    const repeated = "I am updating the form myself";
+
+    expect(userWords(repeated, ended("I am updating the form.", ECHO_TAIL_MS + 1))).toBe(repeated);
+  });
+});
+
+describe("when the first words of a result arrive while the agent speaks", () => {
+  const agent = speaking("I am opening the Contacts list.");
+
+  it.each(["I'm", "I'm opening", "hear", "a"])("does not stop the agent for %j", (words) => {
+    expect(interruptsAgent(words, agent)).toBe(false);
+  });
+
+  it.each(["no", "nah", "incorrect", "stop", "wait", "cancel", "add a phone"])(
+    "stops the agent for %j",
+    (words) => {
+      expect(interruptsAgent(words, agent)).toBe(true);
+    },
+  );
+
+  it.each([
+    "I'm changing the last name to chistenko okay",
+    "changing the last name to testenko okay chistenko",
+    "testenko okay chistenko",
+  ])("does not stop the agent for %j, where its next sentence begins", (words) => {
+    const changed: AgentSpeech = {
+      speaking: "Okay, Testenko it is.",
+      ended: [{ text: "I'm changing the last name to Testenko.", agoMs: 300 }],
+    };
+
+    expect(interruptsAgent(words, changed)).toBe(false);
+  });
+
+  it("does not stop the agent when a word is missing near the start of its sentence", () => {
+    expect(interruptsAgent("okay it", speaking("Okay, Testenko it is."))).toBe(false);
+  });
+
+  it("stops the save for a 'no' with words of the sentence after the one that begins with it", () => {
+    const saving: AgentSpeech = {
+      speaking: "I'm saving the contact now.",
+      ended: [{ text: "No problem.", agoMs: 400 }],
+    };
+
+    expect(interruptsAgent("no the contact", saving)).toBe(true);
+  });
+
+  it("hears a 'no' said over a sentence that begins with one, after the same word as there", () => {
+    const saving: AgentSpeech = {
+      ...speaking("No problem, I'm saving the contact now."),
+      ended: [{ text: "I'm entering the email.", agoMs: 0 }],
+    };
+    const words = "I'm entering the email no problem I'm saving the contact no leave it empty";
+
+    expect(interruptsAgent(words, saving)).toBe(true);
+    expect(userWords(words, saving)).not.toBe("");
+  });
+
+  it.each(["no no", "no the contact", "saving the contact no"])(
+    "stops the save for %j though the sentence itself begins with 'No'",
+    (words) => {
+      const saving = speaking("No problem, I'm saving the contact now.");
+
+      expect(interruptsAgent(words, saving)).toBe(true);
+      expect(userWords(words, saving)).not.toBe("");
+    },
+  );
+
+  it("stops the agent for a lone 'okay' though an earlier sentence was that word", () => {
+    const asking: AgentSpeech = {
+      speaking: SAVE_QUESTION,
+      ended: [{ text: "Okay.", agoMs: 4000 }],
+    };
+
+    expect(interruptsAgent("okay", asking)).toBe(true);
+  });
+
+  it("stops the save for a 'no' though an earlier sentence began with the word", () => {
+    const saving: AgentSpeech = {
+      speaking: "I'm saving the contact now.",
+      ended: [{ text: "No problem.", agoMs: 4000 }],
+    };
+
+    expect(interruptsAgent("no", saving)).toBe(true);
+  });
+
+  it("stops the save for a 'stop' though an earlier sentence held the word", () => {
+    const saving: AgentSpeech = {
+      speaking: "I'm saving the contact now.",
+      ended: [{ text: "The company is Quick Stop Foods.", agoMs: 4000 }],
+    };
+
+    expect(interruptsAgent("stop", saving)).toBe(true);
+    expect(userWords("stop", saving)).toBe("stop");
+  });
+});
+
+describe("when a phone number is corrected over the agent's voice", () => {
+  it.each([
+    "+1 555 - 0199 please change it",
+    "+1 555.0199 please change it",
+    "+1 555/0199 please change it",
+  ])("keeps the whole number of %j", (correction) => {
+    const readBack = speaking("The phone is +1 555 0100, right?");
+
+    expect(userWords(`the phone is ${correction}`, readBack)).toBe(correction);
   });
 });
