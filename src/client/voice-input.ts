@@ -138,6 +138,12 @@ interface Turn {
   drafts: number;
 }
 
+/** How many of the first words were heard before the agent's voice, and what it said then. */
+interface BegunInSilence {
+  known: number;
+  agent: AgentSpeech;
+}
+
 /** Interim words that were sent before the recognizer made them final. */
 interface Taken {
   /** The recognizer's result with them, and where they begin in it. */
@@ -147,6 +153,11 @@ interface Taken {
   at: number;
   /** The words of the turn before them. */
   before: string;
+  /**
+   * Set when the first of them were heard before the agent's voice: its echo can follow those, and
+   * more words of the user's the echo.
+   */
+  begun: BegunInSilence | undefined;
   utterance: Utterance;
   /** The browser ended the result that held the others: what begins after them is new. */
   isLeftover: boolean;
@@ -205,7 +216,7 @@ export class VoiceInput {
   /** That result without them. */
   private interimText = "";
   /**
-   * The recognizer's result, with the words already taken, as it was while no voice of the agent
+   * The recognizer's result, without the words already taken, as it was while no voice of the agent
    * could be heard. Its words stay the user's when a sentence that begins later repeats them.
    */
   private heardInSilence: string[] = [];
@@ -263,14 +274,14 @@ export class VoiceInput {
       return;
     }
     const agent = this.agentSpeech();
-    const known = this.knownWords(result, text, agent);
+    const known = this.knownWords(text, agent);
     const words = wordsOfUser(text, known, agent);
     if (text !== "" && words === "" && isSurelyEcho(text, agent)) {
       this.echoAt = now;
     }
     if (isSilent(agent)) {
-      this.heardInSilence = tokensOf(result);
-    } else if (!this.beganInSilence(result)) {
+      this.heardInSilence = tokensOf(text);
+    } else if (!this.beganInSilence(text)) {
       this.heardInSilence = [];
     }
     const stopsAgent = interruptsAgent(words, agent);
@@ -279,13 +290,11 @@ export class VoiceInput {
       this.dropInterim();
       return;
     }
-    const speaksOn = this.deps.speaker.speaking && !stopsAgent;
     const interrupted = stopsAgent && this.bargeIn();
     this.reportActivity();
     const turn = this.turnWith(words, since);
     turn.holdsAgent ||= interrupted;
-    // Words shown before the agent's voice do not tell whose the unsure ones before them are.
-    turn.isUnsure &&= speaksOn;
+    turn.isUnsure = false;
     if (stopsAgent) {
       this.holdAgent(turn);
     }
@@ -309,12 +318,14 @@ export class VoiceInput {
       return;
     }
     const agent = this.agentSpeech();
-    const known = this.knownWords(result, text, agent);
+    const known = this.knownWords(text, agent);
     const words = wordsOfUser(text, known, agent);
     // The recognizer can end the words part by part: the next result goes on after this one.
-    this.heardInSilence = this.beganInSilence(result)
-      ? this.heardInSilence.slice(tokensOf(result).length)
-      : [];
+    if (text !== "") {
+      this.heardInSilence = this.beganInSilence(text)
+        ? this.heardInSilence.slice(countWords(text))
+        : [];
+    }
     if (words === "") {
       this.dropInterim();
       return;
@@ -496,11 +507,10 @@ export class VoiceInput {
   private sendTurn(turn: Turn, record = true): void {
     this.endTurn();
     const agent = turn.agent ?? this.agentSpeech();
-    const known =
-      turn.agent === undefined
-        ? this.knownWords(this.interimResult, this.interimText, agent)
-        : turn.known;
-    const isInterimUnsure = turn.interim !== "" && this.isInterimUnsure(turn);
+    const begun = this.interimBegun(turn);
+    const known = turn.agent === undefined ? begun.known : turn.known;
+    const isInterimUnsure =
+      turn.interim !== "" && this.canBeAgents(turn.interim, begun.known, begun.agent);
     if (turn.interim !== "" && !isInterimUnsure && this.bargeIn()) {
       // It had begun to speak over words too few to stop it.
       turn.holdsAgent = true;
@@ -533,12 +543,14 @@ export class VoiceInput {
     if (turn.interim !== "" || recorded !== undefined) {
       // None when the browser ended them all: the recording can still hold the start of the next.
       const words = turn.interim === "" ? [] : tokensOf(this.interimResult);
+      const isBegun = begun.known > 0;
       this.taken = {
         words,
         // The words before them are the agent's, or were sent already.
-        from: words.length - countWords(turn.interim),
+        from: words.length - countWords(isBegun ? this.interimText : turn.interim),
         at: until,
         before: turn.final,
+        begun: isBegun ? begun : undefined,
         utterance,
         isLeftover: false,
         goesOn: false,
@@ -546,6 +558,7 @@ export class VoiceInput {
     }
     if (turn.interim !== "") {
       this.heardSince = undefined;
+      this.heardInSilence = [];
     }
     if (!whole) {
       this.utteranceEnd = until;
@@ -623,17 +636,21 @@ export class VoiceInput {
     const known = tokens.slice(0, used + late);
     const begins = alignTaken(taken.words.slice(0, taken.from), known).used;
     const found = taken.words.length - missing;
-    const before = join(taken.before, known.slice(begins).join(" "));
     const left = taken.words.slice(Math.max(found, taken.from));
+    const all = [...known.slice(begins), ...left];
+    const own = ownWords(all, taken.begun);
     // A later version of the same words, better if the recording gives no text.
-    utterance.heard = join(before, left.join(" "));
+    utterance.heard = join(taken.before, own.join(" "));
     if (utterance.words !== undefined && refuses(utterance.heard) && !refuses(utterance.words)) {
       // The words went out without their "don't".
       this.taken = undefined;
       return tokens.slice(begins).join(" ");
     }
     if (late > 0) {
-      utterance.late.push(...known.slice(used));
+      // After an echo only the last of them can be the user's.
+      const isCut = own.length < all.length;
+      const ownLate = isCut ? Math.max(0, own.length - (taken.begun?.known ?? 0)) : late;
+      utterance.late.push(...known.slice(Math.max(used, known.length - ownLate)));
       this.taken = { ...taken, words: known, from: begins };
     }
     if (isFinal) {
@@ -644,7 +661,11 @@ export class VoiceInput {
               ...taken,
               words: taken.words.slice(found),
               from: Math.max(0, taken.from - found),
-              before,
+              before: join(taken.before, ownWords(known.slice(begins), taken.begun).join(" ")),
+              begun: taken.begun && {
+                ...taken.begun,
+                known: Math.max(0, taken.begun.known - (known.length - begins)),
+              },
               isLeftover: true,
             };
       utterance.isInterim = false;
@@ -653,7 +674,13 @@ export class VoiceInput {
         this.sendReady();
       }
     }
-    return tokens.slice(known.length).join(" ");
+    const rest = tokens.slice(known.length);
+    if (taken.begun === undefined || !isSoonAfter(taken.at)) {
+      return rest.join(" ");
+    }
+    // The echo of the sentence that was stopped for these words can still go on.
+    const added = ownWords([...all, ...rest], taken.begun).length - own.length;
+    return rest.slice(rest.length - Math.min(rest.length, Math.max(0, added))).join(" ");
   }
 
   /**
@@ -856,11 +883,10 @@ export class VoiceInput {
     );
   }
 
-  /** The same for words that never became final: the agent went on after they were shown. */
-  private isInterimUnsure({ interim }: Turn): boolean {
+  /** The same count for words that may still change: the agent can have begun after them. */
+  private interimBegun({ interim }: Turn): BegunInSilence {
     const agent = this.agentSpeech();
-    const known = this.knownWords(this.interimResult, this.interimText, agent);
-    return this.canBeAgents(interim, known, agent);
+    return { known: interim === "" ? 0 : this.knownWords(this.interimText, agent), agent };
   }
 
   formOpen(isOpen: boolean): void {
@@ -918,11 +944,8 @@ export class VoiceInput {
    * How many words at the start of `text`, the result without those already taken, stay the
    * user's, whatever the agent says now.
    */
-  private knownWords(result: string, text: string, agent: AgentSpeech): number {
-    if (isSilent(agent) || !this.beganInSilence(result)) {
-      return 0;
-    }
-    return Math.max(0, this.heardInSilence.length - (countWords(result) - countWords(text)));
+  private knownWords(text: string, agent: AgentSpeech): number {
+    return isSilent(agent) || !this.beganInSilence(text) ? 0 : this.heardInSilence.length;
   }
 
   /** What the agent said, as seen when the words being recognized were first heard. */
@@ -943,6 +966,13 @@ export class VoiceInput {
 /** The user's own words in a result of which this many first ones are known to be theirs. */
 function wordsOfUser(text: string, known: number, agent: AgentSpeech): string {
   return known === 0 ? userWords(text, agent) : userWordsBegunInSilence(text, known, agent);
+}
+
+/** The user's own words among those that were sent, or that the browser shows for them later. */
+function ownWords(words: string[], begun: BegunInSilence | undefined): string[] {
+  return begun === undefined
+    ? words
+    : tokensOf(wordsOfUser(words.join(" "), begun.known, begun.agent));
 }
 
 /** The browser can still be behind: words it shows now can have been said before that moment. */
