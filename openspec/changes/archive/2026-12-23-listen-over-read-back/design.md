@@ -30,6 +30,8 @@ One result of the recognizer can begin with ten seconds of the agent. While its 
 
 Its own "I've saved ..." came back with the name written as other words, stopped it, and left no words of the user's. The model then said the sentence again, three times over. Now a word in the place of a name does not count as new, a final result that can be the agent's waits for the text of its recording while the agent speaks on, and the note about an interruption without words tells the model not to repeat itself. Once the contact is saved, words no longer hold a save that is done. Words that can be the agent's do not hold a save on an earlier "yes" either, until their recording shows a word of the user's. A short correction over "Saving Anna Testenko now" ("last name Bondarenko") can therefore come too late; a "no", "wait" or "change" still stops the save at once.
 
+Words that were shown before the agent's voice cannot be its own: they stop it at once, or when they are sent, without waiting for that text. Words that can be its own are recorded also when it is not known when they began. Such a recording can lack the user's first words, so its text only tells whose the words are, and the server gets the browser's.
+
 Alternative: stop at once and go on when nothing was said. Rejected: the browser's voice cannot resume in the middle of a sentence.
 
 ## Risks

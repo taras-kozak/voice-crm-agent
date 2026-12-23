@@ -63,7 +63,10 @@ export class Recorder {
       }
       const tap = new AudioWorkletNode(context, "audio-tap", { numberOfOutputs: 0 });
       tap.port.addEventListener("message", (event: MessageEvent<Int16Array>) => {
-        this.keep(event.data);
+        // A piece can still arrive after the stop: it is not part of the next recording.
+        if (run === this.run) {
+          this.keep(event.data);
+        }
       });
       tap.port.start();
       context.createMediaStreamSource(stream).connect(tap);
