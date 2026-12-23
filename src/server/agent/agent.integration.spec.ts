@@ -1593,31 +1593,34 @@ describe("Given a form that was read back to the user", () => {
       expect(String(result?.["content"])).toContain(SAVE_QUESTION);
     });
 
-    it("then one 'Yes' to the warning creates it beside two like it", async () => {
-      const model = new ScriptedModel(
-        calls(toolUse("read_back", {})),
-        saves("Yes"),
-        saves("Yes"),
-        replies("Saved."),
-      );
-      const { crm, page, say } = await openCall(model);
-      withAnnaOnTheForm(crm);
-      givenSaved(crm, "c0000000000000008", ANNA);
-      givenSaved(crm, "c0000000000000009", ANNA);
-      say("That's everything");
-      await page.sentence(3);
-      await wait(10);
-      say("Yes");
-      // The save's own sentence, what the CRM has, and the question.
-      await page.sentence(6);
-      await wait(10);
+    it.each(["Yes", "Create a new one", "Create it"])(
+      "then one %j to the warning creates it beside two like it",
+      async (answer) => {
+        const model = new ScriptedModel(
+          calls(toolUse("read_back", {})),
+          saves("Yes"),
+          saves(answer),
+          replies("Saved."),
+        );
+        const { crm, page, say } = await openCall(model);
+        withAnnaOnTheForm(crm);
+        givenSaved(crm, "c0000000000000008", ANNA);
+        givenSaved(crm, "c0000000000000009", ANNA);
+        say("That's everything");
+        await page.sentence(3);
+        await wait(10);
+        say("Yes");
+        // The save's own sentence, what the CRM has, and the question.
+        await page.sentence(6);
+        await wait(10);
 
-      say("Yes");
-      await until(() => crm.actions.filter((action) => action === "save").length === 2);
-      await wait(20);
+        say(answer);
+        await until(() => crm.actions.filter((action) => action === "save").length === 2);
+        await wait(20);
 
-      expect(crm.saved).toHaveLength(3);
-    });
+        expect(crm.saved).toHaveLength(3);
+      },
+    );
 
     it("then a bare 'Yes' creates it beside the other one when the form was never read back", async () => {
       const model = new ScriptedModel(

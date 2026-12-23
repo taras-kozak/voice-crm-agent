@@ -520,10 +520,11 @@ function endsInPieceOf(said: string[], words: string[]): boolean {
   return words.length >= ECHO_START_WORDS && standsIn(words.slice(-ECHO_START_WORDS), said);
 }
 
-/** Whether these words hold a part of a read-back that no user says: its opening or its question. */
+/** Whether these words hold what no user says: the opening of a read-back or a warning, or the question. */
 function holdsFrame(words: string[]): boolean {
   return (
     standsIn(["here", "is", "what"], words) ||
+    standsIn(["crm", "already", "has"], words) ||
     standsIn(wordsOf(SAVE_QUESTION).slice(-ECHO_RUN_WORDS), words)
   );
 }
@@ -733,7 +734,7 @@ function isOwnRequest(result: string, words: string[], agent: AgentSpeech): bool
   const said = new Set(sentencesOf(agent).flat());
   return (
     ["please", "change"].some((word) => words.includes(word) && !said.has(word)) ||
-    (asksToSave(result) &&
+    (asksToSave(asRead(result, agent)) &&
       words.some(
         (word) => !said.has(word) && !(said.has("shall") && SOUNDS_LIKE_SHALL_I.has(word)),
       ))
@@ -762,11 +763,11 @@ function beginsOwnRequest(rest: string, echo: string[], agent: AgentSpeech): boo
   const isNamePlace = (exact.length > 0 ? exact : places).some((index) =>
     values.has(spoken[index + 1] ?? ""),
   );
-  if (isNamePlace && !(asksToSave(rest) && words.includes("contact"))) {
+  if (isNamePlace && !(asksToSave(asRead(rest, agent)) && words.includes("contact"))) {
     return false;
   }
   return (
-    (asksToSave(rest) && isOwnRequest(rest, words, agent)) ||
+    (asksToSave(asRead(rest, agent)) && isOwnRequest(rest, words, agent)) ||
     (REQUEST_OPENINGS.has(words[0] ?? "") &&
       words.filter((word) => !said.has(word)).length >= USER_WORDS)
   );
@@ -790,7 +791,7 @@ export function interruptsAgent(words: string, agent: AgentSpeech): boolean {
   const own = wordsOf(words);
   return (
     ownAnswerAt(own, agent) !== -1 ||
-    (asksToSave(words) && isOwnRequest(words, own, agent)) ||
+    (asksToSave(asRead(words, agent)) && isOwnRequest(words, own, agent)) ||
     countUnfamiliar(own, agent) >= USER_WORDS
   );
 }
