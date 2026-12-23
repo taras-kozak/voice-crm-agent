@@ -411,6 +411,29 @@ describe("Given a call on a Gemini key in a desktop browser", () => {
     });
   });
 
+  describe("when recognition failed twice on a track that then ended, and once on the next", () => {
+    it("then the microphone stays on", async () => {
+      const { page } = await callWith(async () => RECORDED);
+      const fail = async (run: number) => {
+        await pageUntil(page, `window.recognitionStandIn.state.starts === ${String(run)}`);
+        await page.evaluate('window.recognitionStandIn.fail("audio-capture")');
+      };
+      await fail(1);
+      await fail(2);
+      await pageUntil(page, "window.recognitionStandIn.state.starts === 3");
+      await page.evaluate(`{
+        const [track] = window.microphoneTracks;
+        track.stop();
+        track.dispatchEvent(new Event("ended"));
+      }`);
+
+      await fail(4);
+
+      await pageUntil(page, "window.recognitionStandIn.state.starts === 5");
+      expect(await page.locator(`#${ids.microphone}`).getAttribute("aria-pressed")).toBe("true");
+    });
+  });
+
   describe("when recognition cannot capture the track again and again, each time after a while", () => {
     it("then the microphone goes off, and the page says why", async () => {
       const { page } = await callWith(async () => RECORDED);
