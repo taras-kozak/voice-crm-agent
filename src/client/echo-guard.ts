@@ -207,11 +207,13 @@ function isPieceOfAgent(
 /** How the agent opens a sentence about its own work. No correction of the user begins like that. */
 const AGENT_OPENING = /^(?:i (?:am|have|will|can)|here is) /;
 const OPENING_WORDS = 3;
+const REQUEST_OPENINGS = new Set(["add", "hold", "call"]);
 /** The user can begin a request or a correction where the name would come: these are no names. */
 const NEVER_A_NAME = new Set([
   ...ANSWER_WORDS,
   ...LABELS,
-  ..."please create save change correct add hold call can could you i it".split(" "),
+  ...REQUEST_OPENINGS,
+  ..."please create save change correct can could you i it".split(" "),
 ]);
 
 /**
@@ -457,10 +459,10 @@ export function userWords(result: string, agent: AgentSpeech): string {
   // The rest can be made of the agent's words too ("create a contact" after "I can create a
   // contact for you"). It is the user's when the sentence was heard to its last word before it.
   const heardToTheEnd = agent.speaking === undefined && lastCut.word === sentences.at(-1)?.at(-1);
-  if (whole === "" && !heardToTheEnd) {
+  const rest = tokens.slice(restStart(tokens, lastCut.index, heard[cut]?.index, said)).join(" ");
+  if (whole === "" && !heardToTheEnd && !beginsOwnRequest(rest, agent)) {
     return "";
   }
-  const rest = tokens.slice(restStart(tokens, lastCut.index, heard[cut]?.index, said)).join(" ");
   if (!permits(rest) && !asksToSave(rest)) {
     return rest;
   }
@@ -603,6 +605,25 @@ function isOwnRequest(result: string, words: string[], agent: AgentSpeech): bool
       words.some(
         (word) => !said.has(word) && !(said.has("shall") && SOUNDS_LIKE_SHALL_I.has(word)),
       ))
+  );
+}
+
+/** Whether words that no longer change hold a request that only the user can have made. */
+export function isRequestOfUser(result: string, agent: AgentSpeech): boolean {
+  return isOwnRequest(result, wordsOf(result), agent);
+}
+
+/**
+ * Whether the user began to ask for something right after the agent's words, in the same result:
+ * "create the contact", or "hold on" and "add a phone" in words the agent did not say.
+ */
+function beginsOwnRequest(rest: string, agent: AgentSpeech): boolean {
+  const words = wordsOf(rest);
+  const said = new Set(sentencesOf(agent).flat());
+  return (
+    (asksToSave(rest) && isOwnRequest(rest, words, agent)) ||
+    (REQUEST_OPENINGS.has(words[0] ?? "") &&
+      words.filter((word) => !said.has(word)).length >= USER_WORDS)
   );
 }
 

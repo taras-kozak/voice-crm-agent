@@ -754,8 +754,17 @@ describe("when the user begins where a name of the agent's would come", () => {
       "please create the contact",
     ],
     ["here is what the form holds first name Tetiana change the last name", "change the last name"],
+    ["here is what the form holds first name Tetiana create the contact", "create the contact"],
+    ["here is what the form holds first name Tetiana hold on", "hold on"],
+    ["here is what the form holds first name Tetiana add a phone number", "add a phone number"],
   ])("keeps the user's part of %j", (heard, own) => {
     expect(userWords(heard, speaking(VALUES))).toBe(own);
+  });
+
+  it("still takes a misheard name at the end for the agent's", () => {
+    const heard = "here is what the form holds first name Tetiana last name test tank oh";
+
+    expect(userWords(heard, speaking(VALUES))).toBe("");
   });
 
   it("stops the agent for a request there", () => {
