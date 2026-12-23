@@ -233,7 +233,8 @@ async function usableReply(attempt: Attempt): Promise<ModelReply> {
   const reply = await attempt.reply;
   const isUsable =
     reply.stopReason === "tool_use" ||
-    (reply.stopReason === "end_turn" && reply.content.some((block) => block.type === "text"));
+    (reply.stopReason === "end_turn" &&
+      reply.content.some((block) => block.type === "text" && String(block["text"]).trim() !== ""));
   if (!isUsable) {
     throw new Error("The reply cannot be used.");
   }
@@ -308,7 +309,8 @@ export function geminiModel(
           const other = winner === first ? second : first;
           return { ...reply, tokens: reply.tokens + tokensGivenUp(other, reply.tokens) };
         } catch {
-          // Neither can be used: the first one says why, and both are billed.
+          // Stopped, or neither can be used: then the first one says why, and both are billed.
+          signal.throwIfAborted();
           const reply = await first.reply;
           return { ...reply, tokens: reply.tokens + second.tokens() };
         } finally {

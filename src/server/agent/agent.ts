@@ -521,17 +521,20 @@ class ContactAgent implements CallAgent {
     this.interruption = undefined;
   }
 
-  /** The result of the save says that the user was told. Cut off before a word, they were not. */
+  /**
+   * The result of the save says that the user was told. That it is saved is the end of the sentence,
+   * so one that was cut off may not have told them.
+   */
   private noteUnheardSave(): void {
     const notice = this.savedNotice;
     if (notice?.end === undefined) {
       return;
     }
     this.savedNotice = undefined;
-    if (heardNothingOf(notice)) {
+    if (!notice.end.complete) {
       this.lateNotes.push(
         textBlock(
-          `[The user was interrupted before they heard any of the sentence below, so they do not know yet that the contact is saved. Tell them in your next reply, also when another note says not to repeat a sentence.\n${crmDataBlock({ notHeard: notice.text })}]`,
+          `[The sentence below was cut off, so the user may not know yet that the contact is saved. Tell them in your next reply, also when another note says not to repeat a sentence.\n${crmDataBlock({ cutOff: notice.text })}]`,
         ),
       );
     }

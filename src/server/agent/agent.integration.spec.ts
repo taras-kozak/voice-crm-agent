@@ -1100,8 +1100,8 @@ describe("Given a form that was read back to the user", () => {
       expect(String(result?.["content"])).toContain(crm.saved[0]?.id);
     });
 
-    /** Saves, and cuts the news of it off after these words. Returns the request after that. */
-    async function cutOffTheNews(spoken: string): Promise<string> {
+    /** Saves, and cuts the news of it off after these words, if any are given. Returns the request after that. */
+    async function requestAfterTheNews(spoken?: string): Promise<string> {
       const model = new ScriptedModel(
         calls(toolUse("read_back", {})),
         calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes" })),
@@ -1120,8 +1120,12 @@ describe("Given a form that was read back to the user", () => {
       await requestNumber(3);
       expect(text).toContain(FULL_NAME);
 
-      page.send({ type: "interrupt", spoken, approximate: false });
-      page.send({ type: "speech_done", id, complete: false, spoken, approximate: false });
+      if (spoken === undefined) {
+        page.heard(id);
+      } else {
+        page.send({ type: "interrupt", spoken, approximate: false });
+        page.send({ type: "speech_done", id, complete: false, spoken, approximate: false });
+      }
       say("And her phone?");
       await requestNumber(4);
       const next = textOf(lastMessage(model.requests[3]));
@@ -1129,9 +1133,11 @@ describe("Given a form that was read back to the user", () => {
       return next;
     }
 
-    it("then the user hears so before the model replies, and cut off before a word, the model learns that they did not", async () => {
-      expect(await cutOffTheNews("")).toContain(FULL_NAME);
-      expect(await cutOffTheNews(ANNA.firstName)).not.toContain(FULL_NAME);
+    it("then the user hears so before the model replies, and the model learns when that was cut off", async () => {
+      expect(await requestAfterTheNews("")).toContain(FULL_NAME);
+      // The news is the end of the sentence, so its beginning does not tell it.
+      expect(await requestAfterTheNews(ANNA.firstName)).toContain(FULL_NAME);
+      expect(await requestAfterTheNews()).not.toContain(FULL_NAME);
     });
 
     it("then the model is told something else when an interruption kept the server from saying so", async () => {
