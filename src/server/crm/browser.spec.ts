@@ -16,8 +16,10 @@ describe("Given the browser that renders pages written by strangers", () => {
 
       await expect(launchBrowser(loadConfig({}))).rejects.toThrow("not started here");
 
-      expect(launch).toHaveBeenCalledWith(expect.objectContaining({ chromiumSandbox: true }));
-      expect(JSON.stringify(launch.mock.calls)).not.toContain("--no-sandbox");
+      // Without the environment: a failure must not print that of whoever runs the test.
+      const options = launch.mock.calls.map(([given]) => ({ ...given, env: undefined }));
+      expect(options).toEqual([expect.objectContaining({ chromiumSandbox: true })]);
+      expect(JSON.stringify(options)).not.toContain("--no-sandbox");
     });
   });
 });

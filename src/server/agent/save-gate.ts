@@ -12,6 +12,8 @@ export interface SaveGateState {
   shown: ShownForm | undefined;
   /** Every user message of the call, in the order received. */
   userMessages: string[];
+  /** The page knows that the latest user message is not the agent's voice: typed, for one. */
+  latestNotEcho: boolean;
   /** Every sentence the agent sent for speech before the latest user message, in order. */
   agentSentences: readonly string[];
 }
@@ -51,6 +53,7 @@ const HEARD_AS: Partial<Record<string, string>> = {
   contacts: "contact",
   contract: "contact",
   contracts: "contact",
+  1: "one",
 };
 
 /**
@@ -63,9 +66,15 @@ const SOUND_ALIKES: readonly [RegExp, string][] = [
   [/\bde ?witt?\b/g, "do it"],
 ];
 
+/** "O.K." and "O K" are one word. */
+const SPELLED_OK = /\bo[. ]{1,2}k\b/g;
+
 /** Lower-case words, without punctuation and apostrophes. */
 function wordsOf(text: string): string[] {
-  const plain = text.toLowerCase().replaceAll(/['\u2018\u2019]/g, "");
+  const plain = text
+    .toLowerCase()
+    .replaceAll(/['\u2018\u2019]/g, "")
+    .replaceAll(SPELLED_OK, "ok");
   return (plain.match(/[\p{L}\p{N}]+/gu) ?? []).map((word) => HEARD_AS[word] ?? word);
 }
 
@@ -73,13 +82,15 @@ function containsSequence(words: string[], sequence: string[]): boolean {
   return words.some((_, start) => sequence.every((word, offset) => words[start + offset] === word));
 }
 
-/** Whether all of a message is a piece of that sentence, as it was said or as it may be heard. */
-function isPieceOf(sentence: string, message: string[]): boolean {
-  if (sentence === SAVE_QUESTION && message.length === 1) {
-    // "Create" is a whole answer to "Shall I create this contact?".
-    return false;
-  }
-  const words = wordsOf(sentence);
+/**
+ * Whether all of a message is a piece of what the agent said, as it was said or as it may be heard.
+ * The microphone can return the end of one sentence and the next one together.
+ */
+function isPieceOf(sentences: readonly string[], message: string[]): boolean {
+  // "Create" is a whole answer to "Shall I create this contact?".
+  const compared =
+    message.length === 1 ? sentences.filter((sentence) => sentence !== SAVE_QUESTION) : sentences;
+  const words = compared.flatMap(wordsOf);
   const heard = SOUND_ALIKES.reduce(
     (text, [sound, consent]) => text.replaceAll(sound, consent),
     words.join(" "),
@@ -105,7 +116,8 @@ function refuse(reason: RefusalReason): SaveDecision {
  * 1. the user knows the form as it is now;
  * 2. their latest message came after that;
  * 3. the model means that message, and not an earlier one;
- * 4. the message is not just a piece of what the agent has said since.
+ * 4. the message is not just a piece of what the agent has said since, unless the page
+ *    knows that it is no echo.
  */
 export function checkSave(state: SaveGateState, saidByUser: string): SaveDecision {
   const { shown, userMessages } = state;
@@ -123,7 +135,7 @@ export function checkSave(state: SaveGateState, saidByUser: string): SaveDecisio
     return refuse("not_latest");
   }
   const agentSentences = state.agentSentences.slice(shown.agentSentencesBefore);
-  return agentSentences.some((sentence) => isPieceOf(sentence, latest))
+  return !state.latestNotEcho && isPieceOf(agentSentences, latest)
     ? refuse("own_words")
     : { allowed: true };
 }

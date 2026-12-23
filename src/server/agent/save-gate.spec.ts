@@ -11,6 +11,7 @@ function afterReading(said: string[], agentSentences = [VALUES, SAVE_QUESTION]):
     formVersion: 3,
     shown: { formVersion: 3, userMessagesBefore: 1, agentSentencesBefore: 1 },
     userMessages: ["Create a contact called Anna Testenko", ...said],
+    latestNotEcho: false,
     agentSentences: ["Okay, who is the contact?", ...agentSentences],
   };
 }
@@ -38,6 +39,8 @@ describe("checkSave", () => {
     ["You can You can create create please create a contract.", "you can create a contact"],
     ["Yes — save it!", "yes save it"],
     ["O.K, it's fine", "OK, its fine"],
+    ["O.K.", "OK"],
+    ["I love you create a contact.", "You can create the contact"],
   ])("takes for a quote of %j also %j, which tidies it up", (said, quote) => {
     expect(reasonFor(afterReading([said]), quote)).toBe("allowed");
   });
@@ -54,7 +57,7 @@ describe("checkSave", () => {
     expect(reasonFor(afterReading([]), "Create a contact")).toBe("said_before");
   });
 
-  it.each(["Yes, save it", "", "…"])(
+  it.each(["Yes, save it", "Yes, save the email now", "", "…"])(
     "refuses the quote %j when the user's latest message is another one",
     (quote) => {
       const state = afterReading(["Yes, save it", "Actually, what is the email?"]);
@@ -64,16 +67,37 @@ describe("checkSave", () => {
   );
 
   describe("when the user's words may be the agent's own voice", () => {
-    it.each(["Shall I create this contact?", "create this contact", "create this contract"])(
-      "refuses %j, a piece of the save question",
-      (echo) => {
-        expect(reasonFor(afterReading([echo]), echo)).toBe("own_words");
-      },
-    );
+    it.each([
+      "Shall I create this contact?",
+      "create this contact",
+      "create this contract",
+      "create this contracts",
+      "create this contacts",
+    ])("refuses %j, a piece of the save question", (echo) => {
+      expect(reasonFor(afterReading([echo]), echo)).toBe("own_words");
+    });
+
+    it.each([
+      ["Germany. Shall I create this contact?", "Country: Germany."],
+      // A name that sounds like a word of consent, written down as the name it is.
+      ["Wright. Shall I create this contact?", "Last name: Wright."],
+    ])("refuses %j, the end of %j together with the question", (said, sentence) => {
+      expect(reasonFor(afterReading([said], [sentence, SAVE_QUESTION]), said)).toBe("own_words");
+    });
+
+    it("allows the words of the question when the page knows they are no echo", () => {
+      const state = { ...afterReading(["Create this contact"]), latestNotEcho: true };
+
+      expect(reasonFor(state, "Create this contact")).toBe("allowed");
+    });
 
     it.each([
       ["save it", "Description: Save it for May."],
       ["Okay", "Description: OK."],
+      ["thats fine", "Description: That's fine."],
+      // Offered beside a similar contact: the user has not asked for it.
+      ["create a new one", "I can create a new one, or open the other one."],
+      ["and one more", "The CRM already has a contact named Anna Testenko, and 1 more."],
       // Names the recognizer writes as the word of consent they sound like.
       ["Right", "Last name: Cartwright."],
       ["Sure", "Street: 5 Shore Road."],

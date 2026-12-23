@@ -5,7 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 
 import type { Config } from "../config.ts";
-import { GEMINI_API, streamGemini, type GeminiPart } from "../gemini.ts";
+import { GEMINI_API, streamGemini, type GeminiPart, type RetryWatch } from "../gemini.ts";
 import type { ContentBlock, HistoryMessage, Model, ModelReply } from "./model.ts";
 import { SYSTEM_PROMPT } from "./prompt.ts";
 import { TOOL_DEFINITIONS } from "./tools.ts";
@@ -13,7 +13,8 @@ import { TOOL_DEFINITIONS } from "./tools.ts";
 const REQUEST_TIMEOUT_MS = 60_000;
 /**
  * Most replies are there within two seconds, and a few requests hang for seven to nine: the same
- * request sent again can overtake one that hangs. The user hears silence meanwhile.
+ * request sent again can overtake one that hangs. The user hears silence meanwhile. Measured at
+ * the thinking level "minimal"; above it the API is silent while the model thinks.
  */
 const SILENT_AFTER_MS = 2000;
 /** Thinking and reply together. */
@@ -152,29 +153,46 @@ function stopReasonOf(finishReason: string, content: readonly ContentBlock[]): s
 interface Attempt {
   reply: Promise<ModelReply>;
   abort(): void;
-  /** Whether the API is still silent: no piece of a reply, and no answer that led to a new try. */
+  /** Whether the API is still silent: no piece of a reply, and no try that failed. */
   isSilent(): boolean;
+  /** Whether it neither ended nor failed yet. */
+  isRunning(): boolean;
   tokens(): number;
   thinkingTokens(): number | undefined;
   retries(): number;
 }
 
-/** Sends one request and puts its reply together. */
-function startAttempt(request: Parameters<typeof streamGemini>[0], signal: AbortSignal): Attempt {
+/** Sends one request and puts its reply together. A copy that fails is not tried again. */
+function startAttempt(
+  request: Parameters<typeof streamGemini>[0],
+  signal: AbortSignal,
+  isCopy = false,
+): Attempt {
   const stop = new AbortController();
   let tokens = 0;
   let thinkingTokens: number | undefined;
   let retries = 0;
-  let started = false;
+  let silent = true;
+  let running = true;
+  const watch: RetryWatch = {
+    onFailure: () => {
+      silent = false;
+    },
+    onRetry: () => {
+      retries += 1;
+    },
+  };
 
   async function read(): Promise<ModelReply> {
     const parts: GeminiPart[] = [];
     let finishReason: string | undefined;
-    const chunks = streamGemini(request, AbortSignal.any([signal, stop.signal]), () => {
-      retries += 1;
-    });
+    const chunks = streamGemini(
+      request,
+      AbortSignal.any([signal, stop.signal]),
+      isCopy ? undefined : watch,
+    );
     for await (const chunk of chunks) {
-      started = true;
+      silent = false;
       // Each piece reports the total so far.
       tokens = chunk.usageMetadata?.totalTokenCount ?? tokens;
       if (chunk.usageMetadata !== undefined) {
@@ -196,15 +214,39 @@ function startAttempt(request: Parameters<typeof streamGemini>[0], signal: Abort
   }
 
   return {
-    reply: read(),
+    reply: read().finally(() => {
+      running = false;
+    }),
     abort: () => {
       stop.abort();
     },
-    isSilent: () => !started && retries === 0,
+    isSilent: () => silent,
+    isRunning: () => running,
     tokens: () => tokens,
     thinkingTokens: () => thinkingTokens,
     retries: () => retries,
   };
+}
+
+/** The attempt's reply. Rejects when it is one the loop would discard: the other may do better. */
+async function usableReply(attempt: Attempt): Promise<ModelReply> {
+  const reply = await attempt.reply;
+  const isUsable =
+    reply.stopReason === "tool_use" ||
+    (reply.stopReason === "end_turn" &&
+      reply.content.some((block) => block.type === "text" && String(block["text"]).trim() !== ""));
+  if (!isUsable) {
+    throw new Error("The reply cannot be used.");
+  }
+  return reply;
+}
+
+/**
+ * What an attempt given up counts for. One still running may be billed in full and has not
+ * reported that, so it counts as much as the reply that was used.
+ */
+function tokensGivenUp(attempt: Attempt, replyTokens: number): number {
+  return attempt.isRunning() ? Math.max(attempt.tokens(), replyTokens) : attempt.tokens();
 }
 
 /** Whether the reply is still not there after this long. A request that failed counts as there. */
@@ -249,24 +291,32 @@ export function geminiModel(
       let copy: Attempt | undefined;
       let answering = first;
 
-      /** The first reply of the two. A copy that fails changes nothing for the first request. */
+      /** The first usable reply of the two. A copy that fails changes nothing for the first. */
       async function fastest(): Promise<ModelReply> {
+        if (config.geminiThinkingLevel !== "minimal") {
+          return first.reply;
+        }
         if (!(await isLate(first.reply, SILENT_AFTER_MS)) || !first.isSilent()) {
           return first.reply;
         }
-        copy = startAttempt(request, signal);
+        const second = startAttempt(request, signal, true);
+        copy = second;
         try {
           const [reply, winner] = await Promise.any(
-            [first, copy].map(async (attempt) => [await attempt.reply, attempt] as const),
+            [first, second].map(async (attempt) => [await usableReply(attempt), attempt] as const),
           );
           answering = winner;
-          // The one given up reports nothing and may be billed all the same: it counts as much.
-          return { ...reply, tokens: reply.tokens * 2 };
+          const other = winner === first ? second : first;
+          return { ...reply, tokens: reply.tokens + tokensGivenUp(other, reply.tokens) };
         } catch {
-          return await first.reply;
+          // Stopped by the user, or neither can be used, also because the copy ran out of time:
+          // then the first one says why, and both are billed.
+          stop.signal.throwIfAborted();
+          const reply = await first.reply;
+          return { ...reply, tokens: reply.tokens + second.tokens() };
         } finally {
           first.abort();
-          copy.abort();
+          second.abort();
         }
       }
 
@@ -276,11 +326,15 @@ export function geminiModel(
           stop.abort();
         },
         tokensSoFar: () => first.tokens() + (copy?.tokens() ?? 0),
-        effortSoFar: () => ({
-          retries: first.retries() + (copy?.retries() ?? 0),
-          thinkingTokens: answering.thinkingTokens(),
-          ...(copy === undefined ? {} : { copy: answering === copy ? "answered" : "sent" }),
-        }),
+        effortSoFar: () => {
+          const thinking = [first, copy].flatMap((attempt) => attempt?.thinkingTokens() ?? []);
+          return {
+            retries: first.retries(),
+            thinkingTokens:
+              thinking.length === 0 ? undefined : thinking.reduce((sum, tokens) => sum + tokens),
+            ...(copy === undefined ? {} : { copy: answering === copy ? "answered" : "sent" }),
+          };
+        },
       };
     },
   };

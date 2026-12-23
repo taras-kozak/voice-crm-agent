@@ -20,7 +20,7 @@ const VISITOR_KEY = "AIza-visitor-key-for-this-test-only";
 const VIDEO_URL = "https://video.example.org/demo";
 const MARKUP = "<img src=x onerror=alert(1)>";
 /** Too short to be a key: the page must not send it. */
-const MALFORMED_KEY = "sk-short";
+const MALFORMED_KEY = "AIza-short";
 
 /** The page's address in production: requests to it are answered from the test server. */
 const HTTPS_ORIGIN = "https://voice.test";
@@ -974,6 +974,10 @@ describe("Given a server without a key of its own", () => {
       expect(await $(page, ids.key).getAttribute("type")).toBe("password");
       expect(await $(page, ids.keyNotice).isVisible()).toBe(true);
       expect(await $(page, ids.geminiNotice).isVisible()).toBe(true);
+      const describedBy = await $(page, ids.key).getAttribute("aria-describedby");
+      expect(describedBy?.split(" ")).toEqual(
+        expect.arrayContaining([ids.geminiNotice, ids.keyNotice]),
+      );
       await pageUntil(page, `document.activeElement.id === ${JSON.stringify(ids.key)}`);
     });
   });

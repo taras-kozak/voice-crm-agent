@@ -26,7 +26,8 @@ export interface AgentContext {
 export interface CallAgent {
   /** The call is open: greet the user. */
   start(): void;
-  userText(text: string): void;
+  /** `notEcho`: the text cannot be the agent's own voice. */
+  userText(text: string, notEcho: boolean): void;
   interrupt(spoken: string, approximate: boolean): void;
   /** Speech recognition is hearing something. */
   activity(): void;

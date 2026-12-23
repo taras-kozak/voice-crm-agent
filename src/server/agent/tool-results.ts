@@ -10,7 +10,7 @@ import type {
   SaveOutcome,
 } from "../crm/types.ts";
 import { crmDataBlock } from "./crm-text.ts";
-import { FILLED_ACTION, SAVE_QUESTION, SAVED_ACTION } from "./read-back.ts";
+import { FILLED_ACTION, SAVE_QUESTION } from "./read-back.ts";
 
 export interface ToolOutcome {
   text: string;
@@ -136,32 +136,39 @@ export function describeContacts(contacts: ContactSummary[], total: number): Too
   return { text: withData(`Found ${total} contacts. The first ones:`, { contacts }) };
 }
 
-/** EspoCRM goes from the saved form to the new record by itself. */
 const SAVED_AND_TOLD =
   "Saved, and the user was just told that the contact is saved: do not say that again.";
+/** EspoCRM goes from the saved form to the new record by itself. */
 const RECORD_SHOWN =
-  "The browser already shows the saved record: do not offer to open it. Another contact starts with open_contacts.";
+  "The save took the browser to the saved record, so it needs no open_record: do not offer to open it. From there another contact starts with open_contacts.";
 
-/**
- * `told`: the server itself told the user, that the contact is saved or that the CRM has a similar
- * one (and then asked its save question).
- */
-export function describeSave(outcome: SaveOutcome, told = false): ToolOutcome {
+interface SaveContext {
+  /**
+   * The server itself told the user, that the contact is saved or that the CRM has a similar one
+   * (and then asked its save question).
+   */
+  told?: boolean;
+  /** The result reaches the model as a later note: actions since may have moved the browser on. */
+  late?: boolean;
+}
+
+/** The page learns of a save from the agent, before the user is told: there is no `action` here. */
+export function describeSave(
+  outcome: SaveOutcome,
+  { told = false, late = false }: SaveContext = {},
+): ToolOutcome {
   if (outcome.ok) {
     const differs = outcome.differences.length > 0;
     const note = differs
       ? "Some values were stored differently from the form: tell the user the stored values."
       : "The stored values match the form.";
+    const place = late ? note : `${note} ${RECORD_SHOWN}`;
     return {
-      text: withData(
-        `${told ? SAVED_AND_TOLD : "Saved."} ${note} ${RECORD_SHOWN} The stored record:`,
-        {
-          id: outcome.id,
-          stored: filledOf(outcome.stored),
-          differences: outcome.differences,
-        },
-      ),
-      action: SAVED_ACTION,
+      text: withData(`${told ? SAVED_AND_TOLD : "Saved."} ${place} The stored record:`, {
+        id: outcome.id,
+        stored: filledOf(outcome.stored),
+        differences: outcome.differences,
+      }),
     };
   }
   if (outcome.reason === "interrupted") {
@@ -195,8 +202,4 @@ export function describeSave(outcome: SaveOutcome, told = false): ToolOutcome {
     }),
     isError: true,
   };
-}
-
-export function contactName(snapshot: ContactSnapshot): string {
-  return `${snapshot.fields.firstName} ${snapshot.fields.lastName}`.trim();
 }

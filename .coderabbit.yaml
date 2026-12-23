@@ -49,12 +49,12 @@ reviews:
         **Tool Calls:**
         - VERIFY: Every `tool_use` block gets exactly one `tool_result` in the next user message, including tools cancelled by an interruption (result text says it did not run).
         - VERIFY: Tool input is parsed with its zod schema before the tool runs. A failed parse returns an `is_error` result; the tool does not run.
-        - VERIFY: `stop_reason` is checked (`refusal`, `max_tokens`) before a turn's tools run.
-        - REJECT: Forced `tool_choice` (`any` / `tool`) or `thinking: {type: "disabled"}`: the model rejects both with a 400.
+        - VERIFY: `stopReason` is checked before a turn's tools run: a reply cut at the token limit or blocked by the API runs none.
 
         **Verification:**
         - REJECT: A tool result or agent reply that reports success before the CRM state was checked (saved record read back through the EspoCRM API, field value read from the form).
-        - VERIFY: Save is gated on the user's own confirmation words found in the conversation, in code, not only in the prompt.
+        - VERIFY: The model judges whether the user agreed to the save, in any words. Code gates the save on facts only: the user knows the form as it is now, the quoted message is their latest and unused, and it is not the agent's own voice.
+        - REJECT: A list of phrases that decides in the server whether a message is consent.
 
     - path: "src/server/crm/**/*.ts"
       instructions: |
