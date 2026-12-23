@@ -98,6 +98,12 @@ function wholeWordsOf(sentence: EndedSentence): string[] {
     : wordsOf(sentence.whole).slice(0, spoken.length + UNREPORTED_WORDS);
 }
 
+/** Whether no voice of the agent could be heard when the words were: they are the user's. */
+export function isSilent(agent: AgentSpeech): boolean {
+  const last = agent.ended.at(-1);
+  return agent.speaking === undefined && (last === undefined || last.agoMs > ECHO_TAIL_MS);
+}
+
 /** Whether most of these words are among the others. */
 function mostlyIn(words: string[], others: string[]): boolean {
   if (words.length === 0) {
@@ -181,17 +187,29 @@ function opensSentence(
   );
 }
 
+/** The agent's words found at the start of a result. */
+interface EchoStart {
+  /** How many of the first words they are. */
+  length: number;
+  /** The words that agree, less those that do not. */
+  score: number;
+  /** What the agent said up to the last of them, and its next word. */
+  spoken: string[];
+  next: string | undefined;
+}
+
 /**
  * How many of the first words repeat what the agent said, from the start of a sentence on. Each
  * word that agrees counts for the echo and each that does not counts against it, so a misheard
  * word in the middle does not end the echo when the agent's words go on after it.
  */
-function echoStart(words: string[], said: string[]): number {
+function echoStart(words: string[], said: string[]): EchoStart {
   const start = (skipped: number) => (skipped > MISHEARD_AT_START ? -Infinity : -skipped);
   /** The best count for the words so far against each number of the agent's words. */
   let row = [0, ...said].map((_, skipped) => start(skipped));
   let best = ECHO_START_WORDS - 1;
   let length = 0;
+  let end = 0;
   for (const [index, word] of words.entries()) {
     const next = [start(index + 1)];
     for (const [position, other] of said.entries()) {
@@ -205,11 +223,20 @@ function echoStart(words: string[], said: string[]): number {
       if (agrees && score > best) {
         best = score;
         length = index + 1;
+        end = position + 1;
       }
     }
     row = next;
   }
-  return length;
+  return { length, score: best, spoken: said.slice(0, end), next: said[end] };
+}
+
+/** The longest echo at the start of the words; of equal ones the closest, then the latest. */
+function longestEchoStart(words: string[], sentences: string[][]): EchoStart | undefined {
+  return sentences
+    .map((_, first) => echoStart(words, sentences.slice(first).flat()))
+    .toSorted((one, other) => one.length - other.length || one.score - other.score)
+    .at(-1);
 }
 
 /**
@@ -223,9 +250,8 @@ function echoStart(words: string[], said: string[]): number {
  */
 export function userWords(result: string, agent: AgentSpeech): string {
   const whole = isEcho(result, agent) ? "" : result;
-  const spanned = agent.ended.filter((sentence) => sentence.agoMs <= ECHO_SPAN_MS);
-  const last = spanned.at(-1);
-  if (agent.speaking === undefined && (last === undefined || last.agoMs > ECHO_TAIL_MS)) {
+  const last = agent.ended.at(-1);
+  if (isSilent(agent)) {
     return whole;
   }
   const sentences = sentencesOf(agent);
@@ -235,12 +261,10 @@ export function userWords(result: string, agent: AgentSpeech): string {
   // The user's own answer ends the echo: "no, shall I create this contact" begins with their "no".
   const answer = ownAnswerAt(words, agent);
   const before = answer === -1 ? words : words.slice(0, answer);
-  const cut = Math.max(
-    0,
-    ...sentences.map((_, first) => echoStart(before, sentences.slice(first).flat())),
-  );
+  const start = longestEchoStart(before, sentences);
+  const cut = start?.length ?? 0;
   const lastCut = heard[cut - 1];
-  if (lastCut === undefined || cut === words.length) {
+  if (start === undefined || lastCut === undefined || cut === words.length) {
     return whole;
   }
   const echo = words.slice(0, cut);
@@ -254,7 +278,7 @@ export function userWords(result: string, agent: AgentSpeech): string {
     return "";
   }
   const said = sentences.flat();
-  const rest = tokens.slice(restStart(tokens, lastCut.index, heard[cut]?.index, said)).join(" ");
+  const rest = tokens.slice(restStart(tokens, lastCut.index, heard[cut]?.index, start)).join(" ");
   return permits(rest) && !standsIn(echo, said) ? result : rest;
 }
 
@@ -265,13 +289,13 @@ function standsIn(run: string[], said: string[]): boolean {
 
 /**
  * Where the user's words begin. A number the cut would split belongs to them as a whole, unless
- * its first part is a number the agent said to its end.
+ * its first part is a number the agent said to its end in the sentence the echo repeats.
  */
 function restStart(
   tokens: string[],
   lastCut: number,
   next: number | undefined,
-  said: string[],
+  echo: EchoStart,
 ): number {
   const end = next === lastCut ? lastCut : lastCut + 1;
   let start = end;
@@ -283,11 +307,10 @@ function restStart(
     start -= 1;
   }
   const number = wordsOf(tokens.slice(start, end).join(" "));
-  const saidWhole = said.some(
-    (_, at) =>
-      number.every((word, offset) => said[at + offset] === word) &&
-      !IS_NUMBER.test(said[at + number.length] ?? ""),
-  );
+  const saidWhole =
+    next !== lastCut &&
+    !IS_NUMBER.test(echo.next ?? "") &&
+    number.join(" ") === echo.spoken.slice(echo.spoken.length - number.length).join(" ");
   return saidWhole ? end : start;
 }
 

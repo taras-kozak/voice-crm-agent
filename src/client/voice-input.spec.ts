@@ -123,3 +123,77 @@ describe("Given a sentence of the agent that was cut off", () => {
     expect(userTexts()).toEqual(["no stop"]);
   });
 });
+
+describe("Given the user began to speak before the agent did", () => {
+  const SENTENCE = "I can create a contact for you.";
+
+  function agentBegins(text: string): void {
+    speaker.speaking = true;
+    speaker.current = text;
+  }
+
+  it("sends words the agent then repeats, and keeps their line meanwhile", () => {
+    const heardAt = performance.now();
+    voice.interim("create a contact", heardAt);
+    agentBegins(SENTENCE);
+
+    voice.interim("create a contact", heardAt);
+
+    expect(lines).toEqual([{ text: "create a contact", removed: false }]);
+
+    voice.final("Create a contact.", heardAt);
+
+    expect(userTexts()).toEqual(["Create a contact."]);
+  });
+
+  it("sends them when the agent's sentence has ended before they are final", () => {
+    const heardAt = performance.now();
+    voice.interim("the last name is Testenko", heardAt);
+    agentSaid(QUESTION);
+
+    voice.final("the last name is Testenko", heardAt);
+
+    expect(userTexts()).toEqual(["the last name is Testenko"]);
+  });
+
+  it("sends each part when the recognizer ends them one by one", () => {
+    const heardAt = performance.now();
+    voice.interim("create a contact for you", heardAt);
+    agentBegins(SENTENCE);
+
+    voice.final("create a contact", heardAt);
+    voice.final("for you", heardAt);
+
+    expect(userTexts()).toEqual(["create a contact", "for you"]);
+  });
+
+  it("drops the echo that follows them in the same result", () => {
+    const heardAt = performance.now();
+    voice.interim("create a contact", heardAt);
+    agentBegins(SENTENCE);
+
+    voice.final("create a contact I can create a contact for you", heardAt);
+
+    expect(userTexts()).toEqual(["create a contact"]);
+  });
+
+  it("drops an echo that begins after one stray word", () => {
+    const heardAt = performance.now();
+    voice.interim("so", heardAt);
+    agentBegins(LATER_QUESTION);
+
+    voice.final("so shall I create this contact", heardAt);
+
+    expect(userTexts()).toEqual([]);
+  });
+
+  it("drops an echo of the same words once theirs were taken back", () => {
+    voice.interim("create a contact", performance.now());
+    voice.interim("", performance.now());
+    agentBegins(SENTENCE);
+
+    voice.final("create a contact", performance.now());
+
+    expect(userTexts()).toEqual([]);
+  });
+});
