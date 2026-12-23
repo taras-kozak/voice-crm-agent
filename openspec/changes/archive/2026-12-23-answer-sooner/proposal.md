@@ -5,7 +5,7 @@ In a call on Gemini the user waited 3 to 5 seconds for an answer. The log shows 
 ## What Changes
 
 - Gemini is asked for the "minimal" thinking level; `GEMINI_THINKING_LEVEL` sets another one.
-- The log holds, for each reply of the model, its time, the new tries and the thinking tokens.
+- The log holds, for each request to the model, how it ended, its time, the new tries and the thinking tokens. One that failed or was stopped counts too: those are the longest waits.
 
 ## Capabilities
 
@@ -15,7 +15,7 @@ None.
 
 ### Modified Capabilities
 
-- `contact-agent`: the thinking level on Gemini and what the log says about a reply.
+- `contact-agent`: the thinking level on Gemini and what the log says about a request.
 
 ## Impact
 

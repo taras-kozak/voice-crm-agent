@@ -610,10 +610,10 @@ class ContactAgent implements CallAgent {
     this.requests += 1;
     this.requestSerial += 1;
     const serial = this.requestSerial;
-    if (this.turn !== undefined) {
-      this.turn.requestAt ??= Date.now();
-    }
     const requestedAt = Date.now();
+    if (this.turn !== undefined) {
+      this.turn.requestAt ??= requestedAt;
+    }
     const request = this.model.request(this.history);
     this.request = request;
     let reply: ModelReply;
@@ -622,6 +622,7 @@ class ContactAgent implements CallAgent {
     } catch (error) {
       // Stopped by an interruption or failed: what it used before that is billed all the same.
       this.countTokens(request.tokensSoFar());
+      this.logRequest(request, requestedAt, serial === this.requestSerial ? "failed" : "stopped");
       if (serial === this.requestSerial) {
         this.request = undefined;
         this.failTurn(error);
@@ -629,16 +630,26 @@ class ContactAgent implements CallAgent {
       return;
     }
     this.countTokens(reply.tokens);
-    this.deps.log("model_reply", {
-      session: this.context.sessionId,
-      ms: Date.now() - requestedAt,
-      ...reply.effort,
-    });
+    this.logRequest(request, requestedAt, "replied");
     if (serial !== this.requestSerial) {
       return;
     }
     this.request = undefined;
     await this.handleReply(reply);
+  }
+
+  /** How long the user waited for the model, also when no reply came of it. */
+  private logRequest(
+    request: ModelRequest,
+    requestedAt: number,
+    outcome: "replied" | "failed" | "stopped",
+  ): void {
+    this.deps.log("model_request", {
+      session: this.context.sessionId,
+      outcome,
+      ms: Date.now() - requestedAt,
+      ...request.effortSoFar?.(),
+    });
   }
 
   /** The API failed. The user hears a short sentence; the details stay in the log. */

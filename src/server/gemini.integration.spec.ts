@@ -169,19 +169,14 @@ describe("Given a server set up with a Gemini model", () => {
 
 describe("Given another thinking level in the environment", () => {
   describe("when the agent requests a reply", () => {
-    it("then the API gets that level, and the reply tells what the thinking took", async () => {
-      const answer = {
-        ...piece([{ text: "Hi" }], "STOP"),
-        usageMetadata: { totalTokenCount: 30, thoughtsTokenCount: 12 },
-      };
-      const { url, requests } = await givenApi({ chunks: [answer] });
+    it("then the API gets that level", async () => {
+      const { url, requests } = await givenApi({ chunks: [piece([{ text: "Hi" }], "STOP")] });
 
-      const reply = await modelAt(url, { GEMINI_THINKING_LEVEL: "high" }).request([QUESTION]).reply;
+      await modelAt(url, { GEMINI_THINKING_LEVEL: "high" }).request([QUESTION]).reply;
 
       expect(requests[0]?.body).toMatchObject({
         generationConfig: { thinkingConfig: { thinkingLevel: "HIGH" } },
       });
-      expect(reply.effort).toEqual({ retries: 0, thinkingTokens: 12 });
     });
   });
 });
@@ -286,6 +281,70 @@ describe("Given a call whose agent runs on Gemini", () => {
       expect(last[4]?.parts).toEqual(
         expect.arrayContaining([{ text: "Anna" }, { text: "Are you there?" }]),
       );
+    });
+  });
+});
+
+describe("Given a call on a Gemini API that keeps the user waiting", () => {
+  const overloaded = { status: 503, type: "UNAVAILABLE" };
+
+  /** Starts a call and returns what the log says of its first request to the model. */
+  async function loggedRequest(url: string, interruptWhen?: () => boolean) {
+    const started = await startTestServer({ model: modelAt(url) });
+    server = started;
+    const page = await started.connect();
+    page.autoSpeak = true;
+    page.send({ type: "start_call", key: KEY, provider: "gemini" });
+    await page.sentence(1);
+    page.send({ type: "user_text", text: "Create a contact" });
+    if (interruptWhen !== undefined) {
+      await until(interruptWhen);
+      page.send({ type: "user_text", text: "Are you there?" });
+    }
+    return vi.waitFor(
+      () => {
+        const line = started.logs.find(({ event }) => event === "model_request");
+        expect(line).toBeDefined();
+        return line?.fields;
+      },
+      { timeout: 10_000 },
+    );
+  }
+
+  describe("when it was overloaded twice before it replied", () => {
+    it("then the log holds the time, both new tries and the thinking", async () => {
+      const answer = {
+        ...piece([{ text: "Hi" }], "STOP"),
+        usageMetadata: { totalTokenCount: 30, thoughtsTokenCount: 12 },
+      };
+      const { url } = await givenApi(overloaded, overloaded, { chunks: [answer] });
+
+      const logged = await loggedRequest(url);
+
+      expect(logged).toMatchObject({ outcome: "replied", retries: 2, thinkingTokens: 12 });
+      // The two pauses, less what a timer may be early.
+      expect(logged?.["ms"]).toBeGreaterThanOrEqual(1900);
+    }, 15_000);
+  });
+
+  describe("when it stays overloaded", () => {
+    it("then the log holds the time and the new tries of the request that failed", async () => {
+      const { url } = await givenApi(overloaded);
+
+      const logged = await loggedRequest(url);
+
+      expect(logged).toMatchObject({ outcome: "failed", retries: 3, thinkingTokens: 0 });
+      expect(logged?.["ms"]).toBeGreaterThanOrEqual(4900);
+    }, 15_000);
+  });
+
+  describe("when the user speaks before it replied", () => {
+    it("then the log holds the request that was stopped, with its new try", async () => {
+      const { url, requests } = await givenApi(overloaded, { silent: true });
+
+      const logged = await loggedRequest(url, () => requests.length === 2);
+
+      expect(logged).toMatchObject({ outcome: "stopped", retries: 1 });
     });
   });
 });
@@ -471,7 +530,7 @@ describe("Given an API that refuses a request", () => {
   });
 
   describe("when it stays overloaded for three tries", () => {
-    it("then the fourth gets the reply, which tells of the three", async () => {
+    it("then the fourth gets the reply", async () => {
       const overloaded = { status: 503, type: "UNAVAILABLE" };
       const { url, requests } = await givenApi(overloaded, overloaded, overloaded, {
         chunks: [piece([{ text: "Hi" }], "STOP")],
@@ -481,7 +540,6 @@ describe("Given an API that refuses a request", () => {
 
       expect(reply.stopReason).toBe("end_turn");
       expect(requests).toHaveLength(4);
-      expect(reply.effort?.retries).toBe(3);
     }, 15_000);
   });
 

@@ -22,8 +22,6 @@ export interface ModelReply {
   content: ContentBlock[];
   /** Tokens this request used, input and output, cached or not, over every model that ran. */
   tokens: number;
-  /** Where the time went, for the log: new tries after an overloaded API, and thinking. */
-  effort?: { retries: number; thinkingTokens: number };
 }
 
 export interface ModelRequest {
@@ -35,6 +33,11 @@ export interface ModelRequest {
    * failed after it started is billed for them, though it never returns a reply.
    */
   tokensSoFar(): number;
+  /**
+   * What made the user wait, for the log: new tries after a failed one, and thinking. Known for a
+   * request that was stopped or failed too. Only Gemini tells.
+   */
+  effortSoFar?(): { retries: number; thinkingTokens: number };
 }
 
 export interface Model {

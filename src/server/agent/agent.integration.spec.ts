@@ -410,7 +410,7 @@ describe("Given a call that has just opened", () => {
   });
 
   describe("when a turn ends", () => {
-    it("then the log holds its three timings, in order, and that of the model's reply", async () => {
+    it("then the log holds its three timings, in order, and that of the request to the model", async () => {
       const model = new ScriptedModel(replies("Who is the contact?"));
       const { page, say, server: started } = await openCall(model);
 
@@ -427,8 +427,9 @@ describe("Given a call that has just opened", () => {
       expect(toRequest).toBeGreaterThanOrEqual(0);
       expect(toSentence).toBeGreaterThanOrEqual(toRequest);
       expect(toEnd).toBeGreaterThanOrEqual(toSentence);
-      const reply = started.logs.find((line) => line.event === "model_reply")?.fields;
-      expect(reply?.["ms"]).toBeGreaterThanOrEqual(0);
+      const request = started.logs.find((line) => line.event === "model_request")?.fields;
+      expect(request).toMatchObject({ outcome: "replied" });
+      expect(request?.["ms"]).toBeGreaterThanOrEqual(0);
     });
   });
 });

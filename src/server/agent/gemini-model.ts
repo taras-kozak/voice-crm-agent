@@ -190,8 +190,7 @@ export function geminiModel(
         const content = toBlocks(
           parts.filter((part) => part.text !== "" || part.thoughtSignature !== undefined),
         );
-        const effort = { retries, thinkingTokens };
-        return { stopReason: stopReasonOf(finishReason, content), content, tokens, effort };
+        return { stopReason: stopReasonOf(finishReason, content), content, tokens };
       }
 
       return {
@@ -200,6 +199,7 @@ export function geminiModel(
           stop.abort();
         },
         tokensSoFar: () => tokens,
+        effortSoFar: () => ({ retries, thinkingTokens }),
       };
     },
   };

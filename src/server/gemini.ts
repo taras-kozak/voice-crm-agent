@@ -112,8 +112,8 @@ async function sendPatiently(
         throw error;
       }
     }
-    onRetry();
     await sleep(pause, undefined, { signal });
+    onRetry();
   }
   return send(url, key, { ...init, signal });
 }

@@ -496,7 +496,7 @@ The agent SHALL cancel a save when the interruption arrives before the driver cl
 
 ### Requirement: Measured response time
 
-The agent SHALL log, for every turn that is not cut off by an interruption, the time from the server receiving the user's words to the start of the first request, to the first sentence sent for speech, and to the end of the turn. For every reply of the model it SHALL log how long the reply took and, on Gemini, how many times the request was tried again and how many tokens the model spent on thinking. The target is a median of 2 seconds or less from the server receiving the user's words to the first sentence sent for speech; the time speech recognition takes before that is not part of it.
+The agent SHALL log, for every turn that is not cut off by an interruption, the time from the server receiving the user's words to the start of the first request, to the first sentence sent for speech, and to the end of the turn. For every request to the model, one that failed or was stopped included, it SHALL log how it ended, how long it took and, on Gemini, how many times it was tried again and how many tokens the model spent on thinking. The target is a median of 2 seconds or less from the server receiving the user's words to the first sentence sent for speech; the time speech recognition takes before that is not part of it.
 
 #### Scenario: Timing in the agent check
 
@@ -506,7 +506,12 @@ The agent SHALL log, for every turn that is not cut off by an interruption, the 
 #### Scenario: Slow reply
 
 - **WHEN** a Gemini model was overloaded twice before it replied
-- **THEN** the log holds the time that reply took, two new tries, and the tokens spent on thinking
+- **THEN** the log holds the time that request took, two new tries, and the tokens spent on thinking
+
+#### Scenario: No reply
+
+- **WHEN** a request to the model fails after its new tries, or the user speaks before it replied
+- **THEN** the log holds the time it took and the new tries, and says that it failed or was stopped
 
 ### Requirement: The same loop on Gemini
 

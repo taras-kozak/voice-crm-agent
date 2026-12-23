@@ -99,6 +99,7 @@ describe("loadConfig", () => {
   it("names the variable that does not parse", () => {
     expect(refused({ PORT: "eighty" })).toEqual(["PORT"]);
     expect(refused({ CLAUDE_EFFORT: "extreme" })).toEqual(["CLAUDE_EFFORT"]);
+    expect(refused({ GEMINI_THINKING_LEVEL: "MINIMAL" })).toEqual(["GEMINI_THINKING_LEVEL"]);
   });
 
   it("adds the closing slash the driver's addresses rely on", () => {
