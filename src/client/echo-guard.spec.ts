@@ -545,8 +545,9 @@ describe("when the text comes from a recording", () => {
     ["don't use that email address", "Use that email address."],
     ["nah save it", "Yeah, save it."],
     ["incorrect save it", "Correct, save it."],
+    ["Yes, save it?", "Yes, save it."],
   ])(
-    "keeps the browser's %j when the recording lost a refusal or what stood before the permission",
+    "keeps the browser's %j when the recording lost a refusal, a question or what stood before the permission",
     (heard, recorded) => {
       expect(userWordsRecorded(recorded, heard, ended(SAVE_QUESTION, 300))).toBe(heard);
     },

@@ -22,12 +22,16 @@ export class Transcription {
     this.deps = deps;
   }
 
-  /** The text of what was said since this moment. Undefined at once without a recording. */
-  textSince(from: number): Promise<string | undefined> | undefined {
+  /**
+   * The text of what was said since this moment. Undefined at once without a recording.
+   * `beforeSending` runs when there is one: what it sends does not wait behind the audio.
+   */
+  textSince(from: number, beforeSending: () => void): Promise<string | undefined> | undefined {
     const audio = this.deps.recorder.since(from);
     if (audio === undefined) {
       return undefined;
     }
+    beforeSending();
     for (let start = 0; start < audio.length; start += MAX_SAMPLES_PER_MESSAGE) {
       this.deps.sendAudio(audio.slice(start, start + MAX_SAMPLES_PER_MESSAGE));
     }

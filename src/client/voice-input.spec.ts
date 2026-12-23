@@ -43,12 +43,15 @@ beforeEach(() => {
     transcript,
     listening: () => true,
     interrupt: () => undefined,
-    recordedText: (from) =>
-      recordings === undefined
-        ? undefined
-        : new Promise((resolve) => {
-            recordings?.push({ from, answer: resolve });
-          }),
+    recordedText: (from, beforeSending) => {
+      if (recordings === undefined) {
+        return undefined;
+      }
+      beforeSending();
+      return new Promise((resolve) => {
+        recordings?.push({ from, answer: resolve });
+      });
+    },
     send: (message) => {
       sent.push(message);
     },
@@ -125,9 +128,10 @@ function wordsAndStops(): string[] {
   });
 }
 
-/** The user says it and is done. */
+/** The user says it and is done. As the listener does, an interim result ends each event. */
 function userSays(text: string): void {
   voice.final(text, performance.now());
+  voice.interim("", performance.now());
   vi.advanceTimersByTime(DONE_MS);
 }
 
@@ -149,7 +153,7 @@ describe("Given what the user says is written down from a recording", () => {
 
   it("stops the agent for a correction after a typed permission", () => {
     voice.sendTyped("Yes, save it.");
-    vi.advanceTimersByTime(60_000);
+    vi.advanceTimersByTime(600_000);
 
     userSays("no wait the last name is wrong");
 
@@ -165,6 +169,15 @@ describe("Given what the user says is written down from a recording", () => {
     expect(wordsAndStops()).toEqual(["Yes", "Create a contact for Anna Testenko"]);
   });
 
+  it("does not take a permission into the next call", () => {
+    voice.sendTyped("Yes, save it.");
+    voice.reset();
+
+    userSays("create a contact for Anna Testenko");
+
+    expect(wordsAndStops()).toEqual(["Yes, save it."]);
+  });
+
   it("sends what still waits before a typed line, and not once more after it", async () => {
     userSays("yes save it");
 
@@ -173,6 +186,47 @@ describe("Given what the user says is written down from a recording", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(wordsAndStops()).toEqual(["yes save it", "No, do not save it"]);
+  });
+
+  it("sends two utterances of one result as one, written down from one recording", async () => {
+    const heardAt = performance.now() + 5000;
+    vi.advanceTimersByTime(8000);
+    voice.final("create a contact", heardAt);
+    voice.final("the last name is Teslanco", heardAt + 1000);
+    voice.interim("", performance.now());
+
+    recordings?.[0]?.answer("Create a contact. The last name is Testenko.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(recordings?.map(({ from }) => from < heardAt)).toEqual([true]);
+    expect(wordsAndStops()).toEqual(["Create a contact. The last name is Testenko."]);
+  });
+
+  it("compares the recording with both utterances of one result", async () => {
+    voice.final("save it", performance.now());
+    voice.final("no wait", performance.now());
+    voice.interim("", performance.now());
+
+    recordings?.[0]?.answer("Save it.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(wordsAndStops()).toEqual(["save it no wait"]);
+  });
+
+  it.each([
+    ["were final from the start", () => undefined],
+    ["were heard before the last utterance became final", () => performance.now() - 3000],
+  ])("keeps the browser's words when they %s", async (_title, heardAt) => {
+    vi.advanceTimersByTime(8000);
+    const first = heardAt();
+    userSays("create a contact");
+    recordings?.[0]?.answer("Create a contact.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    voice.final("the last name is Testenko", first);
+
+    expect(recordings).toHaveLength(1);
+    expect(userTexts()).toEqual(["Create a contact.", "the last name is Testenko"]);
   });
 
   it("records from before the first word, also right after a short answer", () => {

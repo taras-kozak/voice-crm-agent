@@ -20,8 +20,6 @@ const MAX_SPOKEN_TEXT = 1000;
 const ACTIVITY_EVERY_MS = 500;
 /** The recognizer ends an utterance after a silence: the next one may begin within this. */
 const SILENCE_MS = 300;
-/** A save on the user's permission can still be on its way this long: a slow model takes a minute. */
-const SAVE_MAY_RUN_MS = 90_000;
 
 /** The words that fit into one message, cut after a whole word. */
 function withinLimit(text: string): string {
@@ -40,8 +38,11 @@ export interface VoiceInputDeps {
   /** The page's one interrupt path: stops speech and tells the server what was heard. */
   interrupt(): void;
   send(message: ClientMessage): void;
-  /** A better text of what was said since this moment; undefined when there is no recording. */
-  recordedText(from: number): Promise<string | undefined> | undefined;
+  /**
+   * A better text of what was said since this moment; undefined when there is no recording. When
+   * there is one, `beforeSending` runs ahead of it: audio on a slow line holds up what follows.
+   */
+  recordedText(from: number, beforeSending: () => void): Promise<string | undefined> | undefined;
 }
 
 /** Words on their way to the server. */
@@ -67,13 +68,15 @@ export class VoiceInput {
    * later: what the agent said is compared with this moment, not with that one.
    */
   private heardSince: number | undefined;
-  /** When the last recording ended: the next one does not repeat it. */
+  /** When the last utterance became final: the next recording does not repeat it. */
   private utteranceEnd = 0;
   /** In the order they were said: a quick "yes" does not overtake the correction before it. */
   private outgoing: Utterance[] = [];
+  /** Recorded in the result being handled: a second final in it is in the same recording. */
+  private justRecorded: Utterance | undefined;
   private waiting: ReturnType<typeof setInterval> | undefined;
-  /** When the server last got words that permit a save. */
-  private permittedAt = -Infinity;
+  /** Whether the last message the server got permits a save: one on it can still be on its way. */
+  private permitted = false;
 
   constructor(deps: VoiceInputDeps) {
     this.deps = deps;
@@ -97,6 +100,7 @@ export class VoiceInput {
   /** All the words still being recognized; none when the recognizer took them back. */
   interim(text: string, heardAt: number): void {
     const now = performance.now();
+    this.justRecorded = undefined;
     this.heardSince = text === "" ? undefined : heardAt;
     if (!this.deps.listening()) {
       return;
@@ -139,9 +143,25 @@ export class VoiceInput {
     }
     const { speaking } = this.deps.speaker;
     this.bargeIn();
+    if (this.justRecorded !== undefined) {
+      this.justRecorded.heard += ` ${words}`;
+      this.justRecorded.line.setText(this.justRecorded.heard);
+      return;
+    }
     const line = this.pending ?? this.deps.transcript.add("user", words);
     this.pending = undefined;
-    const recorded = isShortAnswer(words) ? undefined : this.deps.recordedText(from);
+    const short = isShortAnswer(words);
+    const recorded =
+      short || from === undefined
+        ? undefined
+        : this.deps.recordedText(from, () => {
+            if (!speaking) {
+              this.holdSave();
+            }
+          });
+    if (!short) {
+      this.utteranceEnd = performance.now();
+    }
     const utterance: Utterance = {
       line,
       heard: words,
@@ -149,16 +169,14 @@ export class VoiceInput {
     };
     this.outgoing.push(utterance);
     if (recorded !== undefined) {
-      this.utteranceEnd = performance.now();
-      if (!speaking) {
-        this.holdSave();
-      }
+      this.justRecorded = utterance;
       line.setText(words);
       line.setPending(true);
       recorded
         .then((better) => {
+          const { heard } = utterance;
           utterance.words ??=
-            better === undefined ? words : userWordsRecorded(better, words, agent);
+            better === undefined ? heard : userWordsRecorded(better, heard, agent);
           this.sendReady();
         })
         .catch(() => undefined);
@@ -175,7 +193,7 @@ export class VoiceInput {
 
   private sendText(text: string): void {
     // After any other message the server refuses to save on the permission before it.
-    this.permittedAt = permits(text) ? performance.now() : -Infinity;
+    this.permitted = permits(text);
     this.deps.send({ type: "user_text", text });
   }
 
@@ -184,7 +202,7 @@ export class VoiceInput {
    * them. Without such a "yes" the agent goes on, since the words can still turn out to be its own.
    */
   private holdSave(): void {
-    if (performance.now() - this.permittedAt < SAVE_MAY_RUN_MS) {
+    if (this.permitted) {
       this.deps.send({ type: "interrupt", spoken: "", approximate: false });
     }
   }
@@ -199,7 +217,7 @@ export class VoiceInput {
 
   /** Sends what is ready, up to the first utterance that still waits for its text. */
   private sendReady(): void {
-    const { permittedAt } = this;
+    let sentAny = false;
     while (this.outgoing[0]?.words !== undefined) {
       const { line, words } = this.outgoing[0];
       this.outgoing.shift();
@@ -211,13 +229,14 @@ export class VoiceInput {
         line.setText(sent === words ? words : `${sent}…`);
         line.setPending(false);
         this.sendText(sent);
+        sentAny = true;
       }
     }
     if (this.outgoing.length === 0) {
       clearInterval(this.waiting);
       this.waiting = undefined;
     } else {
-      if (this.permittedAt !== permittedAt) {
+      if (sentAny) {
         this.holdSave();
       }
       // The server learns that words are on their way: it would go on without them.
@@ -227,9 +246,16 @@ export class VoiceInput {
     }
   }
 
-  /** Not before the end of the agent's last sentence when the user began after it. */
-  private recordingStart(): number {
-    const heardAt = this.heardSince ?? performance.now() - RECORDING_LEAD_MS;
+  /**
+   * Not before the end of the agent's last sentence when the user began after it. Undefined when a
+   * recording could lack the first words: it is not known when they were heard, or they were heard
+   * before the last utterance became final.
+   */
+  private recordingStart(): number | undefined {
+    const heardAt = this.heardSince;
+    if (heardAt === undefined || heardAt < this.utteranceEnd) {
+      return undefined;
+    }
     const agentEnd = this.ended.findLast((sentence) => sentence.at <= heardAt)?.at ?? 0;
     return Math.max(heardAt - RECORDING_LEAD_MS, this.utteranceEnd - SILENCE_MS, agentEnd);
   }
@@ -259,7 +285,7 @@ export class VoiceInput {
   reset(): void {
     this.dropAll();
     this.utteranceEnd = 0;
-    this.permittedAt = -Infinity;
+    this.permitted = false;
     this.heardSince = undefined;
     this.ended = [];
     this.shownAfter = false;

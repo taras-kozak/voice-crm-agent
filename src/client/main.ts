@@ -151,7 +151,7 @@ const voice = new VoiceInput({
   listening: () => listening,
   interrupt,
   send,
-  recordedText: (from) => transcription?.textSince(from),
+  recordedText: (from, beforeSending) => transcription?.textSince(from, beforeSending),
 });
 
 const Recognition = recognitionOf(window);

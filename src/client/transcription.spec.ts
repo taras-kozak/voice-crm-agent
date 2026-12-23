@@ -21,7 +21,7 @@ it("gives up on a text the server never sends, but not before the server does", 
   });
   let answer: string | undefined = "not yet";
   transcription
-    .textSince(0)
+    .textSince(0, () => undefined)
     ?.then((text) => {
       answer = text;
     })
@@ -32,6 +32,25 @@ it("gives up on a text the server never sends, but not before the server does", 
   await vi.advanceTimersByTimeAsync(5000);
 
   expect(answer).toBeUndefined();
+});
+
+it("lets what stops a save go ahead of the recording", () => {
+  const order: string[] = [];
+  const transcription = new Transcription({
+    recorder: { since: () => new Int16Array(10) } as unknown as Recorder,
+    send: (message) => {
+      order.push(message.type);
+    },
+    sendAudio: () => {
+      order.push("audio");
+    },
+  });
+
+  void transcription.textSince(0, () => {
+    order.push("stop");
+  });
+
+  expect(order).toEqual(["stop", "audio", "transcribe"]);
 });
 
 it.each([
