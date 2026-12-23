@@ -117,7 +117,7 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   did not confirm, that form is never saved again: the contact may already exist.
 - **Say it all at once.** The browser cuts speech at every pause. The page waits 1.5 seconds of
   silence for the rest, and longer after "her email is". So "Create Anna Testenko, her email is
-  ..., and save it" reaches the agent as one message. "Yes" and "no" do not wait. When the user
+  ..., and save it" reaches the agent as one message. "Yes" and "no" wait too, since a correction can follow. When the user
   said nothing like an email address or a phone number, the server refuses one the agent fills in,
   and the agent asks. It does not compare the value: the read-back does that with the user.
 - **An interruption is honest.** The page stops the voice at once and reports how much of the
