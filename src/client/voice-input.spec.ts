@@ -1250,6 +1250,35 @@ describe("Given the agent's voice comes back through the microphone", () => {
     expect(stopped).toBe(1);
   });
 
+  it.each([
+    ["gave no text", undefined],
+    ["repeats the browser", "Here is what the form holds. First name Anna. Last name save it."],
+  ])(
+    "asks for no save when a name was heard as 'save it' and the recording %s",
+    async (_, text) => {
+      recordings = [];
+      soundAt = performance.now();
+      speaker.speaking = true;
+      speaker.current = "Here is what the form holds. First name: Anna. Last name: Savitsky.";
+      stopped = 0;
+
+      voice.interim(
+        "here is what the form holds first name Anna last name save",
+        performance.now(),
+      );
+      voice.final(
+        "here is what the form holds first name Anna last name save it",
+        performance.now(),
+      );
+      vi.advanceTimersByTime(DONE_MS);
+      recordings.at(-1)?.answer(text);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(stopped).toBe(0);
+      expect(userTexts()).toEqual([]);
+    },
+  );
+
   it("stops the agent at once for a change the user asks for", () => {
     recordings = [];
     soundAt = performance.now();

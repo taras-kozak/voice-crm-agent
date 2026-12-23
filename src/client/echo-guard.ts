@@ -460,7 +460,7 @@ export function userWords(result: string, agent: AgentSpeech): string {
   // contact for you"). It is the user's when the sentence was heard to its last word before it.
   const heardToTheEnd = agent.speaking === undefined && lastCut.word === sentences.at(-1)?.at(-1);
   const rest = tokens.slice(restStart(tokens, lastCut.index, heard[cut]?.index, said)).join(" ");
-  if (whole === "" && !heardToTheEnd && !beginsOwnRequest(rest, agent)) {
+  if (whole === "" && !heardToTheEnd && !beginsOwnRequest(rest, words[cut - 1] ?? "", agent)) {
     return "";
   }
   if (!permits(rest) && !asksToSave(rest)) {
@@ -617,9 +617,18 @@ export function isRequestOfUser(result: string, agent: AgentSpeech): boolean {
  * Whether the user began to ask for something right after the agent's words, in the same result:
  * "create the contact", or "hold on" and "add a phone" in words the agent did not say.
  */
-function beginsOwnRequest(rest: string, agent: AgentSpeech): boolean {
+function beginsOwnRequest(rest: string, before: string, agent: AgentSpeech): boolean {
   const words = wordsOf(rest);
-  const said = new Set(sentencesOf(agent).flat());
+  const spoken = sentencesOf(agent).flat();
+  const said = new Set(spoken);
+  const values = valuesIn(agent);
+  // Where the agent's next word is a name, "save it" or "call is Nick" can be that name, misheard.
+  const isNamePlace = spoken.some(
+    (word, index) => word === before && values.has(spoken[index + 1] ?? ""),
+  );
+  if (isNamePlace && !(asksToSave(rest) && words.includes("contact"))) {
+    return false;
+  }
   return (
     (asksToSave(rest) && isOwnRequest(rest, words, agent)) ||
     (REQUEST_OPENINGS.has(words[0] ?? "") &&

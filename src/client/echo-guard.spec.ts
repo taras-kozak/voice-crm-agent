@@ -760,6 +760,31 @@ describe("when the user begins where a name of the agent's would come", () => {
     expect(userWords(heard, speaking(VALUES))).toBe(own);
   });
 
+  it.each([
+    ["Savitsky", "save it"],
+    ["Savchenko", "save"],
+    ["Kolisnyk", "call is Nick"],
+    ["Adamenko", "add a menko"],
+    ["Holovaty", "hold of"],
+  ])("takes the name %s for the agent's when it was heard as %j", (name, heard) => {
+    const agent = speaking(`Here is what the form holds. First name: Anna. Last name: ${name}.`);
+    const result = `here is what the form holds first name Anna last name ${heard}`;
+
+    expect(userWords(result, agent)).toBe("");
+  });
+
+  it("takes the second word of a name for the agent's though the first was misheard too", () => {
+    const agent = speaking("Here is what the form holds. Account: Testenko Savitsky.");
+
+    expect(userWords("here is what the form holds account Testenka save it", agent)).toBe("");
+  });
+
+  it("does not take one new word after an 'add' for a request", () => {
+    const heard = "here is what the form holds first name Tetiana add the last name";
+
+    expect(userWords(heard, speaking(VALUES))).toBe("");
+  });
+
   it("still takes a misheard name at the end for the agent's", () => {
     const heard = "here is what the form holds first name Tetiana last name test tank oh";
 

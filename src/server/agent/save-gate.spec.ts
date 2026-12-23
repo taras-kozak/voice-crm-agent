@@ -378,6 +378,9 @@ describe("checkSave", () => {
       "So correct and save it",
       "Correct, please, and save it",
       "So this is ready to save",
+      "The contact is ready to save",
+      "Everything is ready to save",
+      "It looks ready to create",
       "Would it save",
     ])("refuses %j, which is not only a request to save", (said) => {
       expect(reasonFor(overValues(said), said)).toBe("not_a_confirmation");

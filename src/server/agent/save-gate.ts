@@ -213,9 +213,9 @@ const NOT_YET = new RegExp(
     "\\bcorrect (?:it|this|that|the)\\b",
     // "Everything is correct and" agrees, "so correct and" asks.
     "^(?:(?:and|just|now|please|so|then) )*correct (?:please )?and\\b",
-    "(?<!\\b(?:all|is|its|thats) )\\bcorrect everything (?!fine|good|great|is|looks|perfect|right|sounds)",
-    // Alone it can be a question: "so this is ready to save".
-    "^(?:(?:and|is|it|its|now|okay|so|that|thats|then|this) )*ready to (?:create|save)(?: (?:it|this|that|(?:a|the|this) contact))?$",
+    "(?<!\\b(?:all|is|its|thats) )\\bcorrect everything (?!fine|good|great|is|looks|perfect|sounds)",
+    // "The contact is ready to save" can be a question. "It is ready to save, please save it" asks.
+    "^(?!.*\\b(?:please|sure|yeah|yep|yes|yup)\\b)(?!.*(?<!\\bready to )\\b(?:create|save)\\b).*\\bready to (?:create|save)\\b",
     "\\bwould it\\b",
     "\\bright (?:now )?(?:it|this|that|the)\\b",
     "\\b(?:create|save) (?:a|the) (?:correct|right)\\b",
