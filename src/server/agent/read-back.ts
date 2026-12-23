@@ -1,6 +1,12 @@
 // The sentence the user hears before a save. It is built here from the values the driver read
 // from the form, so the user confirms what the form holds and not what the model remembers.
-import { CONTACT_FIELDS, type ContactField, type ContactSnapshot } from "../crm/types.ts";
+import {
+  CONTACT_FIELDS,
+  type ContactField,
+  type ContactSnapshot,
+  type ContactSummary,
+} from "../crm/types.ts";
+import { cutText } from "./crm-text.ts";
 
 const SPOKEN_LABELS: Record<ContactField, string> = {
   firstName: "First name",
@@ -76,6 +82,51 @@ export function changesSentence(form: ContactSnapshot, heard: ContactSnapshot): 
   }
   const parts = changed.map(({ label, value }) => item(label, value === "" ? "now empty" : value));
   return `Here is what changed. ${parts.join(" ")}`;
+}
+
+/** The longest name or address of another contact that is said aloud: strangers write them. */
+const MAX_SPOKEN_LENGTH = 60;
+
+const SIMILAR_OPENING = "The CRM already has";
+
+/** Whether this sentence of the agent is the warning about similar contacts. */
+export function isSimilarWarning(sentence: string): boolean {
+  return ["a", "one more"].some((which) =>
+    ["similar contact", "contact named "].some((what) =>
+      sentence.startsWith(`${SIMILAR_OPENING} ${which} ${what}`),
+    ),
+  );
+}
+
+/**
+ * The beginning of that sentence. `knowsOthers`: the user was told of another one before, often with
+ * the same name.
+ */
+function similarName(existing: readonly ContactSummary[], knowsOthers: boolean): string {
+  const name = cutText(spoken(existing[0]?.name ?? ""), MAX_SPOKEN_LENGTH);
+  const which = knowsOthers ? "one more" : "a";
+  return `${SIMILAR_OPENING} ${which} ${name === "" ? "similar contact" : `contact named ${name}`}`;
+}
+
+/** As much of that sentence as tells the user which contact is meant, or how many there are. */
+export function similarHeardEnough(
+  existing: readonly ContactSummary[],
+  knowsOthers = false,
+): string {
+  return existing.length > 1
+    ? similarSentence(existing, knowsOthers).slice(0, -1)
+    : similarName(existing, knowsOthers);
+}
+
+/**
+ * What the CRM warns about before a save; the save question follows it. It holds no "it": the answer
+ * "create it" needs a word the agent did not say.
+ */
+export function similarSentence(existing: readonly ContactSummary[], knowsOthers = false): string {
+  const [first, ...others] = existing;
+  const email = cutText(spoken(first?.email ?? ""), MAX_SPOKEN_LENGTH);
+  const more = others.length === 0 ? "" : `, and ${others.length} more`;
+  return `${similarName(existing, knowsOthers)}${email === "" ? "" : ` with the email ${email}`}${more}.`;
 }
 
 /** Empty fields are left out; an empty form is said to be empty. */

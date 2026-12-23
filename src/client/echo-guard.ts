@@ -2,7 +2,12 @@
 // microphone. Browser speech recognition has no echo cancellation, so on speakers the
 // recognizer hears the agent too.
 import { SAVE_QUESTION } from "../server/agent/read-back.ts";
-import { asksToSave, permits, SOUNDS_LIKE_SHALL_I } from "../server/agent/save-gate.ts";
+import {
+  aboutThisContact,
+  asksToSave,
+  permits,
+  SOUNDS_LIKE_SHALL_I,
+} from "../server/agent/save-gate.ts";
 import { changesBetween } from "./taken-words.ts";
 
 /** "Mostly": at least this share of the words. */
@@ -59,7 +64,7 @@ const REFUSALS = new Set([
   "later",
 ]);
 
-/** The recognizer writes the agent's "I am" as "I'm", and the other way round. */
+/** The recognizer writes the agent's "I am" as "I'm" and "1 more" as "one more", and the other way round. */
 const SHORT_FORMS = new Map([
   ["i'm", ["i", "am"]],
   ["i've", ["i", "have"]],
@@ -71,6 +76,7 @@ const SHORT_FORMS = new Map([
   ["what's", ["what", "is"]],
   ["you're", ["you", "are"]],
   ["we're", ["we", "are"]],
+  ["1", ["one"]],
 ]);
 
 /** A piece of a phone number, as the recognizer writes it; the last one can end a phrase. */
@@ -108,6 +114,8 @@ interface EndedSentence {
   agoMs: number;
 }
 
+type KnowsSimilar = Pick<AgentSpeech, "knowsSimilar">;
+
 export interface AgentSpeech {
   /** The sentence being spoken now, if any. */
   speaking: string | undefined;
@@ -115,6 +123,8 @@ export interface AgentSpeech {
   ended: readonly EndedSentence[];
   /** Whether a sentence was shown after the last of those without a voice. */
   shownAfter?: boolean;
+  /** Whether the user was told of a similar contact: "a new one" is a request to save then. */
+  knowsSimilar?: boolean;
 }
 
 function wordsOf(text: string): string[] {
@@ -496,13 +506,13 @@ export function userWords(result: string, agent: AgentSpeech): string {
   if (whole === "" && !heardToTheEnd && !beginsOwnRequest(rest, echo, agent)) {
     return "";
   }
-  if (!permits(rest) && !asksToSave(rest)) {
+  if (!canSave(rest, agent)) {
     return rest;
   }
   // A name that was only close to the agent's can be a correction the save must not overtake.
   const isMisspelled = echo.some((word, index) => word !== written[index]);
-  const canSave = asksToSave(rest) || isAsking(agent);
-  const isSure = standsIn(echo, said) && (!isMisspelled || !canSave || holdsFrame(echo));
+  const saves = asksToSave(asRead(rest, agent)) || isAsking(agent);
+  const isSure = standsIn(echo, said) && (!isMisspelled || !saves || holdsFrame(echo));
   return isSure ? rest : result;
 }
 
@@ -511,10 +521,11 @@ function endsInPieceOf(said: string[], words: string[]): boolean {
   return words.length >= ECHO_START_WORDS && standsIn(words.slice(-ECHO_START_WORDS), said);
 }
 
-/** Whether these words hold a part of a read-back that no user says: its opening or its question. */
+/** Whether these words hold what no user says: the opening of a read-back or a warning, or the question. */
 function holdsFrame(words: string[]): boolean {
   return (
     standsIn(["here", "is", "what"], words) ||
+    standsIn(["crm", "already", "has"], words) ||
     standsIn(wordsOf(SAVE_QUESTION).slice(-ECHO_RUN_WORDS), words)
   );
 }
@@ -531,6 +542,11 @@ export function isSurelyEcho(text: string, agent: AgentSpeech): boolean {
 /** Whether these words stand together in the agent's. */
 function standsIn(run: string[], said: string[]): boolean {
   return ` ${said.join(" ")} `.includes(` ${run.join(" ")} `);
+}
+
+/** `wordsOf` writes the digit "1" as "one". */
+function isDigits(word: string): boolean {
+  return word === "one" || IS_NUMBER.test(word);
 }
 
 /**
@@ -555,7 +571,7 @@ function restStart(
   const number = wordsOf(tokens.slice(start, end).join(" "));
   const saidWhole =
     next !== lastCut &&
-    !IS_NUMBER.test(echo.next ?? "") &&
+    !isDigits(echo.next ?? "") &&
     number.join(" ") === echo.spoken.slice(echo.spoken.length - number.length).join(" ");
   return saidWhole ? end : start;
 }
@@ -581,7 +597,8 @@ export function userWordsBegunInSilence(text: string, known: number, agent: Agen
   // The Save check has to see what came with the permission: it can be a correction. A request to
   // create is often what the agent repeats, so there its exact words are cut.
   const canCorrect =
-    permits(words) || (asksToSave(words) && !standsIn(echo, sentencesOf(agent).flat()));
+    permits(asRead(words, agent)) ||
+    (asksToSave(asRead(words, agent)) && !standsIn(echo, sentencesOf(agent).flat()));
   return canCorrect ? text : words;
 }
 
@@ -608,7 +625,7 @@ export function userWordsRecorded(
   const wordsLost =
     wordsOf(text).length < wordsOf(withoutOpening(browserHeard, agent, known)).length;
   const doubtLost = wordsLost || browserHeard.includes("?");
-  const onlyPermissionLeft = doubtLost && canSave(text) && !canSave(browserHeard);
+  const onlyPermissionLeft = doubtLost && canSave(text, agent) && !canSave(browserHeard, agent);
   return refusalLost || onlyPermissionLeft ? browserHeard : text;
 }
 
@@ -659,9 +676,14 @@ function echoAfter(recorded: string, known: number, agent: AgentSpeech): number 
   return tokens.length;
 }
 
-/** Whether these words alone can save. */
-function canSave(text: string): boolean {
-  return permits(text) || asksToSave(text);
+/** Whether these words alone can save. The server reads them the same way. */
+export function canSave(text: string, state: KnowsSimilar): boolean {
+  const words = asRead(text, state);
+  return permits(words) || asksToSave(words);
+}
+
+function asRead(text: string, { knowsSimilar }: KnowsSimilar): string {
+  return knowsSimilar === true ? aboutThisContact(text) : text;
 }
 
 /** Whether the words hold a "no" of any kind. */
@@ -718,7 +740,7 @@ function isOwnRequest(result: string, words: string[], agent: AgentSpeech): bool
   const said = new Set(sentencesOf(agent).flat());
   return (
     ["please", "change"].some((word) => words.includes(word) && !said.has(word)) ||
-    (asksToSave(result) &&
+    (asksToSave(asRead(result, agent)) &&
       words.some(
         (word) => !said.has(word) && !(said.has("shall") && SOUNDS_LIKE_SHALL_I.has(word)),
       ))
@@ -747,11 +769,11 @@ function beginsOwnRequest(rest: string, echo: string[], agent: AgentSpeech): boo
   const isNamePlace = (exact.length > 0 ? exact : places).some((index) =>
     values.has(spoken[index + 1] ?? ""),
   );
-  if (isNamePlace && !(asksToSave(rest) && words.includes("contact"))) {
+  if (isNamePlace && !(asksToSave(asRead(rest, agent)) && words.includes("contact"))) {
     return false;
   }
   return (
-    (asksToSave(rest) && isOwnRequest(rest, words, agent)) ||
+    (asksToSave(asRead(rest, agent)) && isOwnRequest(rest, words, agent)) ||
     (REQUEST_OPENINGS.has(words[0] ?? "") &&
       words.filter((word) => !said.has(word)).length >= USER_WORDS)
   );
@@ -775,7 +797,7 @@ export function interruptsAgent(words: string, agent: AgentSpeech): boolean {
   const own = wordsOf(words);
   return (
     ownAnswerAt(own, agent) !== -1 ||
-    (asksToSave(words) && isOwnRequest(words, own, agent)) ||
+    (asksToSave(asRead(words, agent)) && isOwnRequest(words, own, agent)) ||
     countUnfamiliar(own, agent) >= USER_WORDS
   );
 }

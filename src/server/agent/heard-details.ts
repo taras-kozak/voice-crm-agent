@@ -50,8 +50,8 @@ function holdsAddress(said: string): boolean {
 
 /** Words of agreement, courtesy and a request to save: none is a value, or names one. */
 export const AGREEING_WORDS: readonly string[] = (
-  "a absolutely agree agreed ahead all already alright and can checked confirm confirmed contact " +
-  "correct could course create definitely done everything filled fine for go good great i id is it " +
+  "a absolutely agree agreed ahead all already alright and anyway approve approved can checked " +
+  "confirm confirmed contact contacts contract contracts correct could course create definitely done everything filled fine for go good great i id is it " +
   "its ive just let lets like looks may me nice now of okay on perfect please proceed ready record " +
   "right save seen so sounds sure thank thanks that thats the then this to very want well would " +
   "yeah yep yes you yup"

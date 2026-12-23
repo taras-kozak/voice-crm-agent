@@ -129,7 +129,11 @@ export interface CrmDriver {
   /** At most 50 names; `total` says how many accounts the CRM has. */
   listAccounts(): Promise<ActionResult<{ names: string[]; total: number }>>;
   readForm(): Promise<ActionResult<{ form: ContactSnapshot }>>;
-  save(signal: AbortSignal): Promise<SaveOutcome>;
+  /**
+   * A warning about similar contacts stops the save, unless the user already knows of each: `known`
+   * holds their ids.
+   */
+  save(signal: AbortSignal, known?: ReadonlySet<string>): Promise<SaveOutcome>;
   cancel(signal: AbortSignal): Promise<ActionResult<{ page: string }>>;
   findContacts(
     query: string,

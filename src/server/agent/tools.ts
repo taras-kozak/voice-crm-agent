@@ -104,7 +104,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   read_back:
     "Read the form's current values aloud to the user. The server builds the sentence from the form, then asks the user whether to save, so add nothing after it. Call it before save_contact, and again after any change to the form, unless the user has clearly asked you to create or save the contact since that change. When the user has already heard the form as it is now and did not object, only the question is asked.",
   save_contact:
-    "Save the new contact. Runs only when the user, in their latest message, answered the question of read_back with a clear yes, or asked you to create or save the contact after the form was filled as it is now. The result holds the stored record.",
+    "Save the new contact. Runs only when the user, in their latest message, answered the question of read_back with a clear yes, or asked you to create or save the contact after the form was filled as it is now. When the CRM has a similar contact, the first call tells the user and asks them whether to create this one; the next call creates it. The result holds the stored record.",
   cancel_form: "Leave the new contact form without saving.",
   find_contacts: "Search the Contacts list by name.",
   open_record: "Open a saved contact's page by its id.",

@@ -1,5 +1,9 @@
 // The call page: one screen with the CRM view, the transcript and the controls.
-import { isFormOpenAfter } from "../server/agent/read-back.ts";
+import {
+  isFormOpenAfter,
+  isSimilarWarning,
+  OPENED_FORM_ACTION,
+} from "../server/agent/read-back.ts";
 import type { ClientMessage, EndReason, ServerMessage } from "../server/protocol.ts";
 import { isWellFormedKey, providerOfKey, type ModelProvider } from "../server/start-call-limits.ts";
 import { takeAccessCode } from "./access.ts";
@@ -144,7 +148,15 @@ function send(message: ClientMessage): void {
 
 /** Set while the call's server writes speech down and this browser can record it. */
 let transcription: Transcription | undefined;
-const recorder = new Recorder();
+const recorder = new Recorder({
+  trackLost: () => {
+    listener?.sourceLost();
+    showMicrophone("opening");
+  },
+  trackChanged: () => {
+    listener?.sourceChanged();
+  },
+});
 
 const voice = new VoiceInput({
   speaker,
@@ -160,31 +172,45 @@ const Recognition = recognitionOf(window);
 const listener =
   Recognition === undefined
     ? undefined
-    : new Listener(Recognition, {
-        interim: (text, heardAt) => {
-          voice.interim(text, heardAt);
+    : new Listener(
+        Recognition,
+        {
+          interim: (text, heardAt) => {
+            voice.interim(text, heardAt);
+          },
+          final: (text, heardAt) => {
+            voice.final(text, heardAt);
+          },
+          runEnded: () => {
+            voice.runEnded();
+          },
+          failed: (reason) => {
+            recorder.stop();
+            showMicrophone(reason);
+          },
+          listening: () => {
+            showMicrophone("on");
+          },
         },
-        final: (text, heardAt) => {
-          voice.final(text, heardAt);
-        },
-        runEnded: () => {
-          voice.runEnded();
-        },
-        failed: (reason) => {
-          recorder.stop();
-          showMicrophone(reason);
-        },
-      });
+        canRecord(navigator)
+          ? {
+              start: () => recorder.start(transcription !== undefined),
+              get track() {
+                return recorder.track;
+              },
+            }
+          : undefined,
+      );
 
 /** The microphone button and the line next to it. "idle": no call, so nothing to turn on. */
-function showMicrophone(state: "idle" | "on" | "off" | ListenerFailure): void {
+function showMicrophone(state: "idle" | "opening" | "on" | "off" | ListenerFailure): void {
   if (listener === undefined) {
     ui.microphone.disabled = true;
     ui.microphoneReason.textContent = MICROPHONE.unsupported;
     return;
   }
   ui.microphone.disabled = state === "idle";
-  ui.microphone.setAttribute("aria-pressed", String(state === "on"));
+  ui.microphone.setAttribute("aria-pressed", String(state === "on" || state === "opening"));
   ui.microphoneReason.textContent = state === "idle" || state === "on" ? "" : MICROPHONE[state];
 }
 
@@ -210,14 +236,9 @@ function stopListening(): void {
 }
 
 function startListening(): void {
-  if (transcription !== undefined && listener !== undefined) {
-    recorder.start().catch(() => undefined);
-  }
+  // Before the start, which can begin or fail at once and show that.
+  showMicrophone("opening");
   listener?.start();
-  // A start that failed at once has already shown why.
-  if (listener === undefined || listener.on) {
-    showMicrophone("on");
-  }
 }
 
 /**
@@ -349,11 +370,17 @@ function onServerMessage(message: ServerMessage): void {
       transcription?.answered(message.id, message.text);
       break;
     case "say":
+      if (isSimilarWarning(message.text)) {
+        voice.similarKnown(true);
+      }
       sayAloud(message.id, message.text);
       break;
     case "action":
       transcript.add("action", message.text);
       voice.formOpen(isFormOpenAfter(message.text, voice.isFormOpen));
+      if (message.text === OPENED_FORM_ACTION) {
+        voice.similarKnown(false);
+      }
       break;
     case "call_ended":
       endedBy(message.reason);

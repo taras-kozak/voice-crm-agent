@@ -9,7 +9,8 @@ interface Recognition {
   onresult: ((event: SpeechRecognitionEvent) => void) | null;
   onerror: ((event: SpeechRecognitionErrorEvent) => void) | null;
   onend: (() => void) | null;
-  start(): void;
+  /** Listens to the track instead of the microphone; a browser that cannot ignores it. */
+  start(track?: MediaStreamTrack): void;
   abort(): void;
 }
 
@@ -29,6 +30,16 @@ export interface ListenerEvents {
   /** A run ended: words that were shown and never became final are gone. */
   runEnded(): void;
   failed(reason: ListenerFailure): void;
+  /** A run began: from now on words are heard. */
+  listening(): void;
+}
+
+/** Where the recognizer listens instead of opening the microphone itself. */
+export interface SoundSource {
+  /** Opens it; never rejects. */
+  start(): Promise<void>;
+  /** Undefined when it could not be opened. */
+  readonly track: MediaStreamTrack | undefined;
 }
 
 /** A run that ends this soon after its start did not listen at all. */
@@ -49,8 +60,13 @@ export function recognitionOf(scope: object): RecognitionConstructor | undefined
 export class Listener {
   private readonly Recognition: RecognitionConstructor;
   private readonly events: ListenerEvents;
+  private readonly source: SoundSource | undefined;
+  /** Counts starts and stops: a source that opens after a stop starts nothing. */
+  private session = 0;
   private recognition: Recognition | undefined;
   private wanted = false;
+  /** Another track is being opened: no run begins before it is there. */
+  private sourceOpening = false;
   private startedAt = 0;
   private failedRuns = 0;
   /** This run lost the recognition service, which can take longer than a quick end. */
@@ -61,9 +77,10 @@ export class Listener {
   private firstHeard = new Map<number, { text: string; at: number }>();
   private retry: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(Recognition: RecognitionConstructor, events: ListenerEvents) {
+  constructor(Recognition: RecognitionConstructor, events: ListenerEvents, source?: SoundSource) {
     this.Recognition = Recognition;
     this.events = events;
+    this.source = source;
   }
 
   /** True from `start` until `stop` or a failure. */
@@ -77,12 +94,52 @@ export class Listener {
     }
     this.wanted = true;
     this.failedRuns = 0;
+    this.session += 1;
+    if (this.source === undefined) {
+      this.run();
+      return;
+    }
+    const { session } = this;
+    this.source
+      .start()
+      .then(() => {
+        if (session === this.session) {
+          this.run();
+        }
+      })
+      .catch(() => undefined);
+  }
+
+  /**
+   * The track has ended and another one is being opened. The run may still bring the words it heard;
+   * the next one waits for `sourceChanged`.
+   */
+  sourceLost(): void {
+    this.sourceOpening = true;
+    clearTimeout(this.retry);
+  }
+
+  /** Listens to the source as it is now, after `sourceLost`. */
+  sourceChanged(): void {
+    this.sourceOpening = false;
+    if (!this.wanted) {
+      return;
+    }
+    // What failed on the old track says nothing about this one.
+    this.failedRuns = 0;
+    if (this.recognition !== undefined) {
+      this.recognition.abort();
+      this.recognition = undefined;
+      this.events.runEnded();
+    }
     this.run();
   }
 
   /** Stops listening and releases the microphone. */
   stop(): void {
     this.wanted = false;
+    this.sourceOpening = false;
+    this.session += 1;
     clearTimeout(this.retry);
     const recognition = this.recognition;
     this.recognition = undefined;
@@ -90,6 +147,7 @@ export class Listener {
   }
 
   private run(): void {
+    const track = this.source?.track;
     const recognition = new this.Recognition();
     recognition.continuous = true;
     recognition.interimResults = true;
@@ -105,12 +163,14 @@ export class Listener {
       }
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
         this.fail("blocked");
-      } else if (event.error === "audio-capture") {
+      } else if (event.error === "audio-capture" && track === undefined) {
         this.fail("no_microphone");
-      } else if (event.error === "network") {
+      } else if (event.error === "network" || event.error === "audio-capture") {
+        // Without a sound from its track a run can also last longer than a quick end.
         this.lostService = true;
       }
-      // Anything else ("no-speech", "aborted") ends the run; `onend` decides.
+      // Anything else ("no-speech", "aborted") ends the run; `onend` decides. So does the loss of a
+      // track: the next run takes the one that replaces it, or opens the microphone itself.
     };
     recognition.onend = () => {
       if (this.recognition === recognition) {
@@ -123,16 +183,22 @@ export class Listener {
     this.heard = false;
     this.firstHeard = new Map();
     try {
-      recognition.start();
+      if (track === undefined) {
+        recognition.start();
+      } else {
+        recognition.start(track);
+      }
     } catch {
       this.fail("failing");
+      return;
     }
+    this.events.listening();
   }
 
   private ended(): void {
     this.recognition = undefined;
     this.events.runEnded();
-    if (!this.wanted) {
+    if (!this.wanted || this.sourceOpening) {
       return;
     }
     if (!this.lostService && performance.now() - this.startedAt >= QUICK_END_MS) {

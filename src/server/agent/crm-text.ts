@@ -18,7 +18,7 @@ const CHARACTERS = new Intl.Segmenter("en", { granularity: "grapheme" });
 const LESS_THAN_SIGNS = /[<\uFE64\uFF1C]/g;
 
 /** Counted in characters as a reader sees them, so an emoji is never split in two. */
-function cutText(text: string, maxLength: number): string {
+export function cutText(text: string, maxLength: number): string {
   const maxUnits = maxLength * UNITS_PER_CHARACTER;
   let kept = "";
   let count = 0;

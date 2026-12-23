@@ -99,7 +99,7 @@ The driver SHALL link an account only by choosing an existing account from the E
 
 ### Requirement: Save and verify
 
-The driver SHALL save only through the form's Save button. It SHALL read the form just before the click, move the cursor to the button, check the abort signal once more, and only then click. After the click it SHALL wait for either the record view or an error shown by EspoCRM, SHALL read the stored record back through EspoCRM's REST API in the same browser session before reporting success, and SHALL compare each stored value with the value the form held. Once the click was made, a result that is not confirmed SHALL be `unknown`, never a success or a plain failure.
+The driver SHALL save only through the form's Save button. It SHALL read the form just before the click, move the cursor to the button, check the abort signal once more, and only then click. After the click it SHALL wait for either the record view or an error shown by EspoCRM, SHALL read the stored record back through EspoCRM's REST API in the same browser session before reporting success, and SHALL compare each stored value with the value the form held. The caller MAY name the similar contacts the user already knows; when EspoCRM's duplicate dialog lists only those, the driver SHALL create the contact through the dialog's own button, unless the abort signal has fired by the time the cursor reached that button: then the dialog is closed as for any other duplicate. When the button cannot be pressed, the dialog SHALL be closed too, and the result SHALL be a plain failure that says so. Once the click was made, a result that is not confirmed SHALL be `unknown`, never a success or a plain failure.
 
 #### Scenario: Saved
 
@@ -123,8 +123,13 @@ The driver SHALL save only through the form's Save button. It SHALL read the for
 
 #### Scenario: Possible duplicate
 
-- **WHEN** EspoCRM shows its duplicate dialog
+- **WHEN** EspoCRM shows its duplicate dialog, and it lists a contact the caller did not name
 - **THEN** the dialog is closed without creating the record, and the result lists the existing contacts it named
+
+#### Scenario: Known duplicate
+
+- **WHEN** EspoCRM shows its duplicate dialog, and the caller named every contact in it
+- **THEN** the contact is created beside them, and the result is that of any other save
 
 #### Scenario: Duplicate dialog does not close
 

@@ -10,7 +10,7 @@ import type {
   SaveOutcome,
 } from "../crm/types.ts";
 import { crmDataBlock } from "./crm-text.ts";
-import { FILLED_ACTION, SAVED_ACTION } from "./read-back.ts";
+import { FILLED_ACTION, SAVE_QUESTION, SAVED_ACTION } from "./read-back.ts";
 
 export interface ToolOutcome {
   text: string;
@@ -136,7 +136,8 @@ export function describeContacts(contacts: ContactSummary[], total: number): Too
   return { text: withData(`Found ${total} contacts. The first ones:`, { contacts }) };
 }
 
-export function describeSave(outcome: SaveOutcome): ToolOutcome {
+/** `askedAnyway`: the server told the user of the similar contact and asked its save question. */
+export function describeSave(outcome: SaveOutcome, askedAnyway = false): ToolOutcome {
   if (outcome.ok) {
     const differs = outcome.differences.length > 0;
     const note = differs
@@ -157,7 +158,9 @@ export function describeSave(outcome: SaveOutcome): ToolOutcome {
   if (outcome.reason === "duplicate") {
     return {
       text: withData(
-        "Not saved: the CRM warns that a similar contact may already exist. Tell the user which one and ask what to do. The existing contacts:",
+        askedAnyway
+          ? `Not saved yet: the CRM warns that a similar contact exists. The user was told so and asked "${SAVE_QUESTION}". When they agree, call save_contact with their words: it then creates the contact beside the existing one. When they want the existing one, open it with open_record. The existing contacts:`
+          : "Not saved: the CRM warns that a similar contact may already exist. The user may not have heard that. Deal with what they said first; if they still want the contact saved, call save_contact again. The existing contacts:",
         { existing: outcome.existing ?? [] },
       ),
     };

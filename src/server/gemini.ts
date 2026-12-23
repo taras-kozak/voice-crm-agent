@@ -15,8 +15,9 @@ import type { Transcribe } from "./transcriber.ts";
 
 export const GEMINI_API = "https://generativelanguage.googleapis.com/v1beta";
 
-const RETRY_PAUSE_MS = 500;
-/** Answers that a second try may change. Not 429: a spent quota does not come back in a moment. */
+/** Before each new try. An overloaded model often answers again within a few seconds. */
+const RETRY_PAUSES_MS = [500, 1500, 3000];
+/** Answers that a new try may change. Not 429: a spent quota does not come back in a moment. */
 const RETRIED = new Set([408, 500, 502, 503, 504]);
 
 /** A part of a turn. What the server does not read (a thought signature) is kept as it came. */
@@ -86,18 +87,23 @@ async function send(url: string, key: string, init: RequestInit): Promise<Respon
   throw errorIn(body, response.status) ?? new GeminiApiError(response.status, "unknown");
 }
 
-/** One more try when the API is overloaded or the connection failed before any answer. */
-async function sendTwice(url: string, key: string, init: RequestInit, signal: AbortSignal) {
-  try {
-    return await send(url, key, { ...init, signal });
-  } catch (error) {
-    const passing = error instanceof GeminiApiError ? RETRIED.has(error.status) : !signal.aborted;
-    if (!passing) {
-      throw error;
+/** Tries again while the API is overloaded, and once when the connection failed before an answer. */
+async function sendPatiently(url: string, key: string, init: RequestInit, signal: AbortSignal) {
+  let lostConnection = false;
+  for (const pause of RETRY_PAUSES_MS) {
+    try {
+      return await send(url, key, { ...init, signal });
+    } catch (error) {
+      const answered = error instanceof GeminiApiError;
+      const passing = answered ? RETRIED.has(error.status) : !lostConnection && !signal.aborted;
+      if (!passing) {
+        throw error;
+      }
+      lostConnection ||= !answered;
     }
-    await sleep(RETRY_PAUSE_MS, undefined, { signal });
-    return send(url, key, { ...init, signal });
+    await sleep(pause, undefined, { signal });
   }
+  return send(url, key, { ...init, signal });
 }
 
 /** An event's data. An error can arrive as bare JSON, without the `data:` in front of it. */
@@ -132,7 +138,7 @@ export async function* streamGemini(
   signal: AbortSignal,
 ): AsyncGenerator<GeminiChunk> {
   const { apiUrl, key, model, body } = request;
-  const response = await sendTwice(
+  const response = await sendPatiently(
     `${apiUrl}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,
     key,
     { method: "POST", body: JSON.stringify(body) },

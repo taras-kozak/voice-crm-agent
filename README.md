@@ -17,9 +17,10 @@ Without the code the server starts nothing. The page takes the code out of the a
 open the full link again after a reload.
 
 1. Open the link in **Chrome or Edge**. Other browsers may have no speech recognition, or one this
-   page was not tried with; typing always works. Headphones help: on speakers the microphone hears
-   the agent too.
-2. Press **Start call** and allow the microphone.
+   page was not tried with; typing always works. Headphones help: on speakers the microphone can
+   still hear the agent.
+2. Press **Start call** and allow the microphone. On a Mac, Chrome may also ask to record the
+   system's sound: allow it, so the agent does not hear itself.
 3. Say who the contact is. Use **invented details only**: the CRM is a public demo that anyone
    can read, speech recognition sends your audio to the browser's vendor (and to Google, on a
    Gemini key), and your words and the
@@ -125,14 +126,15 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   sentence was spoken. The agent's history only grows: a note records what the user heard of its
   answer, and the tool results say which actions ran. A bare "yes" counts for the Save check only
   once the values were heard to the end.
-- **The agent's own voice is not the user.** Browser speech recognition has no echo cancellation,
-  so the page compares each result with what the agent has just said. Results made of the agent's
-  words are dropped, also with a name misheard, and when the user goes on after them, only the
-  rest is taken. The agent stops for an answer such as "no" or "yes", for a clear request to
-  create the contact, or for two words it did not say. Anything less waits for the text of the
-  recording. A short echo can still pass, so the Save check does not rely on this: words of
-  consent that the agent said itself since it last read the form or asked to save do not count,
-  and the save question holds none.
+- **The agent's own voice is not the user.** The page opens the microphone with the computer's own
+  sound taken out and gives that to the recognizer, which has no echo cancellation itself. For what
+  still comes through, it compares each result with what the agent has just said. Results made of
+  the agent's words are dropped, also with a name misheard, and when the user goes on after them,
+  only the rest is taken. The agent stops for an answer such as "no" or "yes", for a clear request
+  to create the contact, or for two words it did not say. Anything less waits for the text of the
+  recording. A short echo can still pass, so the Save check does not rely on this: words of consent
+  that the agent said itself since it last read the form or asked to save do not count, and the save
+  question holds none.
 - **CRM text is data.** The demo is shared, and its records are written by strangers. Text read
   from the CRM reaches the model inside a marked data block, cut to length. The tool list is
   fixed, the browser cannot navigate outside the CRM, and a record opens only by a well-formed id
@@ -157,8 +159,9 @@ The reasoning behind each, with the alternatives that were rejected, is in
 - **Voice is meant for Chrome or Edge.** A browser without speech recognition falls back to
   typing, and one without speech synthesis shows the agent's sentences without speaking them.
   Safari has a recognition of its own, which was not tried.
-- **Headphones.** On speakers the echo guard does the work, tuned on the phrases of two calls by
-  one person.
+- **Headphones.** On speakers the browser takes the agent's voice out of the microphone. Where it
+  cannot (a phone, an older browser, a Mac that refused the permission), only the echo guard does
+  the work, tuned on the phrases of a few calls by one person.
 - **Few runs with a real model.** A contact was created and saved by voice on a Gemini key, in one
   call. On Claude only a scripted model has driven the agent so far. `pnpm check:agent` checks the
   agent's own words, on Claude only, and has not been run.

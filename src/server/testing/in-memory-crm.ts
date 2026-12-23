@@ -148,7 +148,7 @@ export class InMemoryCrm implements CrmDriver {
   }
 
   /** Like the real driver: the signal is checked after the cursor reached the button. */
-  async save(signal: AbortSignal): Promise<SaveOutcome> {
+  async save(signal: AbortSignal, known: ReadonlySet<string> = new Set()): Promise<SaveOutcome> {
     this.actions.push("save");
     if (this.page !== "create") {
       return { ok: false, reason: "error", error: `Not on the new contact form (${this.page}).` };
@@ -169,7 +169,7 @@ export class InMemoryCrm implements CrmDriver {
       return { ok: false, reason: "validation", error: "Last Name is required", fields: ["name"] };
     }
     const existing = this.matching(`${this.form.fields.firstName} ${this.form.fields.lastName}`);
-    if (existing.length > 0) {
+    if (existing.some(({ id }) => !known.has(id))) {
       return { ok: false, reason: "duplicate", error: "A contact like this may exist.", existing };
     }
     const id = `c${String(this.saved.length + 1).padStart(16, "0")}`;
