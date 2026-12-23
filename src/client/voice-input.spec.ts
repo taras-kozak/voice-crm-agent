@@ -697,6 +697,88 @@ describe("Given the microphone tells when the user is silent", () => {
     expect(wordsAndStops()).toEqual(["Create a contact for Anna Testenko."]);
   });
 
+  it("does not repeat them either when no words are being recognized in between", async () => {
+    await saidAndSent(CONTACT);
+    await answer(0, "Create a contact for Anna Testenko.");
+
+    voice.final("create a contact", startedAt);
+    voice.interim("", performance.now());
+    await pass(200);
+    voice.final("for Anna Testenko", undefined);
+    voice.interim("", performance.now());
+    await pass(DONE_MS);
+    await answer(1, undefined);
+
+    expect(wordsAndStops()).toEqual(["Create a contact for Anna Testenko."]);
+  });
+
+  it("sends the same words again when the user says them aloud again", async () => {
+    await saidAndSent(CONTACT);
+    await answer(0, "Create a contact for Anna Testenko.");
+    voice.final("create a contact", startedAt);
+    voice.interim("", performance.now());
+    await pass(300, true);
+
+    voice.final("for Anna Testenko", undefined);
+    await pass(DONE_MS);
+    await answer(1, "For Anna Testenko.");
+
+    expect(wordsAndStops()).toEqual(["Create a contact for Anna Testenko.", "For Anna Testenko."]);
+  });
+
+  it.each([
+    ["for longer than a recording may be", "add a title", 26_000],
+    ["more than fits into a message", "a title ".repeat(120), 200],
+  ])("sends words still being recognized when the user talks %s", async (_, words, ms) => {
+    voice.interim(words, startedAt);
+    await pass(ms, true);
+    await answer(0, "Add a title.");
+
+    expect(wordsAndStops()).toEqual(["Add a title."]);
+  });
+
+  it("does not send a permission without a recording's text before the browser ends it", async () => {
+    await saidAndSent("yes save it");
+    await answer(0, undefined);
+    await pass(300);
+    expect(wordsAndStops()).toEqual([]);
+
+    voice.final("yes save it but change the name", startedAt);
+    await pass(DONE_MS);
+
+    expect(wordsAndStops()).toEqual(["yes save it but change the name"]);
+  });
+
+  it("sends that permission as soon as the browser ends it", async () => {
+    await saidAndSent("yes save it");
+    await answer(0, undefined);
+
+    voice.final("yes save it", startedAt);
+
+    expect(wordsAndStops()).toEqual(["yes save it"]);
+  });
+
+  it("sends what follows that permission as the browser heard it", async () => {
+    await saidAndSent("yes save it");
+    await answer(0, undefined);
+    await pass(100, true);
+
+    voice.interim("yes save it but change the name", startedAt);
+    await pass(DONE_MS);
+    // The next recording can begin after the first of these words.
+    await answer(1, "The name.");
+
+    expect(wordsAndStops()).toEqual(["yes save it", "but change the name"]);
+  });
+
+  it("sends that permission when the browser never ends it", async () => {
+    await saidAndSent("yes save it");
+    await answer(0, undefined);
+    await pass(2100);
+
+    expect(wordsAndStops()).toEqual(["yes save it"]);
+  });
+
   it("does not repeat words that the browser shows only after they were sent", async () => {
     await saidAndSent("create a contact");
     voice.interim(CONTACT, startedAt);
@@ -922,6 +1004,17 @@ describe("Given the microphone tells when the user is silent", () => {
   it("sends a refusal that only the last version of the words holds", async () => {
     await saidAndSent("save it");
     await answer(0, undefined);
+
+    voice.final("don't save it", startedAt);
+    await pass(DONE_MS);
+
+    expect(wordsAndStops()).toEqual(["don't save it"]);
+  });
+
+  it("sends that refusal also after the words went out without it", async () => {
+    await saidAndSent("save it");
+    await answer(0, undefined);
+    await pass(2100);
 
     voice.final("don't save it", startedAt);
     await pass(DONE_MS);

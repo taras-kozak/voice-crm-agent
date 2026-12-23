@@ -20,6 +20,12 @@ describe("unheardDetails", () => {
     "her name, underscore, one, at gmail",
     "anna at yahoo",
     "anna at example point com",
+    "anna at acme point biz",
+    "hans@firma.at",
+    "hans at firma dot at",
+    "It is anna@example.com, and her office is at",
+    "anna at example dot com, add that",
+    "anna at northwind period biz",
   ])("takes %j for an address, misheard or not", (said) => {
     expect(unheardDetails(EMAIL, ["Create a contact", said])).toEqual([]);
   });
@@ -32,12 +38,20 @@ describe("unheardDetails", () => {
     },
   );
 
-  it.each(["At this point, add her email", "That's a good point, add an email"])(
-    "does not take %j for an address",
-    (said) => {
-      expect(unheardDetails(EMAIL, [said])).toEqual(["email address"]);
-    },
-  );
+  it("does not take an earlier address for a new one that was cut off", () => {
+    const said = ["Her email is b.testenko@example.com", "No, a.testenko@"];
+
+    expect(unheardDetails(EMAIL, said)).toEqual(["email address"]);
+    expect(unheardDetails(EMAIL, [...said, "at gmail"])).toEqual([]);
+  });
+
+  it.each([
+    "At this point, add her email",
+    "At another point, add her email",
+    "That's a good point, add an email",
+  ])("does not take %j for an address", (said) => {
+    expect(unheardDetails(EMAIL, [said])).toEqual(["email address"]);
+  });
 
   it.each([
     "Add one phone, please",
@@ -72,6 +86,10 @@ describe("questionsValues", () => {
     "I said Hanna",
     "You misheard me",
     "Uh-uh",
+    "Please correct",
+    "You can correct",
+    "Let's correct this",
+    "Correct it",
   ])("takes %j for more than a yes", (said) => {
     expect(questionsValues(said)).toBe(true);
   });
@@ -82,6 +100,9 @@ describe("questionsValues", () => {
     "Hmm, okay then",
     "Hold on",
     "Cool, save her",
+    "That's correct",
+    "Yes, everything is correct, thanks",
+    "Correct, please save",
   ])("takes %j for no doubt", (said) => {
     expect(questionsValues(said)).toBe(false);
   });

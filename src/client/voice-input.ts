@@ -39,6 +39,10 @@ const UNFINISHED =
   /(?:\b(?:and|or|but|with|for|to|of|at|dot|is|are|the|a|an|my|her|his|their|name|email|called|add|change)|@)$/iu;
 /** A turn is sent before its recording gets too long to be written down. */
 const LONGEST_TURN_MS = 25_000;
+/** And before it fills a message: its recording's text can be longer than the browser's. */
+const LONGEST_TURN_TEXT = 900;
+/** A "yes, save it" with no text of its recording waits this long for the browser to end it. */
+const PERMISSION_END_MS = 2000;
 /** A save on the user's permission can still be on its way this long: a slow model takes a minute. */
 const SAVE_MAY_RUN_MS = 90_000;
 
@@ -79,6 +83,13 @@ export interface VoiceInputDeps {
   recordedText(from: number): Promise<string | undefined> | undefined;
   /** When the microphone last heard a sound; undefined when the page does not record it. */
   lastSound(): number | undefined;
+}
+
+/** Whether a turn is sent though the user still speaks. */
+function isFull(turn: Turn): boolean {
+  return (
+    performance.now() - turn.from > LONGEST_TURN_MS || wordsOfTurn(turn).length > LONGEST_TURN_TEXT
+  );
 }
 
 /** What the user is saying, over one or more results of the recognizer. */
@@ -136,6 +147,10 @@ interface Utterance {
   words: string | undefined;
   /** Whether the recording gave a text, which can hold more than the browser showed so far. */
   isRecorded: boolean;
+  /** The browser has not ended their result: it can still add the rest of what was said. */
+  isInterim: boolean;
+  /** A permission without a text of its recording: it goes out once the browser ended it. */
+  waitsForEnd: boolean;
 }
 
 export class VoiceInput {
@@ -190,12 +205,14 @@ export class VoiceInput {
   /** All the words still being recognized; none when the recognizer took them back. */
   interim(result: string, heardAt: number): void {
     const now = performance.now();
-    this.forgetLeftover(heardAt);
+    if (result !== "") {
+      this.forgetLeftover(heardAt);
+    }
     // What follows words already sent was heard later than the result they stand in.
     const since = (this.taken?.words ?? []).length === 0 ? heardAt : (this.heardSince ?? now);
     const text = this.withoutTaken(result, false);
     this.interimResult = result;
-    if (result === "") {
+    if (result === "" && this.taken?.isLeftover !== true) {
       this.taken = undefined;
     }
     this.heardSince = text === "" ? undefined : since;
@@ -248,11 +265,7 @@ export class VoiceInput {
     turn.agent ??= agent;
     this.noteWords(turn, heardAt);
     turn.line.setText(turn.final);
-    if (
-      isShortAnswer(turn.final) ||
-      performance.now() - turn.from > LONGEST_TURN_MS ||
-      turn.final.length > MAX_SPOKEN_TEXT
-    ) {
+    if (isShortAnswer(turn.final) || isFull(turn)) {
       this.sendTurn(turn);
     } else {
       this.holdAgent(turn);
@@ -367,7 +380,11 @@ export class VoiceInput {
     const quietMs =
       sound === undefined || sound < turn.from ? 0 : now - Math.max(sound, turn.saidAt);
     const settled = now - turn.changedAt >= WORDS_SETTLE_MS;
-    if ((settled && quietMs >= endMs) || (turn.interim === "" && now - turn.changedAt >= endMs)) {
+    if (
+      isFull(turn) ||
+      (settled && quietMs >= endMs) ||
+      (turn.interim === "" && now - turn.changedAt >= endMs)
+    ) {
       this.sendTurn(turn);
     } else if (quietMs >= DRAFT_AFTER_MS) {
       this.prepareDraft(turn);
@@ -410,9 +427,16 @@ export class VoiceInput {
       until,
       lead: "",
       late: [],
-      words: recorded === undefined ? heard : undefined,
+      words: undefined,
       isRecorded: false,
+      isInterim: turn.interim !== "",
+      waitsForEnd: false,
     };
+    if (!record) {
+      utterance.words = heard;
+    } else if (recorded === undefined) {
+      this.useHeard(utterance);
+    }
     if (turn.interim !== "" || recorded !== undefined) {
       // None when the browser ended them all: the recording can still hold the start of the next.
       const words = turn.interim === "" ? [] : tokensOf(this.interimResult);
@@ -440,12 +464,11 @@ export class VoiceInput {
     }
     recorded
       ?.then((better) => {
-        if (utterance.words === undefined) {
-          utterance.words =
-            better === undefined
-              ? utterance.heard
-              : join(utterance.lead, userWordsRecorded(better, utterance.heard, agent));
-          utterance.isRecorded = better !== undefined;
+        if (better === undefined) {
+          this.useHeard(utterance);
+        } else if (utterance.words === undefined) {
+          utterance.words = join(utterance.lead, userWordsRecorded(better, utterance.heard, agent));
+          utterance.isRecorded = true;
         }
         this.checkLate(utterance);
         this.sendReady();
@@ -454,14 +477,34 @@ export class VoiceInput {
     this.sendReady();
   }
 
+  /**
+   * The recording gave no text. An interim "save it" can lack the "but" that follows it, so it
+   * waits for the browser to end the result.
+   */
+  private useHeard(utterance: Utterance): void {
+    if (utterance.words !== undefined) {
+      return;
+    }
+    if (!utterance.isInterim || !permits(utterance.heard)) {
+      utterance.words = utterance.heard;
+      return;
+    }
+    utterance.waitsForEnd = true;
+    setTimeout(() => {
+      utterance.words ??= utterance.heard;
+      this.sendReady();
+    }, PERMISSION_END_MS);
+  }
+
   private endTurn(): void {
     this.turn = undefined;
     clearInterval(this.ticking);
     this.ticking = undefined;
   }
 
-  private forgetLeftover(heardAt: number | undefined): void {
-    if (this.taken?.isLeftover === true && heardAt !== undefined && heardAt > this.taken.at) {
+  /** Without a time of their own the words are new when the microphone heard something since. */
+  private forgetLeftover(heardAt = this.deps.lastSound() ?? 0): void {
+    if (this.taken?.isLeftover === true && heardAt > this.taken.at) {
       this.taken = undefined;
     }
   }
@@ -479,7 +522,8 @@ export class VoiceInput {
     const { utterance } = taken;
     const tokens = tokensOf(result);
     const { used, missing } = alignTaken(taken.words, tokens);
-    if (used < tokens.length && utterance.words !== undefined && !utterance.isRecorded) {
+    const hasNoText = utterance.words !== undefined && !utterance.isRecorded;
+    if (used < tokens.length && (hasNoText || utterance.waitsForEnd)) {
       this.isUnrecorded ||= isSoonAfter(taken.at);
     }
     const late = this.countLate(tokens.slice(used), taken, isFinal);
@@ -510,7 +554,8 @@ export class VoiceInput {
               before,
               isLeftover: true,
             };
-      if (missing === 0 && isShortAnswer(utterance.heard)) {
+      utterance.isInterim = false;
+      if (utterance.waitsForEnd || (missing === 0 && isShortAnswer(utterance.heard))) {
         utterance.words ??= utterance.heard;
         this.sendReady();
       }

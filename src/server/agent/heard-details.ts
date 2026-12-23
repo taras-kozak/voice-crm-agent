@@ -6,9 +6,15 @@
  * and a word, as in "at example point com"; "at this point" is ordinary talk.
  */
 const ADDRESS_SIGN =
-  /@|\p{L}\.\p{L}|\b(?:dot|underscore|com|net|org|io|gmail|outlook|yahoo|hotmail|icloud|proton|protonmail)\b|\bat (?!this|that|some|the|a|any|no|what)\p{L}+ (?:point|period)\b/iu;
-/** "anna.testenko@": the user was cut off, and a model would make up the rest. */
-const UNFINISHED_ADDRESS = /(?:@|\bat)[^\p{L}\p{N}]*$/iu;
+  /@|\p{L}\.\p{L}|\b(?:dot|underscore|com|net|org|io|gmail|outlook|yahoo|hotmail|icloud|proton|protonmail)\b|\bat (?!(?:this|that|some|the|a|any|no|what|which|one|every|another)\b)\p{L}+ (?:point|period)\b/iu;
+/**
+ * "anna.testenko@": the user was cut off, and a model would make up the rest. The "at" of
+ * "firma.at" and "firma dot at" is the end of an address.
+ */
+const UNFINISHED_ADDRESS = /(?:@|(?<!\.|\b(?:dot|point|period) )\bat)[^\p{L}\p{N}]*$/iu;
+const WHOLE_ADDRESS = /[\p{L}\p{N}]@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+[^@]*$/iu;
+/** A new address that was cut off: the ones before it are no longer meant. */
+const BEGUN_ADDRESS = /[\p{L}\p{N}]@[^\p{L}\p{N}]*$/iu;
 const ADDRESS = /\S+@\S+/gu;
 /** Three digits or number words in a row: "wait, one moment" and "two fields" give no number. */
 const NUMBER_SIGN =
@@ -25,8 +31,8 @@ export function unheardDetails(
 ): string[] {
   const unheard: string[] = [];
   const { emailAddress = "", phoneNumber = "" } = fields;
-  const holdsAddress = (said: string) => ADDRESS_SIGN.test(said) && !UNFINISHED_ADDRESS.test(said);
-  if (emailAddress !== "" && !userMessages.some(holdsAddress)) {
+  const begunAt = userMessages.findLastIndex((said) => BEGUN_ADDRESS.test(said));
+  if (emailAddress !== "" && !userMessages.slice(begunAt + 1).some(holdsAddress)) {
     unheard.push("email address");
   }
   if (
@@ -36,6 +42,10 @@ export function unheardDetails(
     unheard.push("phone number");
   }
   return unheard;
+}
+
+function holdsAddress(said: string): boolean {
+  return WHOLE_ADDRESS.test(said) || (ADDRESS_SIGN.test(said) && !UNFINISHED_ADDRESS.test(said));
 }
 
 /** Words that say nothing about a value. Any other can be a value, or name one. */
@@ -48,14 +58,18 @@ const SMALL_TALK = new Set(
     "thanks that thats the then this to uh um very want well would yeah yep yes yet you yup"
   ).split(" "),
 );
+/** "Correct it", "please correct": the user asks for a change. "That's correct" does not. */
+const ASKS_TO_CORRECT =
+  /\b(?:please|to|you|we|i|me|us|lets|can|could|should|shall|may) correct\b|\bcorrect (?:it|this|that|the)\b/u;
 const UH_UH = /\buh[\s-]+uh\b/iu;
 
 /** Whether a message can be about the values that were read: it holds more than a yes. */
 export function questionsValues(message: string): boolean {
-  const words =
-    message
-      .toLowerCase()
-      .replaceAll(/['\u2019]/gu, "")
-      .match(/[\p{L}\p{N}@]+/gu) ?? [];
-  return UH_UH.test(message) || words.some((word) => !SMALL_TALK.has(word));
+  const plain = message.toLowerCase().replaceAll(/['\u2019]/gu, "");
+  const words = plain.match(/[\p{L}\p{N}@]+/gu) ?? [];
+  return (
+    UH_UH.test(message) ||
+    ASKS_TO_CORRECT.test(plain) ||
+    words.some((word) => !SMALL_TALK.has(word))
+  );
 }
