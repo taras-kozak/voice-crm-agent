@@ -354,7 +354,7 @@ describe("Given a call in a desktop browser", () => {
       await sound(page);
       await hear(page, "Testenko", "interim");
 
-      await until(() => interrupts().length === 1);
+      await expect.poll(() => interrupts().length, { timeout: 2000 }).toBe(1);
     });
 
     it("then it speaks on when the browser takes out less than that", async () => {

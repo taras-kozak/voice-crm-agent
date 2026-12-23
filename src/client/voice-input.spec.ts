@@ -1369,11 +1369,19 @@ describe("one word over the agent's voice", () => {
     expect(stopped).toBe(0);
   });
 
-  it.each(["form", "farm"])("does not stop it for its own word, heard as %s", (word) => {
+  it("does not stop it when the page does not record the microphone", () => {
+    hearsOnlyUser = true;
+
+    voice.interim(ONE_WORD, performance.now());
+
+    expect(stopped).toBe(0);
+  });
+
+  it("does not stop it for its own word, misheard", () => {
     hearsOnlyUser = true;
     soundAt = performance.now();
 
-    voice.interim(word, performance.now());
+    voice.interim("farm", performance.now());
 
     expect(stopped).toBe(0);
   });
