@@ -587,8 +587,8 @@ class ContactAgent implements CallAgent {
   }
 
   /**
-   * The result of the save says that the user was told. That it is saved is the end of the sentence,
-   * so one that was cut off may not have told them.
+   * The result of the save says that the user was told. The sentence is short and names the contact
+   * at its end, so one that was cut off may not have told them.
    */
   private noteUnheardSave(): void {
     const notice = this.savedNotice;

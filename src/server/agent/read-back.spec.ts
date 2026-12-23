@@ -71,7 +71,7 @@ describe("changesSentence", () => {
 
 describe("savedRecordSentence", () => {
   it("names the contact by whatever name was stored", () => {
-    expect(savedRecordSentence(form({ lastName: "Testenko" }))).toMatch(/^Testenko /);
+    expect(savedRecordSentence(form({ lastName: "Testenko" }))).toMatch(/ Testenko\.$/);
   });
 });
 
