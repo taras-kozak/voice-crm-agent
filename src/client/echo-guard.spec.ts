@@ -669,6 +669,14 @@ describe("when the user answers", () => {
 });
 
 describe("when a phone number is corrected over the agent's voice", () => {
+  it("keeps the whole number when the agent's went on with a 1", () => {
+    const correction = "555 2 please change it";
+
+    expect(userWords(`the phone is ${correction}`, speaking("The phone is 555 1 0199."))).toBe(
+      correction,
+    );
+  });
+
   it.each([
     "+1 555 - 0199 please change it",
     "+1 555.0199 please change it",
@@ -981,6 +989,12 @@ describe("when the user corrects a value and agrees at once", () => {
     const agent = { ...speaking(sentence), knowsSimilar: true };
 
     expect(userWords(`${echo} create a new contact`, agent)).toBe("create a new contact");
+  });
+
+  it.each(["and one more", "and 1 more"])("takes %j over the warning for its count", (echo) => {
+    const agent = speaking("The CRM already has a contact named Anna Testenko, and 1 more.");
+
+    expect(isEcho(echo, agent)).toBe(true);
   });
 
   it("cuts a warning whose name the browser misheard off the answer", () => {

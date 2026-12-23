@@ -64,7 +64,7 @@ const REFUSALS = new Set([
   "later",
 ]);
 
-/** The recognizer writes the agent's "I am" as "I'm", and the other way round. */
+/** The recognizer writes the agent's "I am" as "I'm" and "1 more" as "one more", and the other way round. */
 const SHORT_FORMS = new Map([
   ["i'm", ["i", "am"]],
   ["i've", ["i", "have"]],
@@ -76,6 +76,7 @@ const SHORT_FORMS = new Map([
   ["what's", ["what", "is"]],
   ["you're", ["you", "are"]],
   ["we're", ["we", "are"]],
+  ["1", ["one"]],
 ]);
 
 /** A piece of a phone number, as the recognizer writes it; the last one can end a phrase. */
@@ -543,6 +544,11 @@ function standsIn(run: string[], said: string[]): boolean {
   return ` ${said.join(" ")} `.includes(` ${run.join(" ")} `);
 }
 
+/** `wordsOf` writes the digit "1" as "one". */
+function isDigits(word: string): boolean {
+  return word === "one" || IS_NUMBER.test(word);
+}
+
 /**
  * Where the user's words begin. A number the cut would split belongs to them as a whole, unless
  * its first part is a number the agent said to its end in the sentence the echo repeats.
@@ -565,7 +571,7 @@ function restStart(
   const number = wordsOf(tokens.slice(start, end).join(" "));
   const saidWhole =
     next !== lastCut &&
-    !IS_NUMBER.test(echo.next ?? "") &&
+    !isDigits(echo.next ?? "") &&
     number.join(" ") === echo.spoken.slice(echo.spoken.length - number.length).join(" ");
   return saidWhole ? end : start;
 }
