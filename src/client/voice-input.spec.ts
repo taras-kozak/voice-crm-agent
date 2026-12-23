@@ -62,6 +62,7 @@ beforeEach(() => {
         recordings?.push({ from, at: performance.now(), answer: resolve });
       });
     },
+    recording: () => recordings !== undefined,
     lastSound: () => soundAt,
     send: (message) => {
       sent.push(message);
@@ -213,14 +214,57 @@ describe("Given what the user says is written down from a recording", () => {
       expect(marks()).toEqual([[WORDS, false]]);
     });
 
-    it("does not when the microphone heard nothing since the question", async () => {
+    it("tells it by the time alone when the page does not record", async () => {
       recordings = undefined;
-      soundAt = performance.now();
       repeatedAfter(2000);
       ended();
       await vi.advanceTimersByTimeAsync(DONE_MS);
 
+      expect(marks()).toEqual([[WORDS, true]]);
+    });
+
+    it.each([
+      { heard: "nothing in the whole call", soundAfter: undefined },
+      { heard: "only the end of the question", soundAfter: 500 },
+    ])("does not when the microphone heard $heard", async ({ soundAfter }) => {
+      soundAt = soundAfter === undefined ? undefined : performance.now() + soundAfter;
+      repeatedAfter(2000);
+      ended();
+      await vi.advanceTimersByTimeAsync(DONE_MS);
+      recordings?.[0]?.answer(undefined);
+      await vi.advanceTimersByTimeAsync(0);
+
       expect(marks()).toEqual([[WORDS, false]]);
+    });
+
+    it("does not when an echo is sent before it is final, after a noise", async () => {
+      repeatedAfter(400);
+      vi.advanceTimersByTime(900);
+      soundAt = performance.now();
+      await vi.advanceTimersByTimeAsync(DONE_MS);
+      recordings?.[0]?.answer(WORDS);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(marks()).toEqual([[WORDS, false]]);
+    });
+
+    it("does not for the rest of an echo whose start was sent", async () => {
+      agentSaid(LATER_QUESTION);
+      vi.advanceTimersByTime(400);
+      const heardAt = performance.now();
+      voice.interim("shall I", heardAt);
+      vi.advanceTimersByTime(750);
+      soundAt = performance.now();
+      await vi.advanceTimersByTimeAsync(DONE_MS);
+      recordings?.[0]?.answer("Shall I");
+      await vi.advanceTimersByTimeAsync(0);
+      soundAt = performance.now();
+      voice.interim("shall I create this contact", heardAt);
+      await vi.advanceTimersByTimeAsync(DONE_MS);
+      recordings?.[1]?.answer(undefined);
+      await vi.advanceTimersByTimeAsync(DONE_MS);
+
+      expect(marks().map(([, notEcho]) => notEcho)).toEqual([false, false]);
     });
 
     it("does not when nothing tells when the words were heard", async () => {

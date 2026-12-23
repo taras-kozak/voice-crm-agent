@@ -160,6 +160,11 @@ export class Recorder {
     this.startedAt = undefined;
   }
 
+  /** Whether the microphone's sound arrives, silent or not. */
+  get recording(): boolean {
+    return this.startedAt !== undefined;
+  }
+
   /** When the last sound as loud as speech ended; undefined when there was none. */
   get lastSound(): number | undefined {
     return this.soundAt;

@@ -132,7 +132,8 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   to create the contact, or for two words it did not say. Anything less waits for the text of the
   recording. A short echo can still pass, so the Save check does not rely on this: a message
   that only repeats, word for word, what the agent has just said saves nothing, unless the user
-  typed it, or began to say it over a second after the agent's voice, or it is one word of the save
+  typed it, or the page first heard it over a second after the
+  agent's voice, with a sound in the microphone since, or it is one word of the save
   question, such as "create".
 - **CRM text is data.** The demo is shared, and its records are written by strangers. Text read
   from the CRM reaches the model inside a marked data block, cut to length. The tool list is

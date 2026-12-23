@@ -100,7 +100,9 @@ export interface VoiceInputDeps {
    * there is one, `beforeSending` runs ahead of it: audio on a slow line holds up what follows.
    */
   recordedText(from: number, beforeSending: () => void): Promise<string | undefined> | undefined;
-  /** When the microphone last heard a sound; undefined when the page does not record it. */
+  /** Whether the page records the microphone. */
+  recording(): boolean;
+  /** When the microphone last heard a sound; undefined when it heard none, or is not recorded. */
   lastSound(): number | undefined;
 }
 
@@ -304,7 +306,7 @@ export class VoiceInput {
     const turn = this.turnWith(words, since);
     turn.holdsAgent ||= interrupted;
     turn.isUnsure = false;
-    turn.isInSilence &&= this.isHeardInSilence(agent);
+    turn.isInSilence &&= this.isHeardInSilence(heardAt);
     if (stopsAgent) {
       this.holdAgent(turn);
     }
@@ -345,7 +347,7 @@ export class VoiceInput {
     const turn = this.turnWith(words, this.heardSince ?? sentAt);
     turn.holdsAgent ||= interrupted;
     turn.isUnsure = isUnsure || (turn.isUnsure && !interrupted);
-    turn.isInSilence &&= this.isHeardInSilence(agent);
+    turn.isInSilence &&= this.isHeardInSilence(heardAt);
     turn.final = join(turn.final, words);
     turn.interim = "";
     turn.changedAt = performance.now();
@@ -968,21 +970,31 @@ export class VoiceInput {
   }
 
   /**
-   * Whether the words being recognized were first heard when no echo could arrive any more. When
-   * that moment is not known, it cannot be told.
+   * Whether a result was first heard when no echo could arrive any more: the whole of it, since
+   * the rest of an echo can follow words already sent. An unknown moment does not tell.
    */
-  private isHeardInSilence(agent: AgentSpeech): boolean {
-    return this.heardSince !== undefined && isSilent(agent);
+  private isHeardInSilence(heardAt: number | undefined): boolean {
+    return (
+      heardAt !== undefined &&
+      this.deps.speaker.current === undefined &&
+      heardAt - this.agentEnd() > ECHO_TAIL_MS
+    );
+  }
+
+  /** When the agent's voice last stopped. */
+  private agentEnd(): number {
+    return this.ended.at(-1)?.at ?? -Infinity;
   }
 
   /**
    * A slow recognizer can show an echo long after the voice. The microphone tells it from the user:
-   * it heard nothing since. One that tells nothing leaves it to the time of the words.
+   * it heard nothing since. Without a recording only the time of the words tells.
    */
   private soundSinceAgent(): boolean {
-    const sound = this.deps.lastSound();
-    const agentEnd = this.ended.at(-1)?.at;
-    return sound === undefined || agentEnd === undefined || sound - agentEnd > ECHO_TAIL_MS;
+    return (
+      !this.deps.recording() ||
+      (this.deps.lastSound() ?? -Infinity) - this.agentEnd() > ECHO_TAIL_MS
+    );
   }
 
   /** Whether the result begins with words that were heard before the agent's voice. */
