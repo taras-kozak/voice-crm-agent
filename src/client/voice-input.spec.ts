@@ -20,7 +20,7 @@ let recordings:
 /** When the microphone last heard a sound; undefined when it tells nothing. */
 let soundAt: number | undefined;
 /** How often the page stopped the agent's voice. */
-let stopped = 0;
+let stopped: number;
 let speaker: { speaking: boolean; current: string | undefined };
 
 beforeEach(() => {
@@ -29,6 +29,7 @@ beforeEach(() => {
   lines = [];
   recordings = undefined;
   soundAt = undefined;
+  stopped = 0;
   const transcript = {
     add: (_kind: string, text: string) => {
       const line = { text, removed: false };
@@ -52,12 +53,15 @@ beforeEach(() => {
     interrupt: () => {
       stopped += 1;
     },
-    recordedText: (from) =>
-      recordings === undefined
-        ? undefined
-        : new Promise((resolve) => {
-            recordings?.push({ from, at: performance.now(), answer: resolve });
-          }),
+    recordedText: (from, beforeSending) => {
+      if (recordings === undefined) {
+        return undefined;
+      }
+      beforeSending();
+      return new Promise((resolve) => {
+        recordings?.push({ from, at: performance.now(), answer: resolve });
+      });
+    },
     lastSound: () => soundAt,
     send: (message) => {
       sent.push(message);
@@ -136,9 +140,10 @@ function wordsAndStops(): string[] {
   });
 }
 
-/** The user says it and is done. */
+/** The user says it and is done. As the listener does, an interim result ends each event. */
 function userSays(text: string): void {
   voice.final(text, performance.now());
+  voice.interim("", performance.now());
   vi.advanceTimersByTime(DONE_MS);
 }
 
@@ -160,11 +165,39 @@ describe("Given what the user says is written down from a recording", () => {
 
   it("stops the agent for a correction after a typed permission", () => {
     voice.sendTyped("Yes, save it.");
-    vi.advanceTimersByTime(60_000);
+    vi.advanceTimersByTime(600_000);
 
     userSays("no wait the last name is wrong");
 
     expect(wordsAndStops()).toEqual(["Yes, save it.", "stop"]);
+  });
+
+  it("stops the agent for a correction after 'a new one', said about a warning of a similar contact", () => {
+    voice.similarKnown(true);
+    voice.sendTyped("Yes, create a new one");
+
+    userSays("no wait the last name is wrong");
+
+    expect(wordsAndStops()).toEqual(["Yes, create a new one", "stop"]);
+  });
+
+  it.each([
+    { state: "without such a warning", forget: () => undefined },
+    {
+      state: "once that form is closed",
+      forget: () => {
+        voice.similarKnown(true);
+        voice.formOpen(false);
+        voice.formOpen(true);
+      },
+    },
+  ])("takes 'a new one' for no permission $state", ({ forget }) => {
+    forget();
+    voice.sendTyped("Create a new contact");
+
+    userSays("her name is Anna Testenko");
+
+    expect(wordsAndStops()).toEqual(["Create a new contact"]);
   });
 
   it("lets the agent go on when there is no permission to take back", () => {
@@ -176,23 +209,34 @@ describe("Given what the user says is written down from a recording", () => {
     expect(wordsAndStops()).toEqual(["Yes", "Create a contact for Anna Testenko"]);
   });
 
-  it("lets the agent go on once the save on an old permission must have ended", () => {
+  it("does not hold a new call for a permission of the last one", () => {
     voice.sendTyped("Yes, save it.");
-    vi.advanceTimersByTime(100_000);
+    voice.reset();
 
     voice.interim("no wait", performance.now());
 
     expect(wordsAndStops()).toEqual(["Yes, save it."]);
   });
 
-  it("does not hold a new call for a permission of the last one", () => {
+  it("does not take a permission into the next call", () => {
     voice.sendTyped("Yes, save it.");
     voice.reset();
     voice.formOpen(true);
 
-    voice.interim("no wait", performance.now());
+    userSays("create a contact for Anna Testenko");
 
     expect(wordsAndStops()).toEqual(["Yes, save it."]);
+  });
+
+  it("takes back what still waits when the call ends, and sends nothing of it", async () => {
+    userSays("create a contact for Anna Testenko");
+
+    voice.reset();
+    recordings?.[0]?.answer("Create a contact for Anna Testenko.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(lines).toEqual([{ text: "create a contact for Anna Testenko", removed: true }]);
+    expect(wordsAndStops()).toEqual([]);
   });
 
   it("sends what still waits before a typed line, and not once more after it", async () => {
@@ -203,6 +247,80 @@ describe("Given what the user says is written down from a recording", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(wordsAndStops()).toEqual(["yes save it", "No, do not save it"]);
+  });
+
+  it.each([
+    {
+      held: "the user's words",
+      recorded: "The last name is Testenko.",
+      sentOfIt: ["The last name is Testenko."],
+    },
+    { held: "only the agent", recorded: LATER_QUESTION, sentOfIt: [] },
+  ])(
+    "keeps to a recording that held $held when a typed line follows",
+    async ({ recorded, sentOfIt }) => {
+      userSays("create a contact for Anna");
+      agentSaid(LATER_QUESTION);
+      userSays("the last name is Teslanco");
+      recordings?.[1]?.answer(recorded);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(wordsAndStops()).toEqual([]);
+
+      voice.sendTyped("Her email is anna@example.com");
+
+      expect(wordsAndStops()).toEqual([
+        "create a contact for Anna",
+        ...sentOfIt,
+        "Her email is anna@example.com",
+      ]);
+    },
+  );
+
+  it("sends two utterances of one result as one, written down from one recording", async () => {
+    const heardAt = performance.now() + 5000;
+    vi.advanceTimersByTime(8000);
+    voice.final("create a contact", heardAt);
+    voice.final("the last name is Teslanco", heardAt + 1000);
+    voice.interim("", performance.now());
+    expect(lines.map(({ text }) => text)).toEqual(["create a contact the last name is Teslanco"]);
+
+    await vi.advanceTimersByTimeAsync(DONE_MS);
+    recordings?.at(-1)?.answer("Create a contact. The last name is Testenko.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(recordings?.at(-1)?.from).toBeLessThan(heardAt);
+    expect(wordsAndStops()).toEqual(["Create a contact. The last name is Testenko."]);
+  });
+
+  it.each([
+    ["the recording lacks the second", "Save it."],
+    ["the recording gets no text", undefined],
+  ])("keeps both utterances of one result when %s", async (_title, text) => {
+    voice.final("save it", performance.now());
+    voice.final("no wait", performance.now());
+    voice.interim("", performance.now());
+    await vi.advanceTimersByTimeAsync(DONE_MS);
+
+    recordings?.at(-1)?.answer(text);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(wordsAndStops()).toEqual(["save it no wait"]);
+  });
+
+  it.each([
+    ["were final from the start", () => undefined],
+    ["were heard before the last utterance became final", () => performance.now() - 3000],
+  ])("keeps the browser's words when they %s", async (_title, heardAt) => {
+    vi.advanceTimersByTime(8000);
+    const first = heardAt();
+    userSays("create a contact");
+    recordings?.[0]?.answer("Create a contact.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    voice.final("the last name is Testenko", first);
+
+    expect(recordings).toHaveLength(1);
+    expect(userTexts()).toEqual(["Create a contact.", "the last name is Testenko"]);
   });
 
   it("records from before the first word, also right after a short answer", () => {
@@ -216,6 +334,76 @@ describe("Given what the user says is written down from a recording", () => {
     vi.advanceTimersByTime(DONE_MS);
 
     expect(heardAt - (recordings?.[0]?.from ?? heardAt)).toBeGreaterThan(1000);
+  });
+
+  it.each([
+    {
+      before: "the user's last utterance",
+      saidBefore: () => {
+        voice.final("create a contact", performance.now());
+        voice.interim("", performance.now());
+      },
+      // After a shorter silence the two are one utterance, with one recording.
+      silenceMs: 800,
+      pauseMs: 300,
+    },
+    {
+      before: "the agent's last sentence",
+      saidBefore: () => {
+        agentSaid(LATER_QUESTION);
+      },
+      silenceMs: 500,
+      pauseMs: 0,
+    },
+  ])("does not record $before again", ({ saidBefore, silenceMs, pauseMs }) => {
+    vi.advanceTimersByTime(5000);
+    saidBefore();
+    const endedAt = performance.now();
+    vi.advanceTimersByTime(silenceMs);
+    const heardAt = performance.now();
+
+    voice.final("her email is anna@example.com", heardAt);
+
+    const from = recordings?.at(-1)?.from;
+    expect(from).toBeGreaterThanOrEqual(endedAt - pauseMs);
+    expect(from).toBeLessThan(heardAt);
+  });
+
+  it("records the user's first words when the agent's sentence ended after them", () => {
+    vi.advanceTimersByTime(5000);
+    const heardAt = performance.now();
+    vi.advanceTimersByTime(500);
+    agentSaid(LATER_QUESTION);
+
+    voice.final("her email is anna@example.com", heardAt);
+
+    expect(recordings?.at(-1)?.from).toBeLessThan(heardAt);
+  });
+
+  it.each([
+    {
+      end: "their text arrives",
+      endWait: () => {
+        recordings?.[0]?.answer("Create a contact.");
+      },
+    },
+    {
+      end: "the server takes no more words",
+      endWait: () => {
+        voice.dropAll();
+      },
+    },
+  ])("tells the server that words are on their way until $end", async ({ endWait }) => {
+    const activities = () => sent.filter((message) => message.type === "activity").length;
+    voice.final("create a contact", performance.now());
+    vi.advanceTimersByTime(3000);
+    const whileWaiting = activities();
+    expect(whileWaiting).toBeGreaterThanOrEqual(3);
+
+    endWait();
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(activities()).toBe(whileWaiting);
   });
 });
 
@@ -584,6 +772,349 @@ describe("Given the microphone tells when the user is silent", () => {
     expect(wordsAndStops()).toEqual(["and add a phone number"]);
   });
 
+  it("keeps words said after a sent message when the agent then repeats them", async () => {
+    await saidAndSent(CONTACT);
+    await answer(0, "Create a contact for Anna Testenko.");
+    await pass(300, true);
+    const result = `${CONTACT} the last name is wrong`;
+    voice.interim(result, startedAt);
+    speaker.speaking = true;
+    speaker.current = "The last name is Testenko.";
+
+    voice.final(`${result} the last name is Testenko`, startedAt);
+    await pass(DONE_MS);
+    await answer(1, undefined);
+
+    expect(wordsAndStops()).toEqual([
+      "Create a contact for Anna Testenko.",
+      "the last name is wrong",
+    ]);
+  });
+
+  it("records words after a sent message that only the final result holds", async () => {
+    await saidAndSent("make it Anna");
+    await answer(0, "Make it Anna.");
+    await pass(300, true);
+
+    voice.final("make it Anna under Teslanco", startedAt);
+    await pass(DONE_MS);
+    await answer((recordings?.length ?? 0) - 1, "Anna Testenko.");
+
+    expect(wordsAndStops()).toEqual(["Make it Anna.", "Anna Testenko."]);
+  });
+
+  it("does not record again what went out before a typed line", async () => {
+    voice.interim("the last name", startedAt);
+    await pass(800, true);
+    voice.sendTyped("Testenko");
+    const typedAt = performance.now();
+    voice.interim("", performance.now());
+    await pass(300);
+
+    voice.interim("her phone is 555 0100", performance.now());
+    await pass(DONE_MS, true);
+    await pass(DONE_MS);
+
+    expect(recordings?.at(-1)?.from).toBeGreaterThan(typedAt - 500);
+  });
+
+  it("stops the agent when words it began to speak over are sent", async () => {
+    voice.interim("create a contact", startedAt);
+    await pass(300, true);
+    speaker.speaking = true;
+    speaker.current = "I can create a contact for you.";
+    voice.interim("create a contact", startedAt);
+    expect(stopped).toBe(0);
+
+    await pass(1000);
+    await answer(0, "Create a contact.");
+
+    expect(stopped).toBe(1);
+    expect(wordsAndStops()).toEqual(["Create a contact."]);
+  });
+
+  describe("when the agent's voice follows the user's words in the same result", () => {
+    const OFFER = "I can create a contact for you.";
+
+    /** The user says it, the agent begins, and the page sends the words before they are final. */
+    async function saidBeforeAgent(own: string, sentence: string, echo: string): Promise<void> {
+      voice.interim(own, startedAt);
+      await pass(200, true);
+      speaker.speaking = true;
+      speaker.current = sentence;
+      voice.interim(`${own} ${echo}`, startedAt);
+      // Some of the words stop the agent as soon as they are shown, the others when they are sent.
+      endStoppedSentence(echo);
+      await pass(800);
+      endStoppedSentence(echo);
+      expect(stopped).toBe(1);
+    }
+
+    function endStoppedSentence(echo: string): void {
+      const sentence = speaker.current;
+      if (stopped > 0 && sentence !== undefined) {
+        speaker.speaking = false;
+        speaker.current = undefined;
+        const spoken = sentence.split(" ").slice(0, echo.split(" ").length);
+        voice.sentenceEnded(spoken.join(" "), sentence);
+      }
+    }
+
+    it.each([
+      {
+        own: "add a phone for Anna",
+        sentence: "Shall I add a phone for Anna?",
+        echo: "shall I add a phone",
+        more: "for Anna",
+        recorded: undefined,
+        words: "add a phone for Anna",
+      },
+      {
+        own: "don't save it yet",
+        sentence: OFFER,
+        echo: "I can create a contact",
+        more: "for",
+        recorded: "Save it.",
+        words: "don't save it yet",
+      },
+      {
+        own: "the phone is 555 0199",
+        sentence: OFFER,
+        echo: "I can create a contact",
+        more: "for",
+        recorded: "The phone is 555 0199. I can create a contact for",
+        words: "The phone is 555 0199.",
+      },
+      {
+        own: "create a contact",
+        sentence: OFFER,
+        echo: "I can create a contact for you add a phone",
+        more: "number",
+        recorded: undefined,
+        words: "create a contact add a phone number",
+      },
+    ])(
+      "sends only $words for $own when the result grows and the text is $recorded",
+      async ({ own, sentence, echo, more, recorded, words }) => {
+        await saidBeforeAgent(own, sentence, echo);
+        const result = `${own} ${echo} ${more}`;
+
+        voice.interim(result, startedAt);
+        await answer(0, recorded);
+        voice.final(result, startedAt);
+        await pass(3000);
+        for (const [index] of (recordings ?? []).entries()) {
+          await answer(index, undefined);
+        }
+
+        expect(wordsAndStops()).toEqual([words]);
+      },
+    );
+
+    it.each([
+      { when: "before the text comes", growsFirst: true, isAloud: false, waitMs: 1500 },
+      { when: "before the text and a noise", growsFirst: true, isAloud: true, waitMs: 1500 },
+      { when: "after the text came", growsFirst: false, isAloud: false, waitMs: 0 },
+      { when: "and the microphone hears", growsFirst: false, isAloud: true, waitMs: 100 },
+    ])("sends nothing of an echo that goes on $when", async ({ growsFirst, isAloud, waitMs }) => {
+      await saidBeforeAgent("add a phone", "Shall I add a phone for Anna?", "shall I add");
+      const result = "add a phone shall I add a phone for Anna";
+
+      if (growsFirst) {
+        voice.interim(result, startedAt);
+        await answer(0, "Add a phone.");
+        await pass(waitMs, isAloud);
+      } else {
+        await answer(0, "Add a phone.");
+        await pass(waitMs, isAloud);
+        voice.interim(result, startedAt);
+      }
+      voice.final(result, startedAt);
+      await pass(3000);
+      await answer(1, undefined);
+
+      expect(wordsAndStops()).toEqual(["Add a phone."]);
+    });
+
+    it.each([
+      {
+        holder: "second",
+        own: "create a contact for Anna",
+        sentence: OFFER,
+        echo: "I can create a contact",
+        parts: ["create a contact", "for Anna I can create a contact"],
+      },
+      {
+        holder: "first",
+        own: "add a phone for Anna",
+        sentence: "Shall I add a phone for Anna?",
+        echo: "shall I add a phone",
+        parts: ["add a phone for Anna shall I add", "a phone"],
+      },
+    ])(
+      "cuts the echo off when the $holder of two parts holds it",
+      async ({ own, sentence, echo, parts }) => {
+        await saidBeforeAgent(own, sentence, echo);
+
+        for (const part of parts) {
+          voice.final(part, startedAt);
+        }
+        await answer(0, undefined);
+
+        expect(wordsAndStops()).toEqual([own]);
+      },
+    );
+
+    it("sends nothing of a hidden echo that the browser ends much later", async () => {
+      await saidBeforeAgent("add a phone", "Shall I add a phone for Anna?", "shall I add");
+      await answer(0, "Add a phone.");
+      voice.interim("add a phone shall I add a phone", startedAt);
+      await pass(3000);
+
+      voice.final("add a phone shall I add a phone", startedAt);
+      await pass(3000);
+      await answer(1, undefined);
+
+      expect(wordsAndStops()).toEqual(["Add a phone."]);
+    });
+
+    it("sends what the user says right after a hidden echo", async () => {
+      const result = "add a phone shall I add a phone change the title";
+      await saidBeforeAgent("add a phone", "Shall I add a phone for Anna?", "shall I add");
+      await answer(0, "Add a phone.");
+      voice.interim(result, startedAt);
+      await pass(1200, true);
+
+      voice.final(result, startedAt);
+      await pass(3000);
+      await answer(1, undefined);
+
+      expect(wordsAndStops()).toEqual(["Add a phone.", "change the title"]);
+    });
+
+    it("sends words the browser shows in place of a hidden echo", async () => {
+      await saidBeforeAgent("add a phone", "Shall I add a phone for Anna?", "shall I add");
+      await answer(0, "Add a phone.");
+      voice.interim("add a phone shall I add a phone", startedAt);
+      await pass(3000);
+
+      voice.final("add a phone number is 555 0100", startedAt);
+      await pass(3000);
+      await answer(1, undefined);
+
+      expect(wordsAndStops()).toEqual(["Add a phone.", "number is 555 0100"]);
+    });
+
+    it.each([
+      { heard: "aloud", isAloud: true },
+      { heard: "too quietly for the microphone", isAloud: false },
+    ])(
+      "keeps the words of the stopped sentence that the user says later $heard",
+      async ({ isAloud }) => {
+        const sentence = "The last name is Testenko.";
+        voice.interim("add a phone", startedAt);
+        await pass(200, true);
+        speaker.speaking = true;
+        speaker.current = sentence;
+        await pass(800);
+        endStoppedSentence(sentence);
+        await answer(0, "Add a phone.");
+        await pass(5000);
+        await pass(300, isAloud);
+
+        voice.final("add a phone the last name is Testenko", startedAt);
+        await pass(DONE_MS);
+        await answer(1, "The last name is Testenko.");
+
+        expect(wordsAndStops()).toEqual(["Add a phone.", "The last name is Testenko."]);
+      },
+    );
+
+    it("drops an echo that begins like the words sent before it", async () => {
+      await saidAndSent("create a contact");
+      await answer(0, "Create a contact.");
+      speaker.speaking = true;
+      speaker.current = "Create a contact for Anna?";
+
+      voice.final("create a contact create a contact for Anna", startedAt);
+      await pass(DONE_MS);
+      await answer(1, undefined);
+
+      expect(wordsAndStops()).toEqual(["Create a contact."]);
+    });
+
+    it.each([
+      { split: "at the new words", parts: [CONTACT, "the last name is Teslanka"] },
+      { split: "after them", parts: [`${CONTACT} the last`, "name is Teslanka"] },
+    ])("keeps new words the agent repeats when a result ends $split", async ({ parts }) => {
+      await saidAndSent(CONTACT);
+      await answer(0, "Create a contact for Anna Testenko.");
+      await pass(300, true);
+      voice.interim(`${CONTACT} the last name is Teslanka`, startedAt);
+      speaker.speaking = true;
+      speaker.current = "The last name is Teslanka.";
+
+      for (const part of parts) {
+        voice.final(part, performance.now());
+      }
+      await pass(DONE_MS);
+      await answer(1, undefined);
+
+      expect(wordsAndStops()).toEqual([
+        "Create a contact for Anna Testenko.",
+        "the last name is Teslanka",
+      ]);
+    });
+
+    it("sends what the user adds after the echo when the recording lacks it", async () => {
+      const echo = "I can create a contact for you";
+      await saidBeforeAgent("save the title", OFFER, echo);
+      voice.interim(`save the title ${echo} add a phone`, startedAt);
+
+      await answer(0, "Save the title.");
+      voice.final(`save the title ${echo} add a phone`, startedAt);
+      await pass(3000);
+      await answer(1, undefined);
+
+      expect(wordsAndStops()).toEqual(["Save the title.", "add a phone"]);
+    });
+
+    it("keeps the words after a sent message whose last word the browser corrects", async () => {
+      await saidAndSent("create a contact for testing co");
+      await answer(0, "Create a contact for Testenko.");
+      await pass(300, true);
+      voice.interim("create a contact for testing co the last name is Teslanka", startedAt);
+      await pass(100, true);
+      speaker.speaking = true;
+      speaker.current = "The last name is Testenko.";
+
+      voice.final("create a contact for Testenko the last name is Teslanka", startedAt);
+      await pass(DONE_MS);
+      await answer(1, "The last name is Teslanka.");
+
+      expect(wordsAndStops()).toEqual([
+        "Create a contact for Testenko.",
+        "The last name is Teslanka.",
+      ]);
+    });
+
+    it("does not take its first word for the user's when the last sent word is gone", async () => {
+      await saidAndSent("create a contact for Anna uh");
+      await answer(0, "Create a contact for Anna.");
+      speaker.speaking = true;
+      speaker.current = OFFER;
+
+      voice.interim("create a contact for Anna I can create a", startedAt);
+      await pass(1500);
+      voice.final("create a contact for Anna I can create a contact for you", startedAt);
+      await pass(3000);
+      await answer(1, undefined);
+
+      expect(stopped).toBe(0);
+      expect(wordsAndStops()).toEqual(["Create a contact for Anna."]);
+    });
+  });
+
   it("tells the server that the user is still busy while a message waits to be sent", async () => {
     voice.interim("her email is", startedAt);
     sent = [];
@@ -690,6 +1221,31 @@ describe("Given the microphone tells when the user is silent", () => {
     expect(wordsAndStops()).toEqual(["yes"]);
   });
 
+  it("does not send a yes on its own while the browser can still add to it", async () => {
+    await saidAndSent("yes");
+    await answer(0, "Yes, but change the last name.");
+    await pass(DONE_MS);
+
+    voice.final("yes but change the last name", startedAt);
+    await pass(DONE_MS);
+    await answer(1, undefined);
+
+    expect(wordsAndStops()).toEqual(["Yes, but change the last name."]);
+  });
+
+  it("does not repeat a permission that ends late, after a typed refusal", async () => {
+    voice.interim("yes save it", startedAt);
+    await pass(300, true);
+
+    voice.sendTyped("No, do not save it");
+    await pass(300);
+    voice.final("yes save it", startedAt);
+    await pass(DONE_MS);
+    await answer(0, "Yes, save it.");
+
+    expect(wordsAndStops()).toEqual(["yes save it", "No, do not save it"]);
+  });
+
   it("does not repeat words that end late, one by one, after a click", async () => {
     await saidAndSent(CONTACT);
     await answer(0, "Create a contact for Anna Testenko.");
@@ -727,9 +1283,8 @@ describe("Given the microphone tells when the user is silent", () => {
 
     voice.final("for Anna Testenko", undefined);
     await pass(DONE_MS);
-    await answer(1, "For Anna Testenko.");
 
-    expect(wordsAndStops()).toEqual(["Create a contact for Anna Testenko.", "For Anna Testenko."]);
+    expect(wordsAndStops()).toEqual(["Create a contact for Anna Testenko.", "for Anna Testenko"]);
   });
 
   it.each([
@@ -757,6 +1312,29 @@ describe("Given the microphone tells when the user is silent", () => {
       expect(wordsAndStops()).toEqual([`${said} but change the name`]);
     },
   );
+
+  it("waits for the end of 'a new one' after a warning of a similar contact", async () => {
+    voice.similarKnown(true);
+    await saidAndSent("yes create a new one");
+    await answer(0, undefined);
+    expect(wordsAndStops()).toEqual([]);
+
+    voice.final("yes create a new one but change the email", startedAt);
+    await pass(DONE_MS);
+
+    expect(wordsAndStops()).toEqual(["yes create a new one but change the email"]);
+  });
+
+  it("does not lose the correction after 'a new one' when its recording does", async () => {
+    voice.similarKnown(true);
+    await saidAndSent("yes create a new one but change the email");
+
+    await answer(0, "Yes, create a new one.");
+    voice.final("yes create a new one but change the email", startedAt);
+    await pass(DONE_MS);
+
+    expect(wordsAndStops()).toEqual(["yes create a new one but change the email"]);
+  });
 
   it("sends that permission as soon as the browser ends it", async () => {
     await saidAndSent("yes save it");
@@ -845,6 +1423,22 @@ describe("Given the microphone tells when the user is silent", () => {
     await answer(1, undefined);
 
     expect(wordsAndStops()).toEqual(["Create a contact, Anna Testenko.", "her phone is 555 0100"]);
+  });
+
+  it("records from those words on when what follows them had no known start", async () => {
+    await saidAndSent(CONTACT);
+    voice.final(`${CONTACT} her phone is 555 0100`, startedAt);
+    await pass(300, true);
+    voice.final("add a tie tell", undefined);
+
+    await answer(0, "Create a contact, Anna Testenko.");
+    await pass(DONE_MS);
+    await answer(1, "Her phone is 555 0100. Add a title.");
+
+    expect(wordsAndStops()).toEqual([
+      "Create a contact, Anna Testenko.",
+      "Her phone is 555 0100. Add a title.",
+    ]);
   });
 
   it("sends a quiet answer of one word that the browser ends at once", async () => {
@@ -1054,6 +1648,20 @@ describe("Given the microphone tells when the user is silent", () => {
     ]);
   });
 
+  it("sends a refusal shown late that the recording's text does not hold", async () => {
+    await saidAndSent("save it");
+    await answer(0, "Save it. Save it.");
+
+    voice.final("save it don't save it", startedAt);
+    await pass(DONE_MS);
+    await answer(1, undefined);
+
+    expect(wordsAndStops().filter((entry) => entry !== "stop")).toEqual([
+      "Save it. Save it.",
+      "don't save it",
+    ]);
+  });
+
   it("keeps the words before a pause when no recording gives a text", async () => {
     voice.final("the last name", startedAt);
     await pass(300, true);
@@ -1119,20 +1727,26 @@ describe("Given the agent's voice comes back through the microphone", () => {
   const VALUES =
     "Here is what the form holds. First name: Tetiana. Last name: Testenko. Phone: 555 0100.";
 
-  it("records from the user's words on when one result began with the agent's", () => {
+  it.each([
+    {
+      echo: "here is what the form holds first name Tishiana",
+      whole: "here is what the form holds first name Tishiana last name Testenko no wait",
+    },
+    {
+      echo: "name Tetiana last name Testenko",
+      whole: "name Tetiana last name Testenko no wait",
+    },
+  ])("records from the user's words on when one result began with $echo", ({ echo, whole }) => {
     recordings = [];
     const heardAt = performance.now();
     speaker.speaking = true;
     speaker.current = VALUES;
     vi.advanceTimersByTime(4000);
-    voice.interim("here is what the form holds first name Tishiana", heardAt);
+    voice.interim(echo, heardAt);
     const echoAt = performance.now();
     vi.advanceTimersByTime(500);
 
-    voice.interim(
-      "here is what the form holds first name Tishiana last name Testenko no wait",
-      heardAt,
-    );
+    voice.interim(whole, heardAt);
     soundAt = performance.now();
     vi.advanceTimersByTime(DONE_MS);
 
@@ -1154,7 +1768,6 @@ describe("Given the agent's voice comes back through the microphone", () => {
       soundAt = performance.now();
       speaker.speaking = true;
       speaker.current = "The first name is Tetiana.";
-      stopped = 0;
       voice.final("Titanic", performance.now());
       vi.advanceTimersByTime(DONE_MS);
     });
@@ -1209,6 +1822,65 @@ describe("Given the agent's voice comes back through the microphone", () => {
     });
   });
 
+  it.each([
+    { holds: "only the agent's voice", recorded: "The first name is Tetiana.", words: [] },
+    { holds: "a name of the user's", recorded: "Tatiana.", words: ["Titanic"] },
+  ])(
+    "lets a recording without a known start tell only whose the words are: $holds",
+    async ({ recorded, words }) => {
+      recordings = [];
+      soundAt = performance.now();
+      speaker.speaking = true;
+      speaker.current = "The first name is Tetiana.";
+
+      voice.final("Titanic", undefined);
+      vi.advanceTimersByTime(DONE_MS);
+      expect(stopped).toBe(0);
+      recordings.at(-1)?.answer(recorded);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(stopped).toBe(words.length);
+      expect(userTexts()).toEqual(words);
+    },
+  );
+
+  it.each([
+    { holds: "only its voice", recorded: "The first name is Tetiana.", words: [] },
+    { holds: "a name of the user's", recorded: "Tatiana.", words: ["Tatiana."] },
+  ])(
+    "speaks on over words after its last sentence until the recording tells: $holds",
+    async ({ recorded, words }) => {
+      recordings = [];
+      soundAt = performance.now();
+      agentSaid("The first name is Tetiana.");
+      voice.interim("Titanic", performance.now());
+      speaker.speaking = true;
+      speaker.current = QUESTION;
+
+      vi.advanceTimersByTime(DONE_MS);
+      expect(stopped).toBe(0);
+      recordings.at(-1)?.answer(recorded);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(stopped).toBe(words.length);
+      expect(userTexts()).toEqual(words);
+    },
+  );
+
+  it("keeps a correction that repeats the sentence the agent began after it", async () => {
+    recordings = [];
+    soundAt = performance.now();
+    voice.final("no the last name is Testenka", performance.now());
+    vi.advanceTimersByTime(DONE_MS);
+    speaker.speaking = true;
+    speaker.current = "The last name is Testenko now.";
+
+    recordings.at(-1)?.answer("No, the last name is Testenka.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(userTexts()).toEqual(["No, the last name is Testenka."]);
+  });
+
   it("does not interrupt the server after a yes for words that can be the agent's", async () => {
     voice.sendTyped("Yes, that's right.");
     recordings = [];
@@ -1223,6 +1895,46 @@ describe("Given the agent's voice comes back through the microphone", () => {
 
     expect(wordsAndStops()).toEqual(["Yes, that's right."]);
   });
+
+  it("does not interrupt it for words shown between two sentences of the agent either", async () => {
+    voice.sendTyped("Yes, that's right.");
+    recordings = [];
+    soundAt = performance.now();
+    agentSaid("The first name is Tetiana.");
+    voice.interim("Titanic", performance.now());
+    speaker.speaking = true;
+    speaker.current = QUESTION;
+
+    vi.advanceTimersByTime(DONE_MS);
+    recordings.at(-1)?.answer("The first name is Tetiana.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(wordsAndStops()).toEqual(["Yes, that's right."]);
+  });
+
+  it.each(["interim", "final"] as const)(
+    "keeps a whole correction after a word that can be the agent's: %s",
+    async (kind) => {
+      const correction = "No, the last name is Testenko.";
+      recordings = [];
+      soundAt = performance.now();
+      speaker.speaking = true;
+      speaker.current = "The first name is Tetiana.";
+      voice.final("Titanic", performance.now());
+      agentSaid("The first name is Tetiana.");
+      speaker.current = "The last name is Testenko.";
+
+      voice[kind]("no the last name is Testenko", performance.now());
+      speaker.speaking = false;
+      speaker.current = undefined;
+      voice.sentenceEnded("The last", "The last name is Testenko.");
+      vi.advanceTimersByTime(DONE_MS);
+      recordings.at(-1)?.answer(`Tatiana. ${correction}`);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(userTexts()).toEqual([`Tatiana. ${correction}`]);
+    },
+  );
 
   it.each([
     { next: "the user's words", goOn: () => voice.interim("no wait", performance.now()) },
@@ -1239,10 +1951,11 @@ describe("Given the agent's voice comes back through the microphone", () => {
     soundAt = performance.now();
     speaker.speaking = true;
     speaker.current = "The first name is Tetiana.";
-    stopped = 0;
     voice.final("Titanic", performance.now());
 
     goOn();
+    // As the page's voice does once it is stopped.
+    speaker.speaking = stopped === 0;
     vi.advanceTimersByTime(DONE_MS);
     recordings.at(-1)?.answer("Tatiana, no wait.");
     await vi.advanceTimersByTimeAsync(0);
@@ -1250,14 +1963,44 @@ describe("Given the agent's voice comes back through the microphone", () => {
     expect(stopped).toBe(1);
   });
 
-  it("stops the agent at once for a change the user asks for", () => {
+  it.each([
+    ["gave no text", undefined],
+    ["repeats the browser", "Here is what the form holds. First name Anna. Last name save it."],
+  ])(
+    "asks for no save when a name was heard as 'save it' and the recording %s",
+    async (_, text) => {
+      recordings = [];
+      soundAt = performance.now();
+      speaker.speaking = true;
+      speaker.current = "Here is what the form holds. First name: Anna. Last name: Savitsky.";
+
+      voice.interim(
+        "here is what the form holds first name Anna last name save",
+        performance.now(),
+      );
+      voice.final(
+        "here is what the form holds first name Anna last name save it",
+        performance.now(),
+      );
+      vi.advanceTimersByTime(DONE_MS);
+      recordings.at(-1)?.answer(text);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(stopped).toBe(0);
+      expect(userTexts()).toEqual([]);
+    },
+  );
+
+  it.each([
+    { what: "a change the user asks for", words: "change the name" },
+    { what: "a refusal that came only as final", words: "no the last name is wrong" },
+  ])("stops the agent at once for $what", ({ words }) => {
     recordings = [];
     soundAt = performance.now();
     speaker.speaking = true;
     speaker.current = "The first name is Tetiana.";
-    stopped = 0;
 
-    voice.final("change the name", performance.now());
+    voice.final(words, performance.now());
 
     expect(stopped).toBe(1);
   });
@@ -1265,7 +2008,6 @@ describe("Given the agent's voice comes back through the microphone", () => {
   it("stops the agent at once without a recording", () => {
     speaker.speaking = true;
     speaker.current = "The first name is Tetiana.";
-    stopped = 0;
 
     voice.final("Titanic", performance.now());
 
@@ -1291,20 +2033,278 @@ describe("Given the agent's voice comes back through the microphone", () => {
     expect(wordsAndStops()).toEqual(["Please create a contact"]);
   });
 
-  it("records a correction from its first word on, though it was close to the agent's words", () => {
+  it.each([
+    { state: "it was close to the agent's words", begins: "the last name Testenka" },
+    { state: "it began with a few of the agent's words", begins: "last name Testenko" },
+  ])("records a correction from its first word on, though $state", ({ begins }) => {
     recordings = [];
     speaker.speaking = true;
     speaker.current = VALUES;
     vi.advanceTimersByTime(4000);
     const heardAt = performance.now();
     vi.advanceTimersByTime(800);
-    voice.interim("the last name Testenka", heardAt);
+    voice.interim(begins, heardAt);
     vi.advanceTimersByTime(1000);
 
-    voice.interim("the last name Testenka please change it", heardAt);
+    voice.interim(`${begins} please change it`, heardAt);
     soundAt = performance.now();
     vi.advanceTimersByTime(DONE_MS);
 
     expect(recordings[0]?.from).toBe(heardAt - 1500);
+  });
+});
+
+describe("Given the user began to speak before the agent did", () => {
+  const SENTENCE = "I can create a contact for you.";
+
+  function agentBegins(text: string): void {
+    speaker.speaking = true;
+    speaker.current = text;
+  }
+
+  it("sends words the agent then repeats, and keeps their line meanwhile", () => {
+    const heardAt = performance.now();
+    voice.interim("create a contact", heardAt);
+    agentBegins(SENTENCE);
+
+    voice.interim("create a contact", heardAt);
+
+    expect(lines).toEqual([{ text: "create a contact", removed: false }]);
+
+    voice.final("Create a contact.", heardAt);
+
+    expect(userTexts()).toEqual(["Create a contact."]);
+  });
+
+  it("sends them when the agent's sentence has ended before they are final", () => {
+    const heardAt = performance.now();
+    voice.interim("the last name is Testenko", heardAt);
+    agentSaid(QUESTION);
+
+    voice.final("the last name is Testenko", heardAt);
+
+    expect(userTexts()).toEqual(["the last name is Testenko"]);
+  });
+
+  it("sends every part when the recognizer ends them one by one", () => {
+    const heardAt = performance.now();
+    voice.interim("create a contact for you", heardAt);
+    agentBegins(SENTENCE);
+
+    voice.final("create a contact", heardAt);
+    voice.final("for you", heardAt);
+
+    expect(userTexts()).toEqual(["create a contact for you"]);
+  });
+
+  it("stops the agent at once for them, though a recording is made", () => {
+    recordings = [];
+    soundAt = performance.now();
+    const heardAt = performance.now();
+    voice.interim("create a contact", heardAt);
+    agentBegins(SENTENCE);
+
+    voice.final("create a contact", heardAt);
+
+    expect(stopped).toBe(1);
+  });
+
+  it("drops the echo that follows them in the same result", () => {
+    const heardAt = performance.now();
+    voice.interim("create a contact", heardAt);
+    agentBegins(SENTENCE);
+
+    voice.final("create a contact I can create a contact for you", heardAt);
+
+    expect(userTexts()).toEqual(["create a contact"]);
+  });
+
+  it.each([
+    ["save it", "You can change the last name or the phone.", "save it but change the last name"],
+    ["save it", "No problem, I'm saving the contact.", "save it no"],
+    ["save it", QUESTION, "save it the last name is Testenkova"],
+    [
+      "create the contact",
+      "The last name is Testenko.",
+      "create the contact the last name is Testenka",
+    ],
+    ["I want to create a", SENTENCE, "I want to create a contact"],
+    ["the last name is test", QUESTION, "the last name is Testenko"],
+  ])("sends all they go on to say: %j over %j", (begun, sentence, result) => {
+    const heardAt = performance.now();
+    voice.interim(begun, heardAt);
+    agentBegins(sentence);
+
+    voice.final(result, heardAt);
+
+    expect(userTexts()).toEqual([result]);
+  });
+
+  it.each([
+    ["create a contact", "Create a contact.", "Create a contact."],
+    ["great a contact", "Create a contact.", "Create a contact."],
+    ["create a contact", "Create a contact. I can create a contact for you.", "Create a contact."],
+    ["create a contact", undefined, "create a contact"],
+    ["great a contract for Anna", "Create a contact for Anna.", "Create a contact for Anna."],
+    [
+      "create contact for under Teslanco",
+      "Create a contact for Anna Testenko. I can create a",
+      "Create a contact for Anna Testenko.",
+    ],
+    [
+      "create contact Teslanco",
+      "Create a contact for Anna Testenko. I can create a contact for you.",
+      "Create a contact for Anna Testenko.",
+    ],
+  ])("sends %j as the recording has it: %j", async (heard, recorded, words) => {
+    recordings = [];
+    const heardAt = performance.now();
+    voice.interim(heard, heardAt);
+    agentBegins(SENTENCE);
+
+    voice.final(heard, heardAt);
+    await vi.advanceTimersByTimeAsync(DONE_MS);
+    recordings[0]?.answer(recorded);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(userTexts()).toEqual([words]);
+  });
+
+  it.each([
+    ["please create the contact", "Here", "Please create the contact."],
+    [
+      "I already checked it please create the contact",
+      "Here is",
+      "I already checked it. Please create the contact.",
+    ],
+    ["yes save it", "Here", "Yes, save it."],
+  ])("sends %j without the agent's %j after it", async (request, echo, recorded) => {
+    recordings = [];
+    const heardAt = performance.now();
+    voice.interim(request, heardAt);
+    agentBegins("Here is what the form holds. First name: Anna.");
+
+    voice.final(`${request} ${echo}`, heardAt);
+    await vi.advanceTimersByTimeAsync(DONE_MS);
+    recordings[0]?.answer(recorded);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(userTexts()).toEqual([recorded]);
+  });
+
+  it.each([
+    [
+      "no wait",
+      "no wait I think the last name is Testenkova",
+      "No, wait. I think the last name is Testenkova.",
+    ],
+    [
+      "change it",
+      "change it the last claim his destiny cover",
+      "Change it. The last name is Testenkova.",
+    ],
+  ])("sends the whole recording of what they go on to say: %j, %j", async (begun, heard, words) => {
+    recordings = [];
+    const heardAt = performance.now();
+    voice.interim(begun, heardAt);
+    agentBegins(QUESTION);
+
+    voice.final(heard, heardAt);
+    await vi.advanceTimersByTimeAsync(DONE_MS);
+    recordings[0]?.answer(words);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(userTexts()).toEqual([words]);
+  });
+
+  it("keeps them in the one recording of two utterances", async () => {
+    recordings = [];
+    const heardAt = performance.now();
+    voice.interim("create a contact for under Teslanco", heardAt);
+    agentBegins(SENTENCE);
+
+    voice.final("create a contact", heardAt);
+    voice.final("for under Teslanco", heardAt);
+    await vi.advanceTimersByTimeAsync(DONE_MS);
+    recordings
+      .at(-1)
+      ?.answer("Create a contact for Anna Testenko. I can create a contact for you.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(userTexts()).toEqual(["Create a contact for Anna Testenko."]);
+  });
+
+  it("does not make a permission of a recorded correction the agent's sentence repeats", async () => {
+    recordings = [];
+    const heardAt = performance.now();
+    voice.interim("save it", heardAt);
+    agentBegins(QUESTION);
+
+    voice.final("save it the last name is Testenkova", heardAt);
+    await vi.advanceTimersByTimeAsync(DONE_MS);
+    recordings[0]?.answer("Save it. The last name is Testenkova.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(userTexts()).toEqual(["Save it. The last name is Testenkova."]);
+  });
+
+  it("drops an echo that begins like words of theirs the recognizer has replaced", () => {
+    const heardAt = performance.now();
+    voice.interim("the last name", heardAt);
+    agentBegins(QUESTION);
+    voice.interim("is Testenko", heardAt);
+
+    voice.final("the last name is Testenko", heardAt);
+
+    expect(userTexts()).toEqual([]);
+  });
+
+  it.each([
+    [
+      "the recognizer ended its run",
+      () => {
+        voice.runEnded();
+      },
+    ],
+    [
+      "a new call began",
+      () => {
+        voice.reset();
+      },
+    ],
+    [
+      "other words became final",
+      () => {
+        voice.final("for you", performance.now());
+      },
+    ],
+  ])("drops an echo of the same words after %s", (_, forget) => {
+    voice.interim("create a contact", performance.now());
+    agentBegins(SENTENCE);
+    forget();
+
+    voice.final("create a contact", performance.now());
+
+    expect(userTexts()).toEqual([]);
+  });
+
+  it("drops an echo that begins after one stray word", () => {
+    const heardAt = performance.now();
+    voice.interim("so", heardAt);
+    agentBegins(LATER_QUESTION);
+
+    voice.final("so shall I create this contact", heardAt);
+
+    expect(userTexts()).toEqual([]);
+  });
+
+  it("drops an echo of the same words once theirs were taken back", () => {
+    voice.interim("create a contact", performance.now());
+    voice.interim("", performance.now());
+    agentBegins(SENTENCE);
+
+    voice.final("create a contact", performance.now());
+
+    expect(userTexts()).toEqual([]);
   });
 });

@@ -46,6 +46,16 @@ describe("Given a page that asks for the text of utterances", () => {
     expect(transcribe).not.toHaveBeenCalled();
   });
 
+  it("answers without a text when the model heard no words", async () => {
+    const { transcriber, answers } = given(async () => " ");
+
+    say(transcriber, "u1", PIECE);
+
+    await vi.waitFor(() => {
+      expect(answers).toEqual([["u1", undefined]]);
+    });
+  });
+
   it("does not write down the end of an utterance that was too long", async () => {
     const asked: number[] = [];
     const { transcriber, answers } = given(async (_key, pcm) => {

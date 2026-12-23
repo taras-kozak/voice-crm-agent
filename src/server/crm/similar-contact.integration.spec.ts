@@ -9,11 +9,14 @@ import { launchBrowser, openContext } from "./browser.ts";
 import { EspoDriver } from "./driver.ts";
 
 const KNOWN = "c0000000000000009";
+const ALSO_SIMILAR = "c0000000000000008";
 const CREATED = "c0000000000000010";
 
 /**
  * The new contact form of a CRM that holds a similar contact, with EspoCRM's own selectors: Save
- * opens the duplicate dialog, and only the dialog's button creates the contact.
+ * opens the duplicate dialog, and only the dialog's button creates the contact. A test sets
+ * `cannotCreate` (the button is disabled), `listsAnother` (the dialog names a second contact) or
+ * `staysOpen` (the button creates the contact, and the page then shows nothing of it).
  */
 const FORM_PAGE = `<!doctype html><title>CRM</title>
 <div class="detail-button-container"><button data-action="save">Save</button></div>
@@ -33,9 +36,16 @@ const FORM_PAGE = `<!doctype html><title>CRM</title>
     dialog.className = "modal-dialog";
     dialog.innerHTML = '<table><tr data-id="${KNOWN}"><td data-name="name">Anna Testenko</td></tr></table>' +
       '<button data-name="save">Create</button><button data-name="cancel">Cancel</button>';
+    if (window.listsAnother === true) {
+      dialog.querySelector("table").insertAdjacentHTML("beforeend",
+        '<tr data-id="${ALSO_SIMILAR}"><td data-name="name">Hanna Testenko</td></tr>');
+    }
     dialog.querySelector('[data-name="save"]').disabled = window.cannotCreate === true;
     dialog.querySelector('[data-name="save"]').addEventListener("click", () => {
       window.created += 1;
+      if (window.staysOpen === true) {
+        return;
+      }
       dialog.remove();
       window.location.hash = "#Contact/view/${CREATED}";
     });
@@ -105,6 +115,32 @@ describe("Given a filled form, and a CRM that warns about a similar contact", ()
 
       expect(outcome).toMatchObject({ reason: "duplicate", existing: [{ id: KNOWN }] });
       expect(await created()).toBe(0);
+    });
+  });
+
+  describe("when the dialog lists that contact and one the caller does not know", () => {
+    it("then nothing is created, the dialog is closed, and the result names both", async () => {
+      await tab.evaluate("window.listsAnother = true");
+
+      const outcome = await driver.save(new AbortController().signal, new Set([KNOWN]));
+
+      expect(outcome).toMatchObject({
+        reason: "duplicate",
+        existing: [{ id: KNOWN }, { id: ALSO_SIMILAR }],
+      });
+      expect(await created()).toBe(0);
+      expect(await dialogs()).toBe(0);
+    });
+  });
+
+  describe("when the dialog's button was pressed and the dialog never closes", () => {
+    it("then the outcome is not known, as the contact may be stored", async () => {
+      await tab.evaluate("window.staysOpen = true");
+
+      const outcome = await driver.save(new AbortController().signal, new Set([KNOWN]));
+
+      expect(outcome).toMatchObject({ ok: false, reason: "unknown" });
+      expect(await created()).toBe(1);
     });
   });
 

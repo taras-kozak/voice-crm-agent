@@ -125,6 +125,8 @@ export class Listener {
     if (!this.wanted) {
       return;
     }
+    // What failed on the old track says nothing about this one.
+    this.failedRuns = 0;
     if (this.recognition !== undefined) {
       this.recognition.abort();
       this.recognition = undefined;

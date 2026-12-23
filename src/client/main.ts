@@ -1,5 +1,9 @@
 // The call page: one screen with the CRM view, the transcript and the controls.
-import { isFormOpenAfter } from "../server/agent/read-back.ts";
+import {
+  isFormOpenAfter,
+  isSimilarWarning,
+  OPENED_FORM_ACTION,
+} from "../server/agent/read-back.ts";
 import type { ClientMessage, EndReason, ServerMessage } from "../server/protocol.ts";
 import { isWellFormedKey, providerOfKey, type ModelProvider } from "../server/start-call-limits.ts";
 import { takeAccessCode } from "./access.ts";
@@ -160,7 +164,7 @@ const voice = new VoiceInput({
   listening: () => listening,
   interrupt,
   send,
-  recordedText: (from) => transcription?.textSince(from),
+  recordedText: (from, beforeSending) => transcription?.textSince(from, beforeSending),
   lastSound: () => (transcription === undefined ? undefined : recorder.lastSound),
 });
 
@@ -366,11 +370,17 @@ function onServerMessage(message: ServerMessage): void {
       transcription?.answered(message.id, message.text);
       break;
     case "say":
+      if (isSimilarWarning(message.text)) {
+        voice.similarKnown(true);
+      }
       sayAloud(message.id, message.text);
       break;
     case "action":
       transcript.add("action", message.text);
       voice.formOpen(isFormOpenAfter(message.text, voice.isFormOpen));
+      if (message.text === OPENED_FORM_ACTION) {
+        voice.similarKnown(false);
+      }
       break;
     case "call_ended":
       endedBy(message.reason);

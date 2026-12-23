@@ -87,18 +87,39 @@ export function changesSentence(form: ContactSnapshot, heard: ContactSnapshot): 
 /** The longest name or address of another contact that is said aloud: strangers write them. */
 const MAX_SPOKEN_LENGTH = 60;
 
-/** The beginning of that sentence: who heard it knows which contact is meant. */
-export function similarName(existing: readonly ContactSummary[]): string {
+const SIMILAR_OPENING = "The CRM already has";
+
+/** Whether this sentence of the agent is the warning about similar contacts. */
+export function isSimilarWarning(sentence: string): boolean {
+  return sentence.startsWith(`${SIMILAR_OPENING} `);
+}
+
+/**
+ * The beginning of that sentence. `knowsOthers`: the user was told of another one before, often with
+ * the same name.
+ */
+function similarName(existing: readonly ContactSummary[], knowsOthers: boolean): string {
   const name = cutText(spoken(existing[0]?.name ?? ""), MAX_SPOKEN_LENGTH);
-  return `The CRM already has ${name === "" ? "a similar contact" : `a contact named ${name}`}`;
+  const which = knowsOthers ? "one more" : "a";
+  return `${SIMILAR_OPENING} ${which} ${name === "" ? "similar contact" : `contact named ${name}`}`;
+}
+
+/** As much of that sentence as tells the user which contact is meant, or how many there are. */
+export function similarHeardEnough(
+  existing: readonly ContactSummary[],
+  knowsOthers = false,
+): string {
+  return existing.length > 1
+    ? similarSentence(existing, knowsOthers).slice(0, -1)
+    : similarName(existing, knowsOthers);
 }
 
 /** What the CRM warns about before a save; the save question follows it. */
-export function similarSentence(existing: readonly ContactSummary[]): string {
+export function similarSentence(existing: readonly ContactSummary[], knowsOthers = false): string {
   const [first, ...others] = existing;
   const email = cutText(spoken(first?.email ?? ""), MAX_SPOKEN_LENGTH);
   const more = others.length === 0 ? "" : `, and ${others.length} more like it`;
-  return `${similarName(existing)}${email === "" ? "" : ` with the email ${email}`}${more}.`;
+  return `${similarName(existing, knowsOthers)}${email === "" ? "" : ` with the email ${email}`}${more}.`;
 }
 
 /** Empty fields are left out; an empty form is said to be empty. */
