@@ -1583,6 +1583,66 @@ describe("Given a form that was read back to the user", () => {
       },
     );
 
+    it("then a bare 'Yes' creates it beside the other one when the form was never read back", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("fill_form", { say: SAY, fields: ANNA })),
+        replies("Done."),
+        saves("Please create the contact"),
+        saves("Yes"),
+        replies("Saved."),
+      );
+      const { crm, page, say, requestNumber } = await openCall(model);
+      crm.page = "create";
+      givenSaved(crm, "c0000000000000009", ANNA);
+      say("Her name is Anna Kovalenko");
+      await page.sentence(3);
+      await wait(10);
+      say("Please create the contact");
+      // The save's own sentence, what the CRM has, and the question.
+      await page.sentence(6);
+      await wait(10);
+      expect(crm.saved).toHaveLength(1);
+
+      say("Yes");
+      await requestNumber(5);
+
+      expect(crm.saved).toHaveLength(2);
+    });
+
+    it("then the warning is not spoken over a user who interrupted the save, and comes at the next request", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        saves("Yes"),
+        saves("Please create the contact"),
+      );
+      const { crm, page, say } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      givenSaved(crm, "c0000000000000009", ANNA);
+      crm.storeMs = 200;
+      say("That's everything");
+      await page.sentence(3);
+      await wait(10);
+      say("Yes");
+      await until(() => crm.actions.includes("save"));
+      // The click is past; the CRM has not answered it yet.
+      await wait(50);
+      const saidBefore = page.said().length;
+
+      page.send({ type: "interrupt", spoken: "", approximate: false });
+      await wait(crm.storeMs + 50);
+      expect(page.said()).toHaveLength(saidBefore);
+      say("Please create the contact");
+      // The save's own sentence, what the CRM has, and the question.
+      const warning = await page.sentence(saidBefore + 2);
+      const question = await page.sentence(saidBefore + 3);
+      await wait(20);
+
+      expect(warning.text).toContain(ANNA.lastName);
+      expect(question.text).toBe(SAVE_QUESTION);
+      expect(page.said()).toHaveLength(saidBefore + 3);
+      expect(crm.saved).toHaveLength(1);
+    });
+
     it("then a detail the user changes does not bring the same warning back", async () => {
       const { crm, say, requestNumber } = await givenTold(
         calls(

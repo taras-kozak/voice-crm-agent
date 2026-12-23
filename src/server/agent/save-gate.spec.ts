@@ -335,6 +335,8 @@ describe("checkSave", () => {
     "Yes, I want you to create it",
     "Yes, create it and then open the record",
     "Save it and show me the contact, please",
+    "Approved",
+    "Yes, I approve it",
   ])("allows %j", (said) => {
     expect(reasonFor(afterReadBack(said), said)).toBe("allowed");
   });
