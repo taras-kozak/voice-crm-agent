@@ -177,7 +177,8 @@ const interactionSchema = z.object({
       content: z.array(z.looseObject({ text: z.string().optional() })).optional(),
     }),
   ),
-  usage: z.object({ total_tokens: z.number().optional() }).optional(),
+  // One that cannot be read counts as none: it must not cost the user the text.
+  usage: z.object({ total_tokens: z.number() }).optional().catch(undefined),
 });
 
 const WAV_HEADER_BYTES = 44;
@@ -218,7 +219,7 @@ export function geminiTranscribe(model: string, apiUrl: string = GEMINI_API): Tr
       signal,
     });
     const { steps, usage } = interactionSchema.parse(await response.json());
-    if (usage?.total_tokens !== undefined) {
+    if (usage !== undefined) {
       onTokens(usage.total_tokens);
     }
     return steps

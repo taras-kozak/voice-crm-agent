@@ -764,6 +764,15 @@ describe("Given an utterance of a visitor with a Gemini key", () => {
 
       expect(used).toEqual([41]);
     });
+
+    it.each([null, { total_tokens: null }, {}])("then %j costs the user no text", async (usage) => {
+      const steps = [{ type: "model_output", content: [{ type: "text", text: "Anna." }] }];
+      const { url } = await givenApi({ status: 200, json: { steps, usage } });
+      const used: number[] = [];
+
+      expect(await transcribeAt(url, (tokens) => used.push(tokens))).toBe("Anna.");
+      expect(used).toEqual([]);
+    });
   });
 
   describe("when the API refuses it", () => {

@@ -159,4 +159,25 @@ describe("Given a call that the server pays for", () => {
     });
     expect(counted(budget)).toBe(tokens);
   });
+
+  it("counts the length of the audio when the call ends before the answer", async () => {
+    const budget = new DailyBudget(LIMIT);
+    const { transcriber, answers } = given(
+      (_key, _pcm, signal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => {
+            reject(signal.reason);
+          });
+        }),
+      budget,
+    );
+    say(transcriber, "u1", SECOND);
+
+    transcriber.close();
+
+    await vi.waitFor(() => {
+      expect(answers).toHaveLength(1);
+    });
+    expect(counted(budget)).toBe(32);
+  });
 });
