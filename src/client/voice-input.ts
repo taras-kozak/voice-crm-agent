@@ -158,6 +158,8 @@ interface Taken {
    * more words of the user's the echo.
    */
   begun: BegunInSilence | undefined;
+  /** The echo after them that is hidden so far. */
+  echo: string[];
   utterance: Utterance;
   /** The browser ended the result that held the others: what begins after them is new. */
   isLeftover: boolean;
@@ -556,6 +558,7 @@ export class VoiceInput {
         at: until,
         before: turn.final,
         begun: isBegun ? begun : undefined,
+        echo: [],
         utterance,
         isLeftover: false,
         goesOn: false,
@@ -671,6 +674,7 @@ export class VoiceInput {
                 ...taken.begun,
                 known: Math.max(0, taken.begun.known - (known.length - begins)),
               },
+              echo: [],
               isLeftover: true,
             };
       utterance.isInterim = false;
@@ -680,12 +684,22 @@ export class VoiceInput {
       }
     }
     const rest = tokens.slice(known.length);
-    if (taken.begun === undefined || !(isSoonAfter(taken.at) || this.isQuietSince(taken.at))) {
+    if (taken.begun === undefined) {
       return rest.join(" ");
+    }
+    if (!isSoonAfter(taken.at)) {
+      // The browser can end the hidden echo much later. Any other words are the user's.
+      const { echo } = taken;
+      const isSame = rest.every((word, index) => word === (echo[index] ?? word));
+      return (isSame ? rest.slice(echo.length) : rest).join(" ");
     }
     // The echo of the sentence that was stopped for these words can still go on.
     const added = ownWords([...all, ...rest], taken.begun).length - own.length;
-    return rest.slice(rest.length - Math.min(rest.length, Math.max(0, added))).join(" ");
+    const echoEnd = rest.length - Math.min(rest.length, Math.max(0, added));
+    if (this.taken !== undefined) {
+      this.taken.echo = rest.slice(0, echoEnd);
+    }
+    return rest.slice(echoEnd).join(" ");
   }
 
   /**

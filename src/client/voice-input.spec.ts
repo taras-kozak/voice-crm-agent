@@ -888,7 +888,6 @@ describe("Given the microphone tells when the user is silent", () => {
       { when: "before the text and a noise", growsFirst: true, isAloud: true, waitMs: 1500 },
       { when: "after the text came", growsFirst: false, isAloud: false, waitMs: 0 },
       { when: "and the microphone hears", growsFirst: false, isAloud: true, waitMs: 100 },
-      { when: "after a longer silence", growsFirst: false, isAloud: false, waitMs: 1500 },
     ])("sends nothing of an echo that goes on $when", async ({ growsFirst, isAloud, waitMs }) => {
       await saidBeforeAgent("add a phone", "Shall I add a phone for Anna?", "shall I add");
       const result = "add a phone shall I add a phone for Anna";
@@ -938,24 +937,70 @@ describe("Given the microphone tells when the user is silent", () => {
       },
     );
 
-    it("keeps the words of the stopped sentence when the user says them later", async () => {
-      const sentence = "The last name is Testenko.";
-      voice.interim("add a phone", startedAt);
-      await pass(200, true);
-      speaker.speaking = true;
-      speaker.current = sentence;
-      await pass(800);
-      endStoppedSentence(sentence);
+    it("sends nothing of a hidden echo that the browser ends much later", async () => {
+      await saidBeforeAgent("add a phone", "Shall I add a phone for Anna?", "shall I add");
       await answer(0, "Add a phone.");
-      await pass(5000);
-      await pass(300, true);
+      voice.interim("add a phone shall I add a phone", startedAt);
+      await pass(3000);
 
-      voice.final("add a phone the last name is Testenko", startedAt);
-      await pass(DONE_MS);
-      await answer(1, "The last name is Testenko.");
+      voice.final("add a phone shall I add a phone", startedAt);
+      await pass(3000);
+      await answer(1, undefined);
 
-      expect(wordsAndStops()).toEqual(["Add a phone.", "The last name is Testenko."]);
+      expect(wordsAndStops()).toEqual(["Add a phone."]);
     });
+
+    it("sends what the user says right after a hidden echo", async () => {
+      const result = "add a phone shall I add a phone change the title";
+      await saidBeforeAgent("add a phone", "Shall I add a phone for Anna?", "shall I add");
+      await answer(0, "Add a phone.");
+      voice.interim(result, startedAt);
+      await pass(1200, true);
+
+      voice.final(result, startedAt);
+      await pass(3000);
+      await answer(1, undefined);
+
+      expect(wordsAndStops()).toEqual(["Add a phone.", "change the title"]);
+    });
+
+    it("sends words the browser shows in place of a hidden echo", async () => {
+      await saidBeforeAgent("add a phone", "Shall I add a phone for Anna?", "shall I add");
+      await answer(0, "Add a phone.");
+      voice.interim("add a phone shall I add a phone", startedAt);
+      await pass(3000);
+
+      voice.final("add a phone number is 555 0100", startedAt);
+      await pass(3000);
+      await answer(1, undefined);
+
+      expect(wordsAndStops()).toEqual(["Add a phone.", "number is 555 0100"]);
+    });
+
+    it.each([
+      { heard: "aloud", isAloud: true },
+      { heard: "too quietly for the microphone", isAloud: false },
+    ])(
+      "keeps the words of the stopped sentence that the user says later $heard",
+      async ({ isAloud }) => {
+        const sentence = "The last name is Testenko.";
+        voice.interim("add a phone", startedAt);
+        await pass(200, true);
+        speaker.speaking = true;
+        speaker.current = sentence;
+        await pass(800);
+        endStoppedSentence(sentence);
+        await answer(0, "Add a phone.");
+        await pass(5000);
+        await pass(300, isAloud);
+
+        voice.final("add a phone the last name is Testenko", startedAt);
+        await pass(DONE_MS);
+        await answer(1, "The last name is Testenko.");
+
+        expect(wordsAndStops()).toEqual(["Add a phone.", "The last name is Testenko."]);
+      },
+    );
 
     it("drops an echo that begins like the words sent before it", async () => {
       await saidAndSent("create a contact");

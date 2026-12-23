@@ -605,6 +605,16 @@ describe("when the text comes from a recording", () => {
     expect(userWordsRecorded(recorded, heard, agent, known)).toBe(heard);
   });
 
+  it("keeps words after a permission that open a sentence the agent had ended before it", () => {
+    const heard = "yes save it without email";
+    const agent: AgentSpeech = {
+      speaking: "I'm saving the contact.",
+      ended: [{ text: "Without email I can save it.", agoMs: 4000 }],
+    };
+
+    expect(userWordsRecorded("Yes, save it.", heard, agent, 3)).toBe(heard);
+  });
+
   it("takes the recording's words when both hold a request", () => {
     const heard = "please create the contact";
 
