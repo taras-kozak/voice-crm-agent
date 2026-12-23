@@ -12,7 +12,7 @@
 #### Scenario: Only one of the names
 
 - **WHEN** the user said "It's Anna Testenko" and the model calls `start_new_contact` with the last name alone
-- **THEN** the call is refused, and the error names the first name
+- **THEN** the call is refused, and the error names the first name and says that it may be empty
 
 #### Scenario: Form that is not saved
 
@@ -35,7 +35,7 @@ When `start_new_contact`, `fill_form`, `select_account` or `clear_account` did n
 
 ### Requirement: A reply waits while the user goes on speaking
 
-When the model's reply comes less than 1 second after the page last reported recognition activity, and no `user_text` followed that report, the agent SHALL NOT speak or act on the reply yet. When a `user_text` arrives, the reply SHALL be dropped and the next request SHALL hold those words. When none arrives and the page reported nothing for 1 second, the agent SHALL go on with the reply, since the sound can have been noise or the agent's own voice.
+When the model's reply comes less than 1.5 seconds after the page last reported recognition activity, and no `user_text` followed that report, the agent SHALL NOT speak or act on the reply yet. When a `user_text` arrives, the reply SHALL be dropped and the next request SHALL hold those words. When none arrives and the page reported nothing for 1.5 seconds, the agent SHALL go on with the reply, since the sound can have been noise or the agent's own voice.
 
 #### Scenario: Correction right after a pause
 
@@ -45,7 +45,7 @@ When the model's reply comes less than 1 second after the page last reported rec
 #### Scenario: Noise while the model answers
 
 - **WHEN** the page reports activity during a request, and no words follow
-- **THEN** the reply is spoken and its actions run, 1 second after the last report
+- **THEN** the reply is spoken and its actions run, 1.5 seconds after the last report
 
 ## MODIFIED Requirements
 

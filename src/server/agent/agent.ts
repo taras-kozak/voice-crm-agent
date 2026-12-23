@@ -60,7 +60,10 @@ export interface AgentTiming {
   speechMsPerCharacter: number;
   /** After an interruption without words: how long until the agent asks whether to go on. */
   noWordsMs: number;
-  /** The user is still speaking for this long after the page last reported it (it does twice a second). */
+  /**
+   * The user is still speaking for this long after the page last reported it. The page reports
+   * every half a second or every second, so one report may come late.
+   */
   stillSpeakingMs: number;
   /**
    * After an interruption: how long the agent waits for the interrupted action to report
@@ -77,7 +80,7 @@ const DEFAULT_TIMING: AgentTiming = {
   speechWaitMs: 6000,
   speechMsPerCharacter: 200,
   noWordsMs: 5000,
-  stillSpeakingMs: 1000,
+  stillSpeakingMs: 1500,
   actionReportMs: 5000,
   goodbyeMs: 10_000,
   saveWaitMs: 5000,

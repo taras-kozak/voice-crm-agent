@@ -159,10 +159,10 @@ describe("Given a call that has just opened", () => {
         calls(toolUse("start_new_contact", { say: SAY, fields: ANNA })),
         replies("Anything else?"),
       );
-      const { page, crm, say, requestNumber } = await openCall(model);
+      const { page, crm, say } = await openCall(model);
 
       say("The contact is Anna Kovalenko");
-      await requestNumber(2);
+      await page.sentence(3);
 
       expect(changesOf(crm)).toEqual(["openContacts", "startNewContact", "fillForm"]);
       expect(crm.form.fields).toMatchObject(ANNA);
@@ -252,6 +252,46 @@ describe("Given a call that has just opened", () => {
       await requestNumber(2);
 
       expect(crm.form.fields.firstName).toBe("Olivia");
+    });
+  });
+
+  describe("when the page reports the user's speech several times", () => {
+    async function heldReply(stillSpeakingMs: number) {
+      const held = new HeldReply(replies("Which company?"));
+      const call = await openCall(new ScriptedModel(held), { agentTiming: { stillSpeakingMs } });
+      const report = () => {
+        call.page.send({ type: "activity" });
+      };
+      return { ...call, held, report };
+    }
+
+    it("then the reply waits from the last report, not from the first", async () => {
+      const { page, say, requestNumber, held, report } = await heldReply(400);
+      say("The contact is Anna");
+      await requestNumber(1);
+      report();
+      await wait(20);
+      held.release();
+      await wait(250);
+      const lastReport = performance.now();
+      report();
+
+      await page.sentence(2);
+
+      expect(performance.now() - lastReport).toBeGreaterThanOrEqual(390);
+    });
+
+    it("then the reply to those words does not wait once they arrived", async () => {
+      const { page, say, requestNumber, held, report } = await heldReply(60_000);
+      report();
+      await wait(20);
+      say("The contact is Anna");
+      await requestNumber(1);
+      held.release();
+
+      const reply = await page.sentence(2);
+
+      expect(reply.text).toBe("Which company?");
     });
   });
 

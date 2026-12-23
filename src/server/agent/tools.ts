@@ -48,10 +48,19 @@ const contactFields = contactValues
     "The fields to fill, at least one, each with its whole new value. A field named here is replaced; an empty string empties it. Fields left out keep their value.",
   );
 
+function nameOf(name: string) {
+  const rule = `The ${name}, or an empty string when the user has not said it.`;
+  return z
+    .string({ error: `is missing. ${rule}` })
+    .trim()
+    .max(MAX_VALUE_LENGTH)
+    .describe(rule);
+}
+
 /** Both names are asked for: the model said "Anna Testenko" and passed on only the last name. */
 const newContactFields = contactValues.extend({
-  firstName: text.describe("The first name, or an empty string when the user has not said it."),
-  lastName: text.describe("The last name, or an empty string when the user has not said it."),
+  firstName: nameOf("first name"),
+  lastName: nameOf("last name"),
 });
 
 const toolSchemas = {
