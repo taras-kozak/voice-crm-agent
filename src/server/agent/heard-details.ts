@@ -1,5 +1,5 @@
 // What the user said about the contact's values. Speech arrives misheard, and repairing it is the
-// model's work, so nothing here compares a value: it only tells whether one was given or doubted.
+// model's work, so nothing here compares a value: it only tells whether one was given.
 
 /**
  * An address, or a word people say only in one. "Point" and "period" stand for a dot after "at"

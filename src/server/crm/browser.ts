@@ -11,6 +11,12 @@ const MAX_REDIRECTS = 5;
 /** The navigation bar's link to Contacts: once it shows, the application has started. */
 export const NAVBAR_CONTACTS = '#navbar a[href="#Contact"]';
 
+/**
+ * What only the server reads. Chromium would otherwise inherit them, and it opens text written by
+ * strangers.
+ */
+const SERVER_SECRETS = ["ACCESS_CODE", "GEMINI_API_KEY"] as const;
+
 interface CrmSession {
   context: BrowserContext;
   page: Page;
@@ -34,7 +40,12 @@ export async function launchBrowser(
   config: Config,
   { closeOnSignals = true }: LaunchOptions = {},
 ): Promise<Browser> {
+  const env = { ...process.env };
+  for (const name of SERVER_SECRETS) {
+    delete env[name];
+  }
   return chromium.launch({
+    env,
     headless: config.headless,
     chromiumSandbox: true,
     handleSIGINT: closeOnSignals,

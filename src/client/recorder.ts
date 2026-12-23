@@ -42,9 +42,15 @@ export function canRecord(scope: Navigator): boolean {
   );
 }
 
-export class Recorder {
+export interface RecorderEvents {
+  /** The browser ended the track, and another one is being opened. */
+  trackLost(): void;
   /** Another track took the place of one that ended, or none could be opened any more. */
-  private readonly trackChanged: () => void;
+  trackChanged(): void;
+}
+
+export class Recorder {
+  private readonly events: RecorderEvents;
   private stream: MediaStream | undefined;
   private context: AudioContext | undefined;
   private pieces: Piece[] = [];
@@ -54,8 +60,8 @@ export class Recorder {
   /** Counts starts and stops: a start that a stop overtook releases what it opened. */
   private run = 0;
 
-  constructor(trackChanged: () => void) {
-    this.trackChanged = trackChanged;
+  constructor(events: RecorderEvents) {
+    this.events = events;
   }
 
   /** What the microphone hears without the computer's own sound; undefined when it is not open. */
@@ -110,16 +116,18 @@ export class Recorder {
       }
     });
     if (keepsSound) {
-      await this.record(stream);
+      // Not awaited: the recognizer needs only the track, and hears nothing until it has it.
+      this.record(stream).catch(() => undefined);
     }
   }
 
   private async reopen(keepsSound: boolean, modes: readonly EchoCancellation[]): Promise<void> {
     const run = this.run;
     this.close();
+    this.events.trackLost();
     await this.open(keepsSound, modes);
     if (run === this.run) {
-      this.trackChanged();
+      this.events.trackChanged();
     }
   }
 
@@ -134,7 +142,11 @@ export class Recorder {
       }
       const tap = new AudioWorkletNode(context, "audio-tap", { numberOfOutputs: 0 });
       tap.port.addEventListener("message", (event: MessageEvent<Int16Array>) => {
-        this.keep(event.data);
+        // A piece can still arrive after the stop or the end of its track: it is not part of the next
+        // recording.
+        if (this.stream === stream) {
+          this.keep(event.data);
+        }
       });
       tap.port.start();
       context.createMediaStreamSource(stream).connect(tap);
@@ -153,6 +165,11 @@ export class Recorder {
     this.pieces = [];
     this.soundAt = undefined;
     this.startedAt = undefined;
+  }
+
+  /** Whether the microphone's sound arrives, silent or not. */
+  get recording(): boolean {
+    return this.startedAt !== undefined;
   }
 
   /** When the last sound as loud as speech ended; undefined when there was none. */

@@ -25,17 +25,19 @@ import type {
 import {
   changesSentence,
   CLOSED_FORM_ACTION,
+  contactName,
   isEmptyForm,
   OPENED_FORM_ACTION,
   readBackSentence,
   SAVE_QUESTION,
+  SAVED_ACTION,
   savedRecordSentence,
+  similarHeardEnough,
   similarSentence,
 } from "./read-back.ts";
 import { checkSave, type SaveGateState } from "./save-gate.ts";
 import { heardNothingOf, SpeechTrack, type Sentence } from "./speech.ts";
 import {
-  contactName,
   describeAccount,
   describeAccountNames,
   describeContacts,
@@ -117,14 +119,20 @@ const NEEDS_NEW_YES =
 const FORM_NOT_SAVED =
   "Nothing was opened: the form holds a contact that is not saved, and it still does. If the user means the same contact, use fill_form. If they mean another one, ask them whether to drop this one, and only when they agree call open_contacts, which discards it, and then start_new_contact.";
 
+const FORM_MAY_BE_STORED =
+  "Nothing was opened: save was clicked on the form on the screen and nothing confirmed it, so that contact may already be stored. Tell the user so. When they want another contact all the same, call open_contacts and then start_new_contact.";
+
 const CHANGE_FAILED =
-  "Not executed: an action before it in the same reply did not succeed, so the form does not hold what the user asked for. Deal with that first.";
+  "Not executed: an action before it in the same reply did not do all it was asked, so the form does not hold what the user asked for. Deal with that first.";
 
 const MAY_BE_STORED =
   "Save was not clicked again: it was clicked before and nothing confirmed it, so the contact may already be stored. Do not save this form again, whatever the user says. Tell the user, and offer to look for the contact: open_contacts first, then find_contacts. If it is not there, start_new_contact opens a form that can be saved.";
 
-/** Actions that can change the form, so a read-back given before them no longer holds. */
-const FORM_ACTIONS: ReadonlySet<ToolCall["name"]> = new Set<ToolCall["name"]>([
+/**
+ * Actions that can change the form, so a read-back given before them no longer holds. Stopped before
+ * they ran, they leave the form without what the user asked for.
+ */
+const FORM_ACTIONS: ReadonlySet<string> = new Set<ToolCall["name"]>([
   "start_new_contact",
   "fill_form",
   "select_account",
@@ -277,6 +285,7 @@ class ContactAgent implements CallAgent {
     formVersion: 0,
     shown: undefined,
     userMessages: [],
+    latestNotEcho: false,
     agentSentences: [],
   };
   /** Every sentence of the call sent for speech, in order. */
@@ -298,6 +307,10 @@ class ContactAgent implements CallAgent {
   private lastReading: Reading | undefined;
   /** The ids of the contacts like this one that the user has been told about. */
   private readonly knownSimilar = new Set<string>();
+  /** The sentence about such contacts, until it is known whether the user heard which one. */
+  private toldSimilar:
+    | { sentence: Sentence; heardEnough: string; existing: readonly ContactSummary[] }
+    | undefined;
   /** The question whether to save, asked last. */
   private saveQuestion: Sentence | undefined;
   /** How many messages the user had sent when it was asked. */
@@ -305,6 +318,8 @@ class ContactAgent implements CallAgent {
   /** The form as the user last heard it to the end. */
   private heardForm: ContactSnapshot | undefined;
   private savedName: string | undefined;
+  /** The sentence that the contact is saved, while it is not known whether the user heard it. */
+  private savedNotice: Sentence | undefined;
   private unsavedForm = false;
   /** A save in progress: past its click it finishes even when the call stops. */
   private saving: Promise<unknown> | undefined;
@@ -335,11 +350,14 @@ class ContactAgent implements CallAgent {
     );
   }
 
-  userText(text: string): void {
+  userText(text: string, notEcho: boolean): void {
     if (this.phase === "ended") {
       return;
     }
+    // The page reports what was heard of a sentence before the words that cut it off.
+    this.learnSimilar();
     this.gate.userMessages.push(text);
+    this.gate.latestNotEcho = notEcho;
     this.gate.agentSentences = [...this.said];
     this.consentStands = true;
     this.speakingAt = -Infinity;
@@ -568,6 +586,25 @@ class ContactAgent implements CallAgent {
     this.interruption = undefined;
   }
 
+  /**
+   * The result of the save says that the user was told. That it is saved is the end of the sentence,
+   * so one that was cut off may not have told them.
+   */
+  private noteUnheardSave(): void {
+    const notice = this.savedNotice;
+    if (notice?.end === undefined) {
+      return;
+    }
+    this.savedNotice = undefined;
+    if (!notice.end.complete) {
+      this.lateNotes.push(
+        textBlock(
+          `[The sentence below was cut off, so the user may not know yet that the contact is saved. Tell them in your next reply, also when another note says not to repeat a sentence.\n${crmDataBlock({ cutOff: notice.text })}]`,
+        ),
+      );
+    }
+  }
+
   private abortRequest(): void {
     this.requestSerial += 1;
     this.request?.abort();
@@ -635,6 +672,7 @@ class ContactAgent implements CallAgent {
       this.context.requestEnd(limit);
       return;
     }
+    this.noteUnheardSave();
     // Tool results first, as the API wants them, then the server's notes, then the user's words.
     const results = this.pending.filter((block) => block.type === "tool_result");
     const rest = this.pending.filter((block) => block.type !== "tool_result");
@@ -832,14 +870,24 @@ class ContactAgent implements CallAgent {
     // An action that did not report earlier may still drive the browser: wait for it first.
     await this.stalledTools;
     let changeFailed = false;
+    let notStarted = false;
     for (const use of uses) {
       started.add(use.id);
-      // The form still holds the old values: the user would hear or save those instead.
+      const { name } = use;
+      // The user would hear or save the old values. While a new contact was not started, a change
+      // meant for it would also go to the contact still on the form.
+      const isPointless =
+        (changeFailed && ASKING_TOOLS.has(name)) ||
+        (notStarted && name !== "start_new_contact" && CHANGES_VALUES.has(name));
       const outcome: ToolOutcome =
-        changeFailed && !signal.aborted && ASKING_TOOLS.has(use.name)
+        isPointless && !signal.aborted
           ? { text: CHANGE_FAILED, isError: true }
           : await this.runTool(use, signal);
-      changeFailed ||= outcome.isError === true && CHANGES_VALUES.has(use.name);
+      const isError = outcome.isError === true;
+      changeFailed ||= CHANGES_VALUES.has(name) && (isError || outcome.isPartial === true);
+      if (name === "start_new_contact") {
+        notStarted = isError;
+      }
       results.push({
         type: "tool_result",
         tool_use_id: use.id,
@@ -932,7 +980,7 @@ class ContactAgent implements CallAgent {
 
   private async runTool(use: ToolUse, signal: AbortSignal): Promise<ToolOutcome> {
     if (signal.aborted) {
-      if (CHANGES_VALUES.has(use.name)) {
+      if (FORM_ACTIONS.has(use.name)) {
         this.leftUndone();
       }
       return { text: NOT_EXECUTED };
@@ -1005,7 +1053,7 @@ class ContactAgent implements CallAgent {
     }
     // Before the sentence, which would tell the user that another contact is being created.
     if (call.name === "start_new_contact" && (await this.holdsUnsaved())) {
-      return { text: FORM_NOT_SAVED, isError: true };
+      return { text: this.saveUnconfirmed ? FORM_MAY_BE_STORED : FORM_NOT_SAVED, isError: true };
     }
     if (call.name === "fill_form" || call.name === "start_new_contact") {
       const { emailAddress, phoneNumber } = call.input.fields ?? {};
@@ -1019,7 +1067,7 @@ class ContactAgent implements CallAgent {
       }
     }
     if (!(await this.narrate(call.input.say, signal))) {
-      if (CHANGES_VALUES.has(call.name)) {
+      if (FORM_ACTIONS.has(call.name)) {
         this.leftUndone();
       }
       return { text: NOT_EXECUTED };
@@ -1031,6 +1079,7 @@ class ContactAgent implements CallAgent {
         // What the user heard was about the contact they leave.
         this.heardForm = undefined;
         this.knownSimilar.clear();
+        this.toldSimilar = undefined;
         this.lastReading = undefined;
       }
     }
@@ -1063,6 +1112,7 @@ class ContactAgent implements CallAgent {
     if (!opened.ok) {
       return failed(opened);
     }
+    this.unsavedForm = false;
     if (signal.aborted) {
       return { text: "The Contacts list is open, but no form was opened: the user interrupted." };
     }
@@ -1239,12 +1289,15 @@ class ContactAgent implements CallAgent {
     this.askedAfter = this.gate.userMessages.length;
   }
 
-  /** Asks about a form the user knows. What was said before that is no echo of the answer. */
-  private askAgain(): void {
+  /**
+   * Asks about a form the user knows. An answer can hold the echo of the question, and of what
+   * the agent said right before it: since the user's latest message, or since the sentence given.
+   */
+  private askAgain(agentSentencesBefore = this.gate.agentSentences.length): void {
     this.gate.shown = {
       formVersion: this.gate.formVersion,
       userMessagesBefore: this.gate.userMessages.length,
-      agentSentencesBefore: this.said.length,
+      agentSentencesBefore,
     };
     this.askToSave();
   }
@@ -1275,45 +1328,78 @@ class ContactAgent implements CallAgent {
       this.deps.log("contact_saved", { session: this.context.sessionId, id: outcome.id });
       this.savedName = contactName(outcome.stored) || "you gave me";
       this.formChanged(false);
-      return describeSave(outcome, await this.narrate(savedRecordSentence(outcome.stored), signal));
+      // At once: the next sentence still waits for the end of the one before the save.
+      this.context.port.action(SAVED_ACTION);
+      const told = await this.narrate(savedRecordSentence(outcome.stored), signal);
+      this.savedNotice = told ? this.speech.lastSaid : undefined;
+      return describeSave(outcome, { told, late: this.stalledTools !== undefined });
     }
     if (outcome.reason === "unknown") {
       this.saveUnconfirmed = true;
+      // With an id the browser shows the new record: the form is gone.
+      this.unsavedForm &&= outcome.id === undefined;
       this.deps.log("save_unconfirmed", {
         session: this.context.sessionId,
         ...(outcome.id === undefined ? {} : { id: outcome.id }),
       });
     } else if (outcome.reason === "duplicate") {
-      return describeSave(outcome, await this.askAboutSimilar(outcome.existing ?? [], signal));
+      const told = await this.askAboutSimilar(outcome.existing ?? [], signal);
+      return describeSave(outcome, { told });
     }
-    return describeSave(outcome);
+    // Set only while an action runs on after the call went on without its result.
+    return describeSave(outcome, { late: this.stalledTools !== undefined });
   }
 
   /** Whether the user was told that the CRM has contacts like this one, and asked what to do. */
   private async askAboutSimilar(
-    existing: readonly ContactSummary[],
+    listed: readonly ContactSummary[],
     signal: AbortSignal,
   ): Promise<boolean> {
     await this.previousSentenceEnded(signal);
+    // Naming one the user knows would hide the new one behind "1 more".
+    const existing = listed.filter(({ id }) => !this.knownSimilar.has(id));
     if (existing.length === 0 || signal.aborted) {
       return false;
     }
-    const told = this.say(similarSentence(existing));
+    const sentencesBefore = this.said.length;
+    const knowsOthers = this.knownSimilar.size > 0;
+    const told = this.say(similarSentence(existing, knowsOthers));
+    this.toldSimilar = {
+      sentence: told,
+      heardEnough: similarHeardEnough(existing, knowsOthers),
+      existing,
+    };
     this.reading = told;
     await this.previousSentenceEnded(signal);
     this.reading = undefined;
-    if (heardNothingOf(told)) {
+    if (signal.aborted) {
+      // What was heard of it is reported after the interruption: `learnSimilar` looks then.
       return false;
     }
-    // Cut off by "yes, create it": the user knows, and must not be told again.
+    // Without a report of its end the user may not have heard it.
+    this.learnSimilar();
+    // The name in it can come back as an answer: "Wright" as "right".
+    this.askAgain(sentencesBefore);
+    return true;
+  }
+
+  /** Cut off by "yes, create it" once enough was heard: the user knows, and must not be told again. */
+  private learnSimilar(): void {
+    const told = this.toldSimilar;
+    const end = told?.sentence.end;
+    if (told === undefined || end === undefined) {
+      return;
+    }
+    if (end.complete || end.spoken.startsWith(told.heardEnough)) {
+      this.knowSimilar(told.existing);
+    }
+  }
+
+  private knowSimilar(existing: readonly ContactSummary[]): void {
     for (const { id } of existing) {
       this.knownSimilar.add(id);
     }
-    if (signal.aborted) {
-      return false;
-    }
-    this.askAgain();
-    return true;
+    this.toldSimilar = undefined;
   }
 
   /** A save that throws may have clicked already, so its outcome is not known. */

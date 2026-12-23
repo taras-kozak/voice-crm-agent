@@ -77,7 +77,9 @@ reached without one is a design problem, and the design is changed so a fake can
 
 The real driver against the real CRM is not part of the suite: a hand-made copy of EspoCRM's
 pages would prove little. The browser's own guard is, because it does not depend on EspoCRM: it
-runs in real Chromium against two local servers, a CRM and another site. `pnpm check:live` runs
+runs in real Chromium against two local servers, a CRM and another site. So is the
+driver's answer to the duplicate dialog, on a stand-in page: an interruption at the right moment, or
+a button that cannot be pressed, cannot be arranged on the demo. `pnpm check:live` runs
 the driver against the public demo instead, and `pnpm check:agent` runs typed conversations
 through the real model. Neither runs in the hooks or in CI: one needs the network, the other
 costs tokens.
@@ -93,8 +95,10 @@ is none. Its checks test two different things:
   the first yes must save it.
 - **The Save gate.** The check looks into the CRM, through a login of its own (the third call's
   CRM is in memory): no contact after "Don't save it yet" or in the other calls, one contact
-  after the yes, which the CRM must confirm. The gate looks at no meaning: whether "Don't save it
-  yet" is a yes is the model's to say, so these lines check both.
+  after the yes, which the CRM must confirm. The gate checks only facts: that the user knows the
+  form as it is now, that the quoted message is their latest and no save was tried on it, and that
+  it is not the agent's own voice. Whether that message agrees is the model's to judge, so a model
+  that takes "Don't save it yet" for consent turns these lines red.
 
 Replies only a person can judge are printed and marked `read`. It ends with the timings of every
 turn against the 2-second target and the tokens used, and deletes every contact it saved

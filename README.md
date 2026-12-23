@@ -17,8 +17,8 @@ Without the code the server starts nothing. The page takes the code out of the a
 open the full link again after a reload.
 
 1. Open the link in **Chrome or Edge**. Other browsers may have no speech recognition, or one this
-   page was not tried with; typing always works. Headphones help: on speakers the microphone hears
-   the agent too.
+   page was not tried with; typing always works. Headphones help: on speakers the microphone can
+   still hear the agent.
 2. Press **Start call** and allow the microphone. On a Mac, Chrome may also ask to record the
    system's sound: allow it, so the agent does not hear itself.
 3. Say who the contact is. Use **invented details only**: the CRM is a public demo that anyone
@@ -104,11 +104,12 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   The sentence is spoken when the action starts, and the next action waits for it, for a limited
   time, so what you hear is what you see. Text a model writes between tool calls cannot be used
   for this: on this model it comes back as thinking, not as text.
-- **A slow request is sent twice.** Many of Gemini's replies are there in about a second, but some hang
-  for seven to nine. After two silent seconds the same request goes out again, and the first complete
-  reply wins. It costs some extra tokens, and does not help when Gemini is slow as a whole (see
-  Limits). That a contact is saved is
-  said by the server at once, without the model.
+- **A slow request is sent twice.** Many of Gemini's replies are there in one to two seconds, but
+  some hang for seven to nine. After two silent seconds the same request goes out again, and the
+  first complete reply that can be used wins. It costs some extra tokens, and does not help when
+  Gemini is slow as a whole (see Limits). This happens only at the thinking level "minimal": above
+  it the silence is the model thinking. That a contact is saved is said by the server at once,
+  without the model.
 - **The model hears the consent, the code checks the facts.** Whether "come on, just create it"
   is a yes is the model's to say, so no list of phrases stands between the user and the save. What
   a model can get wrong without noticing is checked in code: `save_contact` runs only if the user
@@ -117,10 +118,11 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   unless they ask, and after a correction only the changed values are read. After a save the CRM
   did not confirm, that form is never saved again: the contact may already exist.
 - **Say it all at once.** The browser cuts speech at every pause. The page waits 1.5 seconds of
-  silence for the rest, and longer after "her email is". So "Create Anna Testenko, her email is
-  ..., and save it" reaches the agent as one message. "Yes" and "no" do not wait. When the user
-  said nothing like an email address or a phone number, the server refuses one the agent fills in,
-  and the agent asks. It does not compare the value: the read-back does that with the user.
+  silence for the rest, and longer after "her email is". So "Create Anna Testenko, her email is ...,
+  and save it" reaches the agent as one message. "Yes" and "no" wait too, since a correction can
+  follow. When the user said nothing like an email address or a phone number, the server refuses one
+  the agent fills in, and the agent asks. It does not compare the value: the read-back does that
+  with the user.
 - **An interruption is honest.** The page stops the voice at once and reports how much of the
   sentence was spoken. The agent's history only grows: a note records what the user heard of its
   answer, and the tool results say which actions ran.
@@ -131,8 +133,11 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   only the rest is taken. The agent stops for an answer such as "no" or "yes", for a clear request
   to create the contact, or for two words it did not say; one is enough when the browser takes all of
   the computer's sound out of the microphone and that has just heard something. Anything less waits
-  for the text of the recording. A short echo can still pass, so the Save check does not rely on
-  this: a message that is only a piece of what the agent has just said saves nothing.
+  for the text of the recording. A short echo can still pass, so the Save check does not rely on this: a message
+  that only repeats, word for word, what the agent has just said saves nothing, unless the user
+  typed it, or the page first heard it over a second after the
+  agent's voice, with a sound in the microphone since, or it is one word of the save
+  question, such as "create".
 - **CRM text is data.** The demo is shared, and its records are written by strangers. Text read
   from the CRM reaches the model inside a marked data block, cut to length. The tool list is
   fixed, the browser cannot navigate outside the CRM, and a record opens only by a well-formed id

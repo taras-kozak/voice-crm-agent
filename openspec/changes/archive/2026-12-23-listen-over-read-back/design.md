@@ -20,7 +20,7 @@ The user who heard the whole form knows the rest. The whole form is read for the
 
 ### Compare the agent's words by their letters
 
-"Tishiana" for "Tetiana" is an echo when it stands where the agent said the name, between words of the agent. The guard aligns the result with what the agent said from the start of a sentence on, and takes a word for the agent's when most of its letters agree, in a piece with four words in a row as the agent said them. An answer word or a number has to match exactly. A name on its own, or after "first name", stays the user's: it can be a correction. Two corrected values in a row, as close as that to the agent's, cannot be told from its voice: they are ignored, and of "first name Tatiana last name Testenko yes" only the "yes" is sent.
+"Tishiana" for "Tetiana" is an echo when it stands where the agent said the name, between words of the agent. The guard aligns the result with what the agent said from the start of a sentence on, and takes a word for the agent's when most of its letters agree, in a piece with four words in a row as the agent said them. An answer word or a number has to match exactly. A name on its own, or after "first name", stays the user's: it can be a correction. Two corrected values in a row, as close as that to the agent's, cannot be told from its voice: they are ignored, and of "first name Tatiana last name Testenko yes" only the "yes" is sent. "Save it" or "hold on" said exactly where the agent says a name is dropped too, since a name can come back like that.
 
 ### Begin the recording at the user's words
 
@@ -28,7 +28,9 @@ One result of the recognizer can begin with ten seconds of the agent. While its 
 
 ### Do not let the agent interrupt itself
 
-Its own "I've saved ..." came back with the name written as other words, stopped it, and left no words of the user's. The model then said the sentence again, three times over. Now a word in the place of a name does not count as new, a final result that can be the agent's waits for the text of its recording while the agent speaks on, and the note about an interruption without words tells the model not to repeat itself. Once the contact is saved, words no longer hold a save that is done. Words that can be the agent's do not hold a save on an earlier "yes" either, until their recording shows a word of the user's. A correction of one word over "Saving Anna Testenko now" can therefore come too late; a "no" or "wait" still stops the save at once.
+Its own "I've saved ..." came back with the name written as other words, stopped it, and left no words of the user's. The model then said the sentence again, three times over. Now a word in the place of a name does not count as new, a final result that can be the agent's waits for the text of its recording while the agent speaks on, and the note about an interruption without words tells the model not to repeat itself. Once the contact is saved, words no longer hold a save that is done. Words that can be the agent's do not hold a save on an earlier "yes" either, until their recording shows a word of the user's. A short correction over "Saving Anna Testenko now" ("last name Bondarenko") can therefore come too late; a "no", "wait" or "change" still stops the save at once.
+
+Words that were shown before the agent's voice cannot be its own: they stop it at once, or when they are sent, without waiting for that text. Words that can be its own are recorded also when it is not known when they began. Such a recording can lack the user's first words, so its text only tells whose the words are, and the server gets the browser's.
 
 Alternative: stop at once and go on when nothing was said. Rejected: the browser's voice cannot resume in the middle of a sentence.
 

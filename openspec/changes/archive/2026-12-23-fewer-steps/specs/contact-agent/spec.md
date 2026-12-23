@@ -2,7 +2,7 @@
 
 ### Requirement: New contact in one step
 
-`start_new_contact` SHALL take the contact's details the user has given so far, and SHALL open the Contacts list, open an empty form and type those details, without a request to the model in between, since the user waits in silence for each. The page SHALL get the opened form and the filled fields as two actions. A call with details SHALL be refused unless it holds both the first and the last name, each empty when the user has not said it; an empty one SHALL NOT be typed. When the form on the screen holds values that are not saved, it SHALL open nothing, SHALL leave them as they are and SHALL NOT say its sentence. The `tool_result` SHALL then name `fill_form` for the same contact, and `open_contacts`, which discards the form, for another one once the user agreed. An empty form, or one the browser has left, SHALL NOT stop it. The model SHALL be told to ask for every action it can already decide on in one reply.
+`start_new_contact` SHALL take the contact's details the user has given so far, and SHALL open the Contacts list, open an empty form and type those details, without a request to the model in between, since the user waits in silence for each. The page SHALL get the opened form and the filled fields as two actions. A call with details SHALL be refused unless it holds both the first and the last name, each empty when the user has not said it; an empty one SHALL NOT be typed. When the form on the screen holds values that are not saved, it SHALL open nothing, SHALL leave them as they are and SHALL NOT say its sentence. The `tool_result` SHALL then name `fill_form` for the same contact, and `open_contacts`, which discards the form, for another one once the user agreed. After a save that nothing confirmed it SHALL say instead that the contact may be stored. An empty form, or one the browser has left, SHALL NOT stop it. The model SHALL be told to ask for every action it can already decide on in one reply.
 
 #### Scenario: Name in the first words
 
@@ -24,14 +24,19 @@
 - **WHEN** the user interrupted after the form had opened and before its first field was typed, and the model calls `start_new_contact` again
 - **THEN** the form is opened and filled
 
-### Requirement: No read-back or save after a failed change
+### Requirement: Failed change stops what depends on it
 
-When `start_new_contact`, `fill_form`, `select_account` or `clear_account` did not succeed, the agent SHALL NOT run a `read_back` or a `save_contact` that follows it in the same reply, since the form does not hold what the user asked for. Their `tool_result` SHALL say why.
+When `start_new_contact`, `fill_form`, `select_account` or `clear_account` did not succeed, the agent SHALL NOT run a `read_back` or a `save_contact` that follows it in the same reply, since the form does not hold what the user asked for. A field that was not filled and an account that was not linked count as no success. After a `start_new_contact` that returned an error, and until one in the same reply starts the contact, the agent SHALL NOT run a `fill_form`, `select_account` or `clear_account` of that reply either: they would change the contact still on the form. Their `tool_result` SHALL say why.
 
 #### Scenario: Refused correction, then a save
 
 - **WHEN** the form holds "Kovalenko", the user says "No, it's Testenko, and save it", and the reply holds a `fill_form` that is refused and a `save_contact`
 - **THEN** nothing is saved, and the model gets both results
+
+#### Scenario: Details of a contact that was not started
+
+- **WHEN** the form holds "Kovalenko", not saved, and the reply holds a `start_new_contact` for "Bondar" and a `select_account`
+- **THEN** no account is linked to "Kovalenko"
 
 ### Requirement: A reply waits while the user goes on speaking
 
@@ -70,7 +75,7 @@ Neither `fill_form` nor `start_new_contact` SHALL type an email address when no 
 
 ### Requirement: Interruption before and after Save
 
-The agent SHALL cancel a save when the interruption arrives before the driver clicks Save, and SHALL let a save finish once Save was clicked. When Save was clicked and the CRM did not confirm the save, the `tool_result` SHALL say that the contact may be saved and must not be saved again, and nothing SHALL tell the user it was not saved. As soon as the CRM confirmed a save, the server SHALL tell the user itself that the contact is saved, by the stored name, without waiting for the model, and the `tool_result` SHALL say that they were told. After a save the agent SHALL NOT claim it can change the saved record; this change has no edit action. The CRM shows the new record by itself after a save: the `tool_result` SHALL say so and that another contact starts with `start_new_contact`, and the agent SHALL ask whether to add another contact, and offer neither to open that record nor to edit it.
+The agent SHALL cancel a save when the interruption arrives before the driver clicks Save, and SHALL let a save finish once Save was clicked. When Save was clicked and the CRM did not confirm the save, the `tool_result` SHALL say that the contact may be saved and must not be saved again, and nothing SHALL tell the user it was not saved. As soon as the CRM confirmed a save, the server SHALL tell the user itself that the contact is saved, by the stored name, without waiting for the model, and the `tool_result` SHALL say that they were told. When that sentence was cut off, the next request SHALL tell the model that the user may not know of the save yet. The page SHALL show the save before that sentence. When the user interrupted before that sentence began, the server SHALL NOT speak it: the `tool_result`, or the later note of a save that did not report in time, SHALL NOT say that they were told, and the agent tells them. After a save the agent SHALL NOT claim it can change the saved record; this change has no edit action. The CRM shows the new record by itself after a save: the `tool_result` SHALL say so and that another contact starts with `start_new_contact`, unless it arrives late, as a note, since later actions may have moved the browser on, and the agent SHALL ask whether to add another contact, and offer neither to open that record nor to edit it.
 
 #### Scenario: Interrupted before the click
 
@@ -86,6 +91,21 @@ The agent SHALL cancel a save when the interruption arrives before the driver cl
 
 - **WHEN** the CRM confirmed the save and the model takes seconds to reply
 - **THEN** the user has already heard that the contact is saved, and the model's reply does not have to say it
+
+#### Scenario: News of the save cut off
+
+- **WHEN** the user interrupts the sentence that the contact is saved before its end
+- **THEN** the next request says that they may not know it, so the agent tells them
+
+#### Scenario: The question after a save
+
+- **WHEN** a contact was saved
+- **THEN** the `tool_result` says the browser is at the saved record, and the agent asks whether to add another contact without offering to open or edit that record
+
+#### Scenario: A save that reports late
+
+- **WHEN** the user interrupts after Save was clicked, the save does not report in time, and its result arrives after a new form was opened
+- **THEN** the note tells of the save and the stored values, and does not say where the next contact starts
 
 #### Scenario: Another contact after a save
 
