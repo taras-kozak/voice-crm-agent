@@ -18,7 +18,7 @@ Words that come before the user heard anything of the answer to their last messa
 
 #### Scenario: Answer played after it was stopped
 
-- **WHEN** the page reports an interruption with nothing spoken while the reply is on its way to it, plays the reply "What is the first name?", and the user says "Olha"
+- **WHEN** the page reports an interruption with nothing spoken while the reply is on its way to it, plays the reply "What is the first name?", and the user says "Olha" before the wait for their words ends
 - **THEN** the next request holds "Olha" as an interruption with that question as heard, and not as going on from the last message
 
 #### Scenario: Correction after a part of the answer

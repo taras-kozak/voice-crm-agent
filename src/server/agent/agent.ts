@@ -415,6 +415,9 @@ class ContactAgent implements CallAgent {
     }
     if (this.unheard === sentence && !heardNothingOf(sentence)) {
       this.isAnswering = false;
+      if (this.finalReply !== undefined) {
+        this.finalReply.isAnswer = false;
+      }
       if (this.interruption !== undefined) {
         this.interrupted(complete ? sentence.text : spoken, approximate).isGoingOn = false;
       }

@@ -7,6 +7,7 @@ import {
   type TestServerOptions,
 } from "../testing/harness.ts";
 import { GeminiApiError } from "../model-api.ts";
+import type { ClientMessage } from "../protocol.ts";
 import { calls, HeldReply, replies, ScriptedModel, toolUse } from "../testing/scripted-model.ts";
 import { WENT_ON } from "./agent.ts";
 import { CRM_DATA_TAG } from "./crm-text.ts";
@@ -73,6 +74,11 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+/** The page stopped this sentence before its first word. */
+function notHeard(id: string): ClientMessage {
+  return { type: "speech_done", id, complete: false, spoken: "", approximate: false };
 }
 
 function lastMessage(request: HistoryMessage[] | undefined): HistoryMessage {
@@ -338,6 +344,81 @@ describe("Given a call that has just opened", () => {
       const next = textOf(lastMessage(model.requests[1]));
       expect(next).toContain(question);
       expect(next).not.toContain(WENT_ON);
+    });
+
+    it("then they go on when the page reports that nothing of that answer was heard", async () => {
+      const model = new ScriptedModel(replies("What is the first name?"), replies("Okay."));
+      const { page, say, requestNumber } = await openCall(model, { manualSpeech: true });
+      say("The last name is Testenko");
+      const answer = await page.sentence(2);
+
+      page.send({ type: "interrupt", spoken: "", approximate: false });
+      page.send(notHeard(answer.id));
+      say(LATER);
+      await requestNumber(2);
+
+      expect(textOf(lastMessage(model.requests[1]))).toContain(WENT_ON);
+    });
+
+    it("then an answer played late does not close the message that came after it", async () => {
+      const held = new HeldReply(replies("And the first name?"));
+      const model = new ScriptedModel(replies("What is the name?"), held, replies("Okay."));
+      const { page, say, requestNumber } = await openCall(model, { manualSpeech: true });
+      say("Create a contact");
+      const answer = await page.sentence(2);
+      page.send({ type: "interrupt", spoken: "", approximate: false });
+      say("The last name is Testenko");
+      await requestNumber(2);
+
+      page.heard(answer.id);
+      say(LATER);
+      await requestNumber(3);
+
+      expect(textOf(lastMessage(model.requests[2]))).toContain(WENT_ON);
+    });
+
+    it("then they do not when that answer was played after the wait for words", async () => {
+      const held = new HeldReply(replies("Are you there?"));
+      const model = new ScriptedModel(replies("What is the first name?"), held, replies("Okay."));
+      const { page, say, requestNumber } = await openCall(model, {
+        manualSpeech: true,
+        agentTiming: { noWordsMs: 20 },
+      });
+      say("The last name is Testenko");
+      const answer = await page.sentence(2);
+      page.send({ type: "interrupt", spoken: "", approximate: false });
+      await requestNumber(2);
+
+      page.heard(answer.id);
+      say("Olha");
+      await requestNumber(3);
+
+      expect(textOf(lastMessage(model.requests[2]))).not.toContain(WENT_ON);
+    });
+
+    it("then they do not when the next answer, stopped unheard, waited for the one played", async () => {
+      const model = new ScriptedModel(
+        replies("What is the first name?"),
+        replies("Are you there?"),
+        replies("Okay."),
+      );
+      const { page, say, requestNumber } = await openCall(model, {
+        manualSpeech: true,
+        agentTiming: { noWordsMs: 20 },
+      });
+      say("The last name is Testenko");
+      const answer = await page.sentence(2);
+      page.send({ type: "interrupt", spoken: "", approximate: false });
+      await requestNumber(2);
+      await wait(30);
+      page.heard(answer.id);
+      await page.sentence(3);
+
+      page.send({ type: "interrupt", spoken: "", approximate: false });
+      say("Olha");
+      await requestNumber(3);
+
+      expect(textOf(lastMessage(model.requests[2]))).not.toContain(WENT_ON);
     });
 
     it("then they go on when an action that says nothing was still running", async () => {
