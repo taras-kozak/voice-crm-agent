@@ -100,17 +100,17 @@ async function sendPatiently(
   signal: AbortSignal,
   onRetry: () => void,
 ) {
-  for (const [tries, pause] of RETRY_PAUSES_MS.entries()) {
+  let lostConnection = false;
+  for (const pause of RETRY_PAUSES_MS) {
     try {
       return await send(url, key, { ...init, signal });
     } catch (error) {
-      const passing =
-        error instanceof GeminiApiError
-          ? RETRIED.has(error.status)
-          : tries === 0 && !signal.aborted;
+      const answered = error instanceof GeminiApiError;
+      const passing = answered ? RETRIED.has(error.status) : !lostConnection && !signal.aborted;
       if (!passing) {
         throw error;
       }
+      lostConnection ||= !answered;
     }
     await sleep(pause, undefined, { signal });
     onRetry();

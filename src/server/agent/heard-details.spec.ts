@@ -103,6 +103,8 @@ describe("questionsValues", () => {
     "That's correct",
     "Yes, everything is correct, thanks",
     "Correct, please save",
+    "Please create the contract",
+    "Please create the contacts",
   ])("takes %j for no doubt", (said) => {
     expect(questionsValues(said)).toBe(false);
   });
