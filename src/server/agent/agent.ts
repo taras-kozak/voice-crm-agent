@@ -27,6 +27,7 @@ import {
   OPENED_FORM_ACTION,
   readBackSentence,
   SAVE_QUESTION,
+  savedRecordSentence,
   similarSentence,
 } from "./read-back.ts";
 import { checkSave, type SaveGateState } from "./save-gate.ts";
@@ -627,13 +628,14 @@ class ContactAgent implements CallAgent {
     requestedAt: number,
     outcome: "replied" | "failed" | "stopped",
   ): void {
-    const { retries, thinkingTokens } = request.effortSoFar();
+    const { retries, thinkingTokens, copy } = request.effortSoFar();
     this.deps.log("model_request", {
       session: this.context.sessionId,
       outcome,
       ms: Date.now() - requestedAt,
       retries,
       ...(thinkingTokens === undefined ? {} : { thinkingTokens }),
+      ...(copy === undefined ? {} : { copy }),
     });
   }
 
@@ -1157,7 +1159,9 @@ class ContactAgent implements CallAgent {
       this.deps.log("contact_saved", { session: this.context.sessionId, id: outcome.id });
       this.savedName = contactName(outcome.stored) || "you gave me";
       this.formChanged(false);
-    } else if (outcome.reason === "unknown") {
+      return describeSave(outcome, await this.narrate(savedRecordSentence(outcome.stored), signal));
+    }
+    if (outcome.reason === "unknown") {
       this.saveUnconfirmed = true;
       this.deps.log("save_unconfirmed", {
         session: this.context.sessionId,

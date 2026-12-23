@@ -6,6 +6,7 @@ import {
   isEmptyForm,
   isFormOpenAfter,
   readBackSentence,
+  savedRecordSentence,
   similarSentence,
 } from "./read-back.ts";
 
@@ -59,6 +60,12 @@ describe("changesSentence", () => {
     expect(changesSentence(now, form({ firstName: "Anna", lastName: "Kovalenko" }))).toBe(
       undefined,
     );
+  });
+});
+
+describe("savedRecordSentence", () => {
+  it("names the contact by whatever name was stored", () => {
+    expect(savedRecordSentence(form({ lastName: "Testenko" }))).toMatch(/^Testenko /);
   });
 });
 

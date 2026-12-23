@@ -1,6 +1,7 @@
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { text } from "node:stream/consumers";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -34,8 +35,8 @@ interface ApiRequest {
 /** One answer: an error with its status and reason, or the pieces of a streamed reply. */
 type Answer =
   | { status: number; type: string; reason?: string }
-  /** `tail` is sent as it is, after the pieces. */
-  | { chunks: object[]; staysOpen?: boolean; tail?: string }
+  /** `tail` is sent as it is, after the pieces. `afterMs`: how long the API is silent first. */
+  | { chunks: object[]; staysOpen?: boolean; tail?: string; afterMs?: number }
   /** A whole body, as the Interactions API answers. */
   | { status: number; json: unknown }
   | { drops: true }
@@ -49,7 +50,7 @@ let server: TestServer | undefined;
 async function givenApi(...answers: Answer[]): Promise<{ url: string; requests: ApiRequest[] }> {
   const requests: ApiRequest[] = [];
   api = createServer((request, response) => {
-    void text(request).then((body) => {
+    void text(request).then(async (body) => {
       const answer = answers[Math.min(requests.length, answers.length - 1)];
       const seen: ApiRequest = {
         method: request.method,
@@ -88,6 +89,9 @@ async function givenApi(...answers: Answer[]): Promise<{ url: string; requests: 
         const error = { code: status, message: API_ERROR_TEXT, status: type, details };
         response.end(JSON.stringify(status === 200 ? { models: [] } : { error }));
         return;
+      }
+      if (answer.afterMs !== undefined) {
+        await sleep(answer.afterMs);
       }
       response.writeHead(200, { "Content-Type": "text/event-stream" });
       // Cut in the middle of events and characters, as a network may.
@@ -315,6 +319,58 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       expect(logged).toMatchObject({ outcome: "failed", retries: 3 });
       expect(logged?.["thinkingTokens"]).toBeUndefined();
       expect(logged?.["ms"]).toBeGreaterThanOrEqual(4900);
+    }, 15_000);
+  });
+
+  describe("when it leaves the request without an answer", () => {
+    it("then the same request goes out once more, and the user hears the reply to that one", async () => {
+      const { url, requests } = await givenApi(
+        { silent: true },
+        { chunks: [piece([{ text: "Hi" }], "STOP", 30)] },
+      );
+
+      const logged = await loggedRequest(url);
+
+      expect(logged).toMatchObject({ outcome: "replied", retries: 0, copy: "answered" });
+      expect(requests).toHaveLength(2);
+      expect(requests[1]?.body).toEqual(requests[0]?.body);
+      await vi.waitFor(() => {
+        expect(requests[0]?.closed).toBe(true);
+      });
+    }, 15_000);
+  });
+
+  describe("when the copy of a slow request is refused", () => {
+    it("then the reply to the first request still counts", async () => {
+      const { url, requests } = await givenApi(
+        { chunks: [piece([{ text: "Hi" }], "STOP", 30)], afterMs: 2600 },
+        { status: 429, type: "RESOURCE_EXHAUSTED" },
+      );
+
+      const reply = await modelAt(url).request([QUESTION]).reply;
+
+      expect(requests).toHaveLength(2);
+      expect(reply.content).toContainEqual({ type: "text", text: "Hi" });
+      // Both requests may be billed, and only one reported what it used.
+      expect(reply.tokens).toBe(60);
+    }, 15_000);
+  });
+
+  describe("when a reply began but takes long to end", () => {
+    it("then no copy is sent", async () => {
+      const { url, requests } = await givenApi({
+        chunks: [piece([{ text: "Hi" }])],
+        staysOpen: true,
+      });
+
+      const open = modelAt(url).request([QUESTION]);
+      const outcome = outcomeOf(open.reply);
+      await sleep(2400);
+      const sent = requests.length;
+      open.abort();
+      await outcome;
+
+      expect(sent).toBe(1);
     }, 15_000);
   });
 

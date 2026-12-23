@@ -15,6 +15,7 @@ import { NOT_EXECUTED } from "./tool-results.ts";
 
 const SAY = "I'm doing that now.";
 const ANNA = { firstName: "Anna", lastName: "Kovalenko" };
+const FULL_NAME = `${ANNA.firstName} ${ANNA.lastName}`;
 const PETRO = { firstName: "Petro", lastName: "Bondar" };
 type Action = readonly [name: string, input: unknown];
 /** Two account actions that leave a form without an account as it was. */
@@ -23,6 +24,11 @@ const CLEAR_ACCOUNT: Action = ["clear_account", { say: SAY }];
 const VISITOR_KEY = "sk-ant-visitor-key-for-this-test-only";
 
 let server: TestServer | undefined;
+
+/** Whether the agent read the form: it names each value by itself, and a saved contact in full. */
+function isReading(text: string): boolean {
+  return text.includes(ANNA.lastName) && !text.includes(FULL_NAME);
+}
 
 type Crm = Awaited<ReturnType<typeof openCall>>["crm"];
 
@@ -1094,6 +1100,26 @@ describe("Given a form that was read back to the user", () => {
       expect(String(result?.["content"])).toContain(crm.saved[0]?.id);
     });
 
+    it("then the user hears so before the model is asked, and the model is told not to repeat it", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes" })),
+        new HeldReply(replies("Anyone else?")),
+      );
+      const { crm, say, page, requestNumber } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      await page.sentence(3);
+      await wait(10);
+
+      say("Yes");
+      await requestNumber(3);
+
+      expect(page.said().at(-1)?.text).toContain(FULL_NAME);
+      const [result] = resultsOf(lastMessage(model.requests[2]));
+      expect(toldBeforeData(String(result?.["content"]))).toContain("do not say that again");
+    });
+
     it("then the model learns where the next contact starts, since the browser left the list", async () => {
       const { result } = await answerAndSave("Yes, save it", "Yes, save it");
 
@@ -1593,14 +1619,14 @@ describe("Given a form that was read back to the user", () => {
     it("then only the question is asked again, and a yes to it saves", async () => {
       const { crm, said } = await readTwice({}, 4);
 
-      expect(said.filter((text) => text.includes(ANNA.lastName))).toHaveLength(1);
+      expect(said.filter(isReading)).toHaveLength(1);
       expect(crm.saved).toHaveLength(1);
     });
 
     it("then all of it is read again when the user asked to hear it", async () => {
       const { said } = await readTwice({ whole_form_again: true }, 5);
 
-      expect(said.filter((text) => text.includes(ANNA.lastName))).toHaveLength(2);
+      expect(said.filter(isReading)).toHaveLength(2);
     });
   });
 
@@ -2302,7 +2328,7 @@ describe("Given a read-back that is being spoken", () => {
       await requestNumber(3);
 
       expect(crm.saved).toHaveLength(1);
-      expect(page.said().filter(({ text }) => text.includes(ANNA.lastName))).toHaveLength(1);
+      expect(page.said().filter(({ text }) => isReading(text))).toHaveLength(1);
     });
   });
 

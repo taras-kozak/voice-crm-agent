@@ -97,6 +97,12 @@ export function similarSentence(existing: readonly ContactSummary[]): string {
   return `The CRM already has ${named}${email === "" ? "" : ` with the email ${email}`}${more}.`;
 }
 
+/** Said as soon as the CRM stored the contact, without waiting for the model. */
+export function savedRecordSentence(stored: ContactSnapshot): string {
+  const name = spoken(`${stored.fields.firstName} ${stored.fields.lastName}`);
+  return `${name === "" ? "The contact" : name} is saved.`;
+}
+
 /** Empty fields are left out; an empty form is said to be empty. */
 export function readBackSentence(form: ContactSnapshot): string {
   const parts = valuesOf(form)

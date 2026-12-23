@@ -137,22 +137,30 @@ export function describeContacts(contacts: ContactSummary[], total: number): Too
 }
 
 /** EspoCRM goes from the saved form to the new record by itself. */
+const SAVED_AND_TOLD =
+  "Saved, and the user was just told that the contact is saved: do not say that again.";
 const RECORD_SHOWN =
   "The browser already shows the saved record: do not offer to open it. Another contact starts with open_contacts.";
 
-/** `askedAnyway`: the server told the user of the similar contact and asked its save question. */
-export function describeSave(outcome: SaveOutcome, askedAnyway = false): ToolOutcome {
+/**
+ * `told`: the server itself told the user, that the contact is saved or that the CRM has a similar
+ * one (and then asked its save question).
+ */
+export function describeSave(outcome: SaveOutcome, told = false): ToolOutcome {
   if (outcome.ok) {
     const differs = outcome.differences.length > 0;
     const note = differs
       ? "Some values were stored differently from the form: tell the user the stored values."
       : "The stored values match the form.";
     return {
-      text: withData(`Saved. ${note} ${RECORD_SHOWN} The stored record:`, {
-        id: outcome.id,
-        stored: filledOf(outcome.stored),
-        differences: outcome.differences,
-      }),
+      text: withData(
+        `${told ? SAVED_AND_TOLD : "Saved."} ${note} ${RECORD_SHOWN} The stored record:`,
+        {
+          id: outcome.id,
+          stored: filledOf(outcome.stored),
+          differences: outcome.differences,
+        },
+      ),
       action: SAVED_ACTION,
     };
   }
@@ -162,7 +170,7 @@ export function describeSave(outcome: SaveOutcome, askedAnyway = false): ToolOut
   if (outcome.reason === "duplicate") {
     return {
       text: withData(
-        askedAnyway
+        told
           ? `Not saved yet: the CRM warns that a similar contact exists. The user was told so and asked "${SAVE_QUESTION}". When they agree, call save_contact with their words: it then creates the contact beside the existing one. When they want the existing one, open it with open_record. The existing contacts:`
           : "Not saved: the CRM warns that a similar contact may already exist. The user may not have heard that. Deal with what they said first; if they still want the contact saved, call save_contact again. The existing contacts:",
         { existing: outcome.existing ?? [] },
