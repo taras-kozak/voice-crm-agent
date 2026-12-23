@@ -12,7 +12,6 @@ import {
   withoutNextSentences,
   type AgentSpeech,
 } from "./echo-guard.ts";
-import { asksToSave, permits } from "./request-words.ts";
 
 function speaking(sentence: string): AgentSpeech {
   return { speaking: sentence, ended: [] };
@@ -309,7 +308,7 @@ describe("when one result holds the agent's voice and the user's", () => {
     "never mind shall I create this contact okay",
     // "Email" is in the read-back, but not before the question.
     "email shall I create this contact yes",
-  ])("never leaves permission to save of %j", (result) => {
+  ])("sends all the words of %j to the model", (result) => {
     const sent = userWords(result, {
       speaking: undefined,
       ended: [
@@ -318,7 +317,7 @@ describe("when one result holds the agent's voice and the user's", () => {
       ],
     });
 
-    expect(permits(sent) || asksToSave(sent)).toBe(false);
+    expect(sent).toBe(result);
   });
 
   it("keeps a 'no' said before the question together with what follows it", () => {

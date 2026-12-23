@@ -40,6 +40,7 @@ describe("checkSave", () => {
     ["Yes — save it!", "yes save it"],
     ["O.K, it's fine", "OK, its fine"],
     ["O.K.", "OK"],
+    ["I love you create a contact.", "You can create the contact"],
   ])("takes for a quote of %j also %j, which tidies it up", (said, quote) => {
     expect(reasonFor(afterReading([said]), quote)).toBe("allowed");
   });
@@ -73,11 +74,12 @@ describe("checkSave", () => {
       },
     );
 
-    it("refuses the end of the values together with the question", () => {
-      const said = "Germany. Shall I create this contact?";
-      const state = afterReading([said], ["Country: Germany.", SAVE_QUESTION]);
-
-      expect(reasonFor(state, said)).toBe("own_words");
+    it.each([
+      ["Germany. Shall I create this contact?", "Country: Germany."],
+      // A name that sounds like a word of consent, written down as the name it is.
+      ["Wright. Shall I create this contact?", "Last name: Wright."],
+    ])("refuses %j, the end of %j together with the question", (said, sentence) => {
+      expect(reasonFor(afterReading([said], [sentence, SAVE_QUESTION]), said)).toBe("own_words");
     });
 
     it("allows the words of the question when the user typed them", () => {
@@ -89,6 +91,7 @@ describe("checkSave", () => {
     it.each([
       ["save it", "Description: Save it for May."],
       ["Okay", "Description: OK."],
+      ["thats fine", "Description: That's fine."],
       // Names the recognizer writes as the word of consent they sound like.
       ["Right", "Last name: Cartwright."],
       ["Sure", "Street: 5 Shore Road."],
