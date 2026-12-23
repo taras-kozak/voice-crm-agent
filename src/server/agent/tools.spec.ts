@@ -167,7 +167,9 @@ describe("TOOL_DEFINITIONS", () => {
         return !parseToolCall(name, input).ok;
       });
 
-      expect(new Set(schema["required"] as string[]), name).toEqual(new Set(refusedWithout));
+      expect(new Set((schema["required"] ?? []) as string[]), name).toEqual(
+        new Set(refusedWithout),
+      );
     }
   });
 

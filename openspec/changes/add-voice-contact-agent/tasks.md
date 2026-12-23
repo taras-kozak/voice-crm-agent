@@ -37,7 +37,7 @@ The agent check (`pnpm check:agent`) is archived as `2026-12-21-add-voice-contac
 
 Done and archived in two slices. `2026-12-21-add-voice-contact-agent-voice-speech`: speech output. `2026-12-21-add-voice-contact-agent-voice-recognition`: speech recognition, barge-in by voice, the echo guard and the microphone control. The echo guard's share of words that counts as "mostly" (0.7) is the spike page's default and its one-second tail a choice of that slice; neither they nor the two numbers for results that span several sentences (ten seconds, four words in a row) are measured until task 1.4 sets them.
 
-- [ ] 5.7 Run the reviewer scenarios by voice in Chrome, on speakers and on headphones (create and open the record, correct a name before Save, correct it while the agent types in silence, say "wait" as the cursor reaches Save, ask a question halfway, cough over the agent), measure the time from the user's last word to audible speech, and attach a recording to the PR
+- [ ] 5.7 Run the reviewer scenarios by voice in Chrome, on speakers and on headphones (create two contacts in one call, correct a name before Save, correct it while the agent types in silence, say "wait" as the cursor reaches Save, ask a question halfway, cough over the agent), measure the time from the user's last word to audible speech, and attach a recording to the PR
 
 ## 6. Documents, packaging and the reviewers' link
 

@@ -229,6 +229,8 @@ describe("asksToSave", () => {
     "I want to create the contact",
     "Correct, everything looks good, save it",
     "Everything is correct and you can save it",
+    "Yes, it is ready to save. Please save it.",
+    "Yes, correct. Everything good, create it.",
   ])("takes %j for a request", (said) => {
     expect(asksToSave(said)).toBe(true);
   });
@@ -254,6 +256,9 @@ describe("asksToSave", () => {
     "So correct and save it",
     "Correct, please, and save it",
     "So this is ready to save",
+    "The contact is ready to save",
+    "It looks ready to create",
+    "I would like to approve the contact, then create it",
     "Would it save",
     "Well, is it ready to save",
     "Correct everything and save it",

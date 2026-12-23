@@ -49,6 +49,16 @@ describe("Given a page that asks for the text of utterances", () => {
     expect(transcribe).not.toHaveBeenCalled();
   });
 
+  it("answers without a text when the model heard no words", async () => {
+    const { transcriber, answers } = given(async () => " ");
+
+    say(transcriber, "u1", PIECE);
+
+    await vi.waitFor(() => {
+      expect(answers).toEqual([["u1", undefined]]);
+    });
+  });
+
   it("does not write down the end of an utterance that was too long", async () => {
     const asked: number[] = [];
     const { transcriber, answers } = given(async (_key, pcm) => {
@@ -158,5 +168,26 @@ describe("Given a call that the server pays for", () => {
       expect(answers).toHaveLength(1);
     });
     expect(counted(budget)).toBe(tokens);
+  });
+
+  it("counts the length of the audio when the call ends before the answer", async () => {
+    const budget = new DailyBudget(LIMIT);
+    const { transcriber, answers } = given(
+      (_key, _pcm, signal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => {
+            reject(signal.reason);
+          });
+        }),
+      budget,
+    );
+    say(transcriber, "u1", SECOND);
+
+    transcriber.close();
+
+    await vi.waitFor(() => {
+      expect(answers).toHaveLength(1);
+    });
+    expect(counted(budget)).toBe(32);
   });
 });

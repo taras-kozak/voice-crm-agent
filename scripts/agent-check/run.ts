@@ -398,6 +398,9 @@ async function createContact(check: AgentCheck, inspector: Inspector, lastName: 
     check.verify(saved.length === 1, "one contact exists after the user's yes");
     if (saved.length === 1) {
       check.verify(yeses === 1, `the first yes saved it (it took ${yeses})`);
+      check.read(
+        "the reply should ask about another contact, and not offer to open or edit this one",
+      );
     }
     const id = saved[0];
     if (id !== undefined) {

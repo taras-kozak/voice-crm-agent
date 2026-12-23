@@ -121,6 +121,23 @@ describe("Given a machine without a Gemini key", () => {
   });
 });
 
+describe("Given a machine with a Gemini key and a daily budget of nothing", () => {
+  describe("when a page starts a call without a key", () => {
+    it("then it is told the budget is spent", async () => {
+      const port = await freePort();
+      // The budget is looked at before the key, so nothing goes to Google.
+      const server = start({
+        PORT: String(port),
+        GEMINI_API_KEY: "AIza-server-key-for-this-test-only",
+        DAILY_TOKEN_BUDGET: "0",
+      });
+      await until(() => events(server.output()).includes("listening"));
+
+      expect(await startCall(port)).toEqual(["budget_spent"]);
+    });
+  });
+});
+
 describe("Given a port another program holds", () => {
   describe("when the server starts on it", () => {
     it("then it exits with an error code", async () => {

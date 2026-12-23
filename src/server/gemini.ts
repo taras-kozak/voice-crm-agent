@@ -105,18 +105,18 @@ async function sendPatiently(
   signal: AbortSignal,
   watch: RetryWatch,
 ) {
-  for (const [tries, pause] of RETRY_PAUSES_MS.entries()) {
+  let lostConnection = false;
+  for (const pause of RETRY_PAUSES_MS) {
     try {
       return await send(url, key, { ...init, signal });
     } catch (error) {
-      const passing =
-        error instanceof GeminiApiError
-          ? RETRIED.has(error.status)
-          : tries === 0 && !signal.aborted;
+      const answered = error instanceof GeminiApiError;
+      const passing = answered ? RETRIED.has(error.status) : !lostConnection && !signal.aborted;
       if (!passing) {
         throw error;
       }
       watch.onFailure();
+      lostConnection ||= !answered;
     }
     await sleep(pause, undefined, { signal });
     watch.onRetry();
@@ -186,7 +186,8 @@ const interactionSchema = z.object({
       content: z.array(z.looseObject({ text: z.string().optional() })).optional(),
     }),
   ),
-  usage: z.object({ total_tokens: z.number().optional() }).optional(),
+  // One that cannot be read counts as none: it must not cost the user the text.
+  usage: z.object({ total_tokens: z.number() }).optional().catch(undefined),
 });
 
 const WAV_HEADER_BYTES = 44;
@@ -227,7 +228,7 @@ export function geminiTranscribe(model: string, apiUrl: string = GEMINI_API): Tr
       signal,
     });
     const { steps, usage } = interactionSchema.parse(await response.json());
-    if (usage?.total_tokens !== undefined) {
+    if (usage !== undefined) {
       onTokens(usage.total_tokens);
     }
     return steps

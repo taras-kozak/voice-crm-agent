@@ -140,28 +140,35 @@ const SAVED_AND_TOLD =
   "Saved, and the user was just told that the contact is saved: do not say that again.";
 /** EspoCRM goes from the saved form to the new record by itself. */
 const RECORD_SHOWN =
-  "The browser already shows the saved record: do not offer to open it. Another contact starts with open_contacts.";
+  "The save took the browser to the saved record, so it needs no open_record: do not offer to open it. From there another contact starts with open_contacts.";
 
-/**
- * The page learns of a save from the agent, before the user is told: there is no `action` here.
- * `told`: the server itself told the user, that the contact is saved or that the CRM has a similar
- * one (and then asked its save question).
- */
-export function describeSave(outcome: SaveOutcome, told = false): ToolOutcome {
+interface SaveContext {
+  /**
+   * The server itself told the user, that the contact is saved or that the CRM has a similar one
+   * (and then asked its save question).
+   */
+  told?: boolean;
+  /** The result reaches the model as a later note: actions since may have moved the browser on. */
+  late?: boolean;
+}
+
+/** The page learns of a save from the agent, before the user is told: there is no `action` here. */
+export function describeSave(
+  outcome: SaveOutcome,
+  { told = false, late = false }: SaveContext = {},
+): ToolOutcome {
   if (outcome.ok) {
     const differs = outcome.differences.length > 0;
     const note = differs
       ? "Some values were stored differently from the form: tell the user the stored values."
       : "The stored values match the form.";
+    const place = late ? note : `${note} ${RECORD_SHOWN}`;
     return {
-      text: withData(
-        `${told ? SAVED_AND_TOLD : "Saved."} ${note} ${RECORD_SHOWN} The stored record:`,
-        {
-          id: outcome.id,
-          stored: filledOf(outcome.stored),
-          differences: outcome.differences,
-        },
-      ),
+      text: withData(`${told ? SAVED_AND_TOLD : "Saved."} ${place} The stored record:`, {
+        id: outcome.id,
+        stored: filledOf(outcome.stored),
+        differences: outcome.differences,
+      }),
     };
   }
   if (outcome.reason === "interrupted") {
