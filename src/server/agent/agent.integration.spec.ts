@@ -323,6 +323,59 @@ describe("Given a call that has just opened", () => {
       expect(textOf(lastMessage(model.requests[1]))).toContain(WENT_ON);
     });
 
+    it("then they are an interruption when the page still played that answer to its end", async () => {
+      const question = "What is the first name?";
+      const model = new ScriptedModel(replies(question), replies("Okay."));
+      const { page, say, requestNumber } = await openCall(model, { manualSpeech: true });
+      say("The last name is Testenko");
+      const answer = await page.sentence(2);
+
+      page.send({ type: "interrupt", spoken: "", approximate: false });
+      page.heard(answer.id);
+      say("Olha");
+      await requestNumber(2);
+
+      const next = textOf(lastMessage(model.requests[1]));
+      expect(next).toContain(question);
+      expect(next).not.toContain(WENT_ON);
+    });
+
+    it("then they go on when an action that says nothing was still running", async () => {
+      const start = toolUse("start_new_contact", { say: SAY, fields: ANNA });
+      const model = new ScriptedModel(calls(start), replies("Shall I drop this one?"));
+      const { crm, page, say, requestNumber } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      crm.readMs = 100;
+      say("The last name is Testenko");
+      await until(() => crm.actions.includes("readForm"));
+
+      say(LATER);
+      await requestNumber(2);
+
+      expect(textOf(lastMessage(model.requests[1]))).toContain(WENT_ON);
+      expect(page.said()[1]?.text).not.toBe(SAY);
+    });
+
+    it("then they go on after such an action was stopped without words", async () => {
+      const start = toolUse("start_new_contact", { say: SAY, fields: ANNA });
+      const held = new HeldReply(replies("Shall I drop this one?"));
+      const model = new ScriptedModel(calls(start), held, replies("Okay."));
+      const { crm, page, say, requestNumber } = await openCall(model, {
+        agentTiming: { noWordsMs: 20 },
+      });
+      withAnnaOnTheForm(crm);
+      crm.readMs = 100;
+      say("The last name is Testenko");
+      await until(() => crm.actions.includes("readForm"));
+      page.send({ type: "interrupt", spoken: "", approximate: false });
+      await requestNumber(2);
+
+      say(LATER);
+      await requestNumber(3);
+
+      expect(textOf(lastMessage(model.requests[2]))).toContain(WENT_ON);
+    });
+
     it("then they do not when an action before that answer was announced", async () => {
       const question = replies("What is the first name?");
       const model = new ScriptedModel(calls(fill()), question, replies("Okay."));

@@ -288,6 +288,8 @@ class ContactAgent implements CallAgent {
   private consentStands = false;
   /** Whether the user's last words are being answered, with nothing said about them yet. */
   private isAnswering = false;
+  /** The answer that was stopped with nothing heard. The page may not have had it yet, and play it. */
+  private unheard: Sentence | undefined;
   /** When the page last reported that the user speaks, about words that are not here yet. */
   private speakingAt = -Infinity;
   /** The form's values while they are read aloud. Cut off, they count as an interruption. */
@@ -341,6 +343,7 @@ class ContactAgent implements CallAgent {
     this.gate.agentSentences = [...this.said];
     this.consentStands = true;
     this.speakingAt = -Infinity;
+    this.unheard = undefined;
     this.turn = { startedAt: Date.now(), requestAt: undefined, firstSentenceAt: undefined };
     if (this.phase === "tools") {
       // The action stops at its next safe point; the request follows its report.
@@ -381,6 +384,7 @@ class ContactAgent implements CallAgent {
     if (heard === "" && this.finalReply?.isAnswer === true) {
       // Stopped before its first word: the user's words are still not answered.
       this.isAnswering = true;
+      this.unheard = this.finalReply.sentence;
     }
     this.interrupted(heard === "" ? undefined : heard, approximate);
     // The page reports the interruption before the words that caused it, so a "yes" that is
@@ -408,6 +412,12 @@ class ContactAgent implements CallAgent {
     const sentence = this.speech.report(id, { complete, spoken, approximate });
     if (sentence === undefined) {
       return;
+    }
+    if (this.unheard === sentence && !heardNothingOf(sentence)) {
+      this.isAnswering = false;
+      if (this.interruption !== undefined) {
+        this.interrupted(complete ? sentence.text : spoken, approximate).isGoingOn = false;
+      }
     }
     if (this.lastReading?.values === sentence) {
       this.valuesEnded(this.lastReading);
