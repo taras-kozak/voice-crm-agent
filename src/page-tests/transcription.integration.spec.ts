@@ -67,6 +67,9 @@ async function callWith(
       window.cancellations.push(options.audio.echoCancellation);
       await new Promise((resolve) => { setTimeout(resolve, window.microphoneDelayMs); });
       const stream = await open(options);
+      for (const track of stream.getTracks()) {
+        track.getSettings = () => ({ echoCancellation: options.audio.echoCancellation });
+      }
       window.microphoneTracks.push(...stream.getTracks());
       return stream;
     };
@@ -337,6 +340,45 @@ describe("Given a call in a desktop browser", () => {
       expect(
         await page.evaluate("window.recognitionStandIn.track === window.microphoneTracks[0]"),
       ).toBe(true);
+    });
+  });
+
+  describe("when the user says one word over the agent's voice", () => {
+    const interrupts = () =>
+      (server?.agents[0]?.received ?? []).filter((entry) => entry.startsWith("interrupt:"));
+
+    it("then the agent stops at once when the browser takes the computer's sound out", async () => {
+      const { page } = await callWith(() => new Promise(() => undefined));
+      await agentSpeaking(page);
+
+      await sound(page);
+      await hear(page, "Testenko", "interim");
+
+      await until(() => interrupts().length === 1);
+    });
+
+    it("then it speaks on when the browser takes out less than that", async () => {
+      const { page } = await callWith(() => new Promise(() => undefined));
+      await page.evaluate(`{
+        const [track] = window.microphoneTracks;
+        track.stop();
+        track.dispatchEvent(new Event("ended"));
+      }`);
+      await pageUntil(
+        page,
+        "window.recognitionStandIn.state.running && window.recognitionStandIn.track === window.microphoneTracks[1]",
+      );
+      await wait(SOME_AUDIO_MS);
+      await agentSpeaking(page);
+
+      await sound(page);
+      await hear(page, "Testenko", "interim");
+      await wait(200);
+      const afterOne = interrupts().length;
+      await hear(page, "Testenko please", "interim");
+
+      await until(() => interrupts().length === 1);
+      expect(afterOne).toBe(0);
     });
   });
 

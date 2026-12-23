@@ -780,12 +780,13 @@ export class VoiceInput {
   }
 
   /**
-   * With the agent taken out of the microphone, a voice in it is the user's, and one word is
-   * enough: the recognizer needs half a second or more for each.
+   * With the agent taken out of the microphone, a sound in it is the user's, and one word over
+   * the agent's voice is enough: the recognizer needs half a second or more for each.
    */
   private stopsAgent(words: string, agent: AgentSpeech): boolean {
     const sinceSound = performance.now() - (this.deps.lastSound() ?? -Infinity);
-    const isClean = this.deps.hearsOnlyUser() && sinceSound <= LATE_WORDS_MS;
+    const isClean =
+      this.deps.speaker.speaking && this.deps.hearsOnlyUser() && sinceSound <= LATE_WORDS_MS;
     return interruptsAgent(words, agent, isClean);
   }
 

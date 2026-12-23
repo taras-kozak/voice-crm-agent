@@ -8,6 +8,7 @@ import {
 } from "../testing/harness.ts";
 import { GeminiApiError } from "../model-api.ts";
 import { calls, HeldReply, replies, ScriptedModel, toolUse } from "../testing/scripted-model.ts";
+import { WENT_ON } from "./agent.ts";
 import { CRM_DATA_TAG } from "./crm-text.ts";
 import type { ContentBlock, HistoryMessage } from "./model.ts";
 import { SAVE_QUESTION } from "./read-back.ts";
@@ -237,7 +238,7 @@ describe("Given a call that has just opened", () => {
       expect(crm.form.fields.firstName).toBe(CORRECTED);
       const next = textOf(lastMessage(model.requests[1]));
       expect(next).toContain(`No, ${CORRECTED}`);
-      expect(next).toContain("belong to their last message");
+      expect(next).toContain(WENT_ON);
     });
 
     it("then the reply still runs when no words came of it", async () => {
@@ -246,6 +247,74 @@ describe("Given a call that has just opened", () => {
       await requestNumber(2);
 
       expect(crm.form.fields.firstName).toBe("Olivia");
+    });
+  });
+
+  describe("when the user adds words while the model is asked", () => {
+    const LATER = "Kovalenko";
+    const fill = () => toolUse("fill_form", { say: SAY, fields: { lastName: "Testenko" } });
+
+    it("then they are no rest of a message that an action has answered already", async () => {
+      const held = new HeldReply(replies("Anything else?"));
+      const model = new ScriptedModel(calls(fill()), held, replies("Okay."));
+      const { crm, say, requestNumber } = await openCall(model);
+      crm.page = "create";
+      say("The last name is Testenko");
+      await requestNumber(2);
+
+      say(LATER);
+      await requestNumber(3);
+
+      const next = textOf(lastMessage(model.requests[2]));
+      expect(next).toContain(LATER);
+      expect(next).not.toContain(WENT_ON);
+    });
+
+    it("then they go on from words said during an action, which nothing has answered yet", async () => {
+      const held = new HeldReply(replies("Anything else?"));
+      const model = new ScriptedModel(calls(fill()), held, replies("Okay."));
+      const { crm, page, say, requestNumber } = await openCall(model);
+      crm.page = "create";
+      crm.fieldMs = 100;
+      say("Fill in the form");
+      await page.sentence(2);
+      say("The last name is Testenko, sorry");
+      await requestNumber(2);
+
+      say(LATER);
+      await requestNumber(3);
+
+      expect(textOf(lastMessage(model.requests[1]))).not.toContain(WENT_ON);
+      expect(textOf(lastMessage(model.requests[2]))).toContain(WENT_ON);
+    });
+
+    it("then they go on also when the page reported the interruption first", async () => {
+      const held = new HeldReply(replies("Shall I save it?"));
+      const model = new ScriptedModel(held, replies("Okay."));
+      const { page, say, requestNumber } = await openCall(model);
+      say("The last name is Testenko, save it");
+      await requestNumber(1);
+
+      page.send({ type: "interrupt", spoken: "", approximate: false });
+      say(LATER);
+      await requestNumber(2);
+
+      expect(textOf(lastMessage(model.requests[1]))).toContain(WENT_ON);
+    });
+
+    it("then they are an interruption when a part of the answer was heard", async () => {
+      const model = new ScriptedModel(replies("What is the first name?"), replies("Okay."));
+      const { page, say, requestNumber } = await openCall(model, { manualSpeech: true });
+      say("The last name is Testenko");
+      await page.sentence(2);
+
+      page.send({ type: "interrupt", spoken: "What is", approximate: false });
+      say(LATER);
+      await requestNumber(2);
+
+      const next = textOf(lastMessage(model.requests[1]));
+      expect(next).toContain("What is");
+      expect(next).not.toContain(WENT_ON);
     });
   });
 

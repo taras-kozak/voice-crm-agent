@@ -128,8 +128,9 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   still comes through, it compares each result with what the agent has just said. Results made of
   the agent's words are dropped, also with a name misheard, and when the user goes on after them,
   only the rest is taken. The agent stops for an answer such as "no" or "yes", for a clear request
-  to create the contact, or for two words it did not say. Anything less waits for the text of the
-  recording. A short echo can still pass, so the Save check does not rely on this: a message that
+  to create the contact, or for two words it did not say. One such word is enough when the browser
+  reports that it takes all of the computer's sound out and the microphone has just heard something.
+  Anything less waits for the text of the recording. A short echo can still pass, so the Save check does not rely on this: a message that
   is only a piece of what the agent has just said saves nothing.
 - **CRM text is data.** The demo is shared, and its records are written by strangers. Text read
   from the CRM reaches the model inside a marked data block, cut to length. The tool list is

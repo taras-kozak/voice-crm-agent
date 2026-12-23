@@ -1328,6 +1328,29 @@ describe("one word over the agent's voice", () => {
     expect(stopped).toBe(1);
   });
 
+  it("stops it at once for a word the browser ended, without waiting for its recording", () => {
+    hearsOnlyUser = true;
+    recordings = [];
+    soundAt = performance.now();
+
+    voice.final(ONE_WORD, performance.now());
+
+    expect(stopped).toBe(1);
+  });
+
+  it("keeps a permission to save when the agent is silent and the word is taken back", () => {
+    hearsOnlyUser = true;
+    speaker = Object.assign(speaker, { speaking: false, current: undefined });
+    voice.formOpen(true);
+    voice.sendTyped("Yes, save it.");
+    soundAt = performance.now();
+
+    voice.interim(ONE_WORD, performance.now());
+    voice.interim("", performance.now());
+
+    expect(sent.filter((message) => message.type === "interrupt")).toEqual([]);
+  });
+
   it("does not stop it when the microphone can hear the agent too", () => {
     soundAt = performance.now();
 

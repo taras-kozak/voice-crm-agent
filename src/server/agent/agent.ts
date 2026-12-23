@@ -223,6 +223,10 @@ function definedOnly(fields: FieldValues): Record<string, string> {
   return named;
 }
 
+/** Tells the model that the words are the rest of a message it has not answered. */
+export const WENT_ON =
+  "The user went on before you answered: these words belong to their last message, and correct it where they differ.";
+
 /**
  * What the user heard can quote values read from the CRM (a cut-off read-back names the
  * account), so it reaches the model inside the data block like any other CRM text. It is not
@@ -236,10 +240,7 @@ function interruptionNote(interruption: Interruption): string {
   if (interruption.words.length === 0) {
     return `[The user interrupted; no words were recognized, so it may have been noise. Do not say that sentence again: go on with the next step or question, in a few words.${heard}]`;
   }
-  const what = interruption.isGoingOn
-    ? "The user went on before you answered: these words belong to their last message, and correct it where they differ."
-    : `The user interrupted.${heard}`;
-  return `[${what}]\n${interruption.words.join(" ")}`;
+  return `[${interruption.isGoingOn ? WENT_ON : "The user interrupted."}${heard}]\n${interruption.words.join(" ")}`;
 }
 
 class ContactAgent implements CallAgent {
@@ -274,7 +275,7 @@ class ContactAgent implements CallAgent {
    * interruption after it takes it back.
    */
   private consentStands = false;
-  /** Whether the request answers the user's words, with nothing done or said about them yet. */
+  /** Whether the user's last words are being answered, with nothing done or said about them yet. */
   private isAnswering = false;
   /** When the page last reported that the user speaks, about words that are not here yet. */
   private speakingAt = -Infinity;
@@ -338,9 +339,8 @@ class ContactAgent implements CallAgent {
     }
     if (this.phase === "requesting") {
       this.abortRequest();
-      this.interrupted(undefined, false).isGoingOn = this.isAnswering;
+      this.interrupted(undefined, false);
     }
-    this.isAnswering = true;
     if (this.phase === "speaking") {
       if (this.finalReply !== undefined && this.finalReply.sentence === undefined) {
         // The reply still waited for the previous sentence: the user never heard any of it.
@@ -358,6 +358,7 @@ class ContactAgent implements CallAgent {
       this.interruption.words.push(text);
       this.flushInterruption();
     }
+    this.isAnswering = true;
     this.run(this.sendRequest());
   }
 
@@ -505,7 +506,8 @@ class ContactAgent implements CallAgent {
 
   private interrupted(heard: string | undefined, approximate: boolean): Interruption {
     if (this.interruption === undefined) {
-      this.interruption = { heard, approximate, words: [], isGoingOn: false, expired: false };
+      const isGoingOn = this.isAnswering;
+      this.interruption = { heard, approximate, words: [], isGoingOn, expired: false };
     } else if (this.interruption.heard === undefined && heard !== undefined) {
       // The page sends the interruption first, but the words may come first too.
       this.interruption.heard = heard;
@@ -562,6 +564,7 @@ class ContactAgent implements CallAgent {
   }
 
   private say(text: string): Sentence {
+    this.isAnswering = false;
     if (this.turn !== undefined) {
       this.turn.firstSentenceAt ??= Date.now();
     }
@@ -696,7 +699,6 @@ class ContactAgent implements CallAgent {
   }
 
   private async handleReply(reply: ModelReply): Promise<void> {
-    this.isAnswering = false;
     const message: HistoryMessage = { role: "assistant", content: reply.content };
     if (reply.stopReason === "tool_use") {
       this.history.push(message);
@@ -752,6 +754,7 @@ class ContactAgent implements CallAgent {
 
   private async runTools(uses: ToolUse[]): Promise<void> {
     this.phase = "tools";
+    this.isAnswering = false;
     const askedBefore = this.saveQuestion;
     const abort = new AbortController();
     this.toolAbort = abort;
@@ -783,6 +786,7 @@ class ContactAgent implements CallAgent {
       return;
     }
     if (this.interruption.words.length > 0 || this.interruption.expired) {
+      this.isAnswering = this.interruption.words.length > 0;
       this.flushInterruption();
       await this.sendRequest();
       return;
