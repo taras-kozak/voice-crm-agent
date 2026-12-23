@@ -76,6 +76,8 @@ const MISHEARD_AT_START = 1;
 /** Fewer words than this beside the agent's own can be its voice, misheard. */
 const USER_WORDS = 2;
 const SHORT_ANSWER_WORDS = 2;
+/** A recording can hold this many words more than the browser heard: "contact for" for "contact". */
+const MORE_WORDS_RECORDED = 3;
 /** The voice can get this many words further than the part of a cut-off sentence reported. */
 const UNREPORTED_WORDS = 2;
 
@@ -366,7 +368,7 @@ export function userWordsBegunInSilence(text: string, known: number, agent: Agen
  * The browser's version is used when only it holds a refusal, or when only permission to save is
  * left and the recording lost words or a question mark: "don't save it" must not become "save it".
  * `known` is how many of the first words the browser heard before the agent's voice: the recording
- * begins with them too, though it can spell them in another way.
+ * begins with them too, though it can hold a few words more for them.
  */
 export function userWordsRecorded(
   recorded: string,
@@ -377,12 +379,29 @@ export function userWordsRecorded(
   const text =
     known === 0
       ? withoutLeadIn(userWords(recorded, agent), browserHeard, agent)
-      : userWordsBegunInSilence(recorded, known, agent);
+      : userWordsBegunInSilence(recorded, echoAfter(recorded, known, agent), agent);
   const refusalLost = refuses(browserHeard) && !refuses(text);
   const wordsLost = wordsOf(text).length < wordsOf(browserHeard).length;
   const doubtLost = wordsLost || browserHeard.includes("?");
   const onlyPermissionLeft = doubtLost && permits(text) && !permits(browserHeard);
   return refusalLost || onlyPermissionLeft ? browserHeard : text;
+}
+
+/**
+ * Where a sentence of the agent begins after the known words, or the end when none does. Its first
+ * word has to be right: the echo's search forgives one, and that can be the user's last.
+ */
+function echoAfter(recorded: string, known: number, agent: AgentSpeech): number {
+  const tokens = tokensOf(recorded);
+  const firstWords = new Set(sentencesOf(agent).map(([first]) => first));
+  for (let at = known; at <= known + MORE_WORDS_RECORDED; at += 1) {
+    const rest = tokens.slice(at).join(" ");
+    const [first] = wordsOf(rest);
+    if (first !== undefined && firstWords.has(first) && beginsAsEcho(rest, agent)) {
+      return at;
+    }
+  }
+  return tokens.length;
 }
 
 function refuses(text: string): boolean {

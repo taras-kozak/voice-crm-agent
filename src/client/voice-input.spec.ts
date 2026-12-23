@@ -339,6 +339,12 @@ describe("Given the user began to speak before the agent did", () => {
     ["great a contact", "Create a contact.", "Create a contact."],
     ["create a contact", "Create a contact. I can create a contact for you.", "Create a contact."],
     ["create a contact", undefined, "create a contact"],
+    ["great a contract for Anna", "Create a contact for Anna.", "Create a contact for Anna."],
+    [
+      "create contact for under Teslanco",
+      "Create a contact for Anna Testenko. I can create a",
+      "Create a contact for Anna Testenko.",
+    ],
   ])("sends %j as the recording has it: %j", async (heard, recorded, words) => {
     recordings = [];
     const heardAt = performance.now();
@@ -350,6 +356,20 @@ describe("Given the user began to speak before the agent did", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(userTexts()).toEqual([words]);
+  });
+
+  it("keeps them in the one recording of two utterances", async () => {
+    recordings = [];
+    const heardAt = performance.now();
+    voice.interim("create a contact for under Teslanco", heardAt);
+    agentBegins(SENTENCE);
+
+    voice.final("create a contact", heardAt);
+    voice.final("for under Teslanco", heardAt);
+    recordings[0]?.answer("Create a contact for Anna Testenko. I can create a contact for you.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(userTexts()).toEqual(["Create a contact for Anna Testenko."]);
   });
 
   it("does not make a permission of a recorded correction the agent's sentence repeats", async () => {
