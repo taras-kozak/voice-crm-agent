@@ -1062,6 +1062,133 @@ describe("Given a server without a credential of its own", () => {
   });
 });
 
+describe("Given a server with a Gemini key of its own", () => {
+  const SERVER_KEY = "AIza-server-key-for-this-test-only";
+
+  async function startCall(message: object, options: TestServerOptions = {}) {
+    const started = await given({
+      hasServerCredential: false,
+      environment: { GEMINI_API_KEY: SERVER_KEY },
+      ...options,
+    });
+    const page = await started.connect();
+    page.send({ type: "start_call", ...message });
+    return { ...started, page };
+  }
+
+  describe("when a page starts a call without a key", () => {
+    it("then the call runs on the server's key, with speech written down on it, and nothing shows the key", async () => {
+      const asked: string[] = [];
+      const { page, agents, logText } = await startCall(
+        {},
+        {
+          transcribe: async (key) => {
+            asked.push(key);
+            return "Anna Testenko";
+          },
+        },
+      );
+
+      expect((await page.next("call_open")).transcribes).toBe(true);
+      page.sendRaw(Buffer.from([1, 0]));
+      page.send({ type: "transcribe", id: "u1" });
+      await page.next("transcribed");
+
+      expect(asked).toEqual([SERVER_KEY]);
+      // The day's budget counts the call: it is not on a visitor's key.
+      expect(agents[0]?.context.visitorKey).toBeUndefined();
+      expect(logText()).not.toContain(SERVER_KEY);
+      expect(JSON.stringify(page.messages)).not.toContain(SERVER_KEY);
+    });
+  });
+
+  describe("when the server has a Claude credential too", () => {
+    it("then a call without a key runs on Gemini", async () => {
+      const { page, logs, keysChecked } = await startCall({}, { hasServerCredential: true });
+
+      expect((await page.next("call_open")).transcribes).toBe(true);
+
+      expect(keysChecked).toEqual([{ provider: "gemini", key: SERVER_KEY }]);
+      const started = logs.find((line) => line.event === "call_started");
+      expect(started?.fields).toMatchObject({ credential: "server", provider: "gemini" });
+    });
+  });
+
+  describe("when writing speech down uses up the day's budget", () => {
+    async function speakTwice(message: object) {
+      let asked = 0;
+      const { page } = await startCall(message, {
+        transcribe: async (_key, _pcm, _signal, onTokens) => {
+          asked += 1;
+          onTokens(100);
+          return "Anna Testenko";
+        },
+        config: { dailyTokenBudget: 100 },
+      });
+      await page.next("call_open");
+      for (const id of ["u1", "u2"]) {
+        page.sendRaw(Buffer.from([1, 0]));
+        page.send({ type: "transcribe", id });
+        await until(() => page.messages.some((sent) => "id" in sent && sent.id === id));
+      }
+      return { asked, second: page.messages.findLast(({ type }) => type === "transcribed") };
+    }
+
+    it("then the next utterance gets no text, and the model is not asked", async () => {
+      expect(await speakTwice({})).toEqual({
+        asked: 1,
+        second: { type: "transcribed", id: "u2" },
+      });
+    });
+
+    it("then a call on a visitor's key is not held back", async () => {
+      const visitor = { key: GEMINI_KEY, provider: "gemini" };
+
+      expect((await speakTwice(visitor)).asked).toBe(2);
+    });
+  });
+
+  describe("when a page brings a key for Claude", () => {
+    it("then the call runs on that key alone", async () => {
+      const { page, agents, keysChecked } = await startCall({ key: VISITOR_KEY });
+
+      expect((await page.next("call_open")).transcribes).toBe(false);
+
+      const key = { provider: "claude", key: VISITOR_KEY };
+      expect(keysChecked).toEqual([key]);
+      expect(agents[0]?.context.visitorKey).toEqual(key);
+    });
+  });
+
+  describe("when its daily budget is spent", () => {
+    it("then a call without a key is refused, and Google is not asked", async () => {
+      const { page, crmCalls, keysChecked } = await startCall({}, { budgetSpent: true });
+
+      await page.next("budget_spent");
+      expect(keysChecked).toEqual([]);
+      expect(crmCalls).toHaveLength(0);
+    });
+  });
+
+  describe.each([
+    { title: "Google refuses the key", check: "rejected", answer: "key_required" },
+    { title: "Google cannot be reached", check: "unreachable", answer: "error" },
+  ] as const)("when $title", ({ check, answer }) => {
+    it(`then the page gets ${answer}, and no browser is started`, async () => {
+      const { page, crmCalls, logs, logText } = await startCall(
+        {},
+        { keyCheck: async () => check },
+      );
+
+      await page.next(answer);
+      expect(crmCalls).toHaveLength(0);
+      const refusals = logs.filter((line) => line.event === "server_key_rejected");
+      expect(refusals).toHaveLength(check === "rejected" ? 1 : 0);
+      expect(logText()).not.toContain(SERVER_KEY);
+    });
+  });
+});
+
 describe("Given a server whose daily budget is spent", () => {
   describe("when a page starts a call without a key", () => {
     it("then it gets the video address and no browser is started", async () => {

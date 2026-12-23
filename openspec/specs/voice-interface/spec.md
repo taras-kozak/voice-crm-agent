@@ -36,7 +36,7 @@ The page SHALL show each screen frame the server sends and SHALL confirm it with
 
 ### Requirement: The call starts on the user's action
 
-The page SHALL open the call only when the user presses Start call, and SHALL show next to that button a notice that the CRM demo is public, that speech recognition sends audio to the browser vendor, and that only invented contact details belong in the call.
+The page SHALL open the call only when the user presses Start call, and SHALL show next to that button a notice that the CRM demo is public, that speech recognition sends audio to the browser vendor and, when the agent runs on Gemini, to Google, that what is said goes to the model, and that only invented contact details belong in the call.
 
 #### Scenario: Page opened
 

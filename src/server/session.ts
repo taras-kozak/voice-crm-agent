@@ -6,13 +6,14 @@ import { randomUUID } from "node:crypto";
 import type { RawData, WebSocket } from "ws";
 
 import type { CallAgent, CreateAgent, VisitorKey } from "./call-agent.ts";
+import { keyForCall } from "./call-key.ts";
 import type { ClaudeAccess } from "./claude.ts";
 import type { Config } from "./config.ts";
 import type { CrmCall, OpenCrm } from "./crm/call.ts";
 import { codeMatches, type CallSlots, type DailyBudget } from "./limits.ts";
 import type { Logger } from "./log.ts";
 import { messageBytes, messageText } from "./message-text.ts";
-import type { CheckKey } from "./model-api.ts";
+import type { CheckKey, KeyCheck } from "./model-api.ts";
 import {
   parseClientMessage,
   type ClientMessage,
@@ -53,7 +54,7 @@ export interface SessionDeps {
   budget: DailyBudget;
   claude: ClaudeAccess;
   checkGeminiKey: CheckKey;
-  /** Writes speech down on a visitor's Gemini key. */
+  /** Writes speech down in a call on a Gemini key, the visitor's or the server's. */
   transcribe: Transcribe;
   openCrm: OpenCrm;
   createAgent: CreateAgent;
@@ -296,7 +297,7 @@ export class CallSession {
     log("call_started", {
       session: this.id,
       credential: visitorKey === undefined ? "server" : "visitor",
-      provider: visitorKey?.provider ?? "claude",
+      provider: keyForCall(config, visitorKey)?.provider ?? "claude",
     });
     await this.openCall(visitorKey);
   }
@@ -350,10 +351,12 @@ export class CallSession {
       // The agent asked for the end while it was being created.
       return;
     }
-    if (visitorKey?.provider === "gemini") {
+    const key = keyForCall(this.deps.config, visitorKey);
+    if (key?.provider === "gemini") {
       this.transcriber = new Transcriber({
         transcribe: this.deps.transcribe,
-        key: visitorKey.key,
+        key: key.key,
+        budget: visitorKey === undefined ? this.deps.budget : undefined,
         log: this.deps.log,
         sessionId: this.id,
         answer: (id, text) => {
@@ -386,21 +389,43 @@ export class CallSession {
   private async credentialRefusal(
     visitorKey: VisitorKey | undefined,
   ): Promise<Refusal | undefined> {
-    const { claude, checkGeminiKey, budget } = this.deps;
     if (visitorKey !== undefined) {
       const { provider, key } = visitorKey;
       if ((providerOfKey(key) ?? provider) !== provider) {
         // The other provider's key: it is not sent to this one, not even to be refused.
         return "key_rejected";
       }
-      const checkKey = provider === "gemini" ? checkGeminiKey : claude.checkKey;
-      const check = await checkKey(key, this.closing.signal);
+      const check = await this.checkKey({ provider, key });
       return check === "ok" ? undefined : check === "rejected" ? "key_rejected" : "error";
     }
-    if (!(await claude.hasServerCredential())) {
+    return this.serverRefusal();
+  }
+
+  private checkKey({ provider, key }: VisitorKey): Promise<KeyCheck> {
+    const { claude, checkGeminiKey } = this.deps;
+    return (provider === "gemini" ? checkGeminiKey : claude.checkKey)(key, this.closing.signal);
+  }
+
+  /** Why a call cannot run on the server's own credential. A visitor may then still bring a key. */
+  private async serverRefusal(): Promise<Refusal | undefined> {
+    const { budget, claude, config } = this.deps;
+    const key = keyForCall(config, undefined);
+    if (key === undefined) {
+      if (!(await claude.hasServerCredential())) {
+        return "key_required";
+      }
+      return budget.spent() ? "budget_spent" : undefined;
+    }
+    if (budget.spent()) {
+      // Before the check: with the budget spent, no request carries the server's key.
+      return "budget_spent";
+    }
+    const check = await this.checkKey(key);
+    if (check === "rejected") {
+      this.deps.log("server_key_rejected", { session: this.id, provider: key.provider });
       return "key_required";
     }
-    return budget.spent() ? "budget_spent" : undefined;
+    return check === "ok" ? undefined : "error";
   }
 
   private refuse(type: Refusal): void {

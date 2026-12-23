@@ -106,18 +106,53 @@ describe("Given the machine's deploy program", () => {
 
   describe("when a commit and its settings arrive", () => {
     it("then the server starts with every value as it was set", async () => {
-      const values = { ...SETTINGS, ANTHROPIC_API_KEY: 'k$HOME "x"', DAILY_TOKEN_BUDGET: "0" };
+      const values = {
+        ...SETTINGS,
+        ANTHROPIC_API_KEY: 'k$HOME "x"',
+        GEMINI_API_KEY: "a-gemini-key",
+        DAILY_TOKEN_BUDGET: "0",
+      };
 
       expect(deploy(FIRST, values).status).toBe(0);
 
       const env = (await fileInHome("started.env")) ?? "";
       expect(env).toContain(`ANTHROPIC_API_KEY='k$HOME "x"'\n`);
+      expect(env).toContain("GEMINI_API_KEY='a-gemini-key'\n");
       expect(env).toContain("DAILY_TOKEN_BUDGET='0'\n");
       expect(env).toContain(`DEMO_HOST='${SETTINGS.DEMO_HOST}'\n`);
       expect(env).not.toContain("VIDEO_URL");
       expect(await fileInHome("voice-crm-agent/DEPLOYED_COMMIT")).toBe(`${FIRST}\n`);
       // They hold the access code and the Claude key: no other user of the machine may read them.
       expect((await stat(join(home, "voice-crm-agent/.env"))).mode & 0o777).toBe(0o600);
+    });
+  });
+
+  describe("when the workflow collects the settings", () => {
+    // Where each setting is kept: GitHub gives an empty value for a secret read as a variable. A
+    // name the script gains fails the test until it is added here and to the workflow.
+    const KEPT_IN: Record<string, "secrets" | "vars"> = {
+      ACCESS_CODE: "secrets",
+      DEMO_HOST: "vars",
+      ANTHROPIC_API_KEY: "secrets",
+      GEMINI_API_KEY: "secrets",
+      VIDEO_URL: "vars",
+      DAILY_TOKEN_BUDGET: "vars",
+    };
+
+    it("then the step that runs the script gets every one it sends, from where it is kept", async () => {
+      const script = await readFile(join(repository, "deploy/settings.sh"), "utf8");
+      const workflow = await readFile(join(repository, ".github/workflows/deploy.yml"), "utf8");
+      const names = /^for name in (.+); do$/m.exec(script)?.[1]?.split(" ") ?? [];
+      const [job, ...steps] = workflow.split(/^ {6}- /m);
+      const step = steps.find((text) => text.includes("deploy/settings.sh"));
+
+      expect(names).toContain("GEMINI_API_KEY");
+      for (const name of names) {
+        // The host is set for the whole job, because other steps use it too.
+        expect(name === "DEMO_HOST" ? job : step).toMatch(
+          new RegExp(`^ +${name}: \\$\\{\\{ ${KEPT_IN[name] ?? "nowhere"}\\.${name} \\}\\}$`, "m"),
+        );
+      }
     });
   });
 

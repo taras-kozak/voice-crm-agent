@@ -1,6 +1,5 @@
-// The one place that talks to the Gemini API over HTTP. It is used only on a key the visitor
-// brought: the server has no Gemini credential of its own, and the key is passed to each
-// request and kept nowhere here.
+// The one place that talks to the Gemini API over HTTP. The key, the visitor's or the server's
+// own, is passed to each request and kept nowhere here.
 //
 // Plain `fetch` instead of Google's SDK: the server needs one streaming request and one key
 // check, and the SDK brings 38 packages for them.
@@ -178,6 +177,8 @@ const interactionSchema = z.object({
       content: z.array(z.looseObject({ text: z.string().optional() })).optional(),
     }),
   ),
+  // One that cannot be read counts as none: it must not cost the user the text.
+  usage: z.object({ total_tokens: z.number() }).optional().catch(undefined),
 });
 
 const WAV_HEADER_BYTES = 44;
@@ -206,7 +207,7 @@ function wav(pcm: Buffer): Buffer {
  * Google not to keep the recording for later requests.
  */
 export function geminiTranscribe(model: string, apiUrl: string = GEMINI_API): Transcribe {
-  return async (key, pcm, signal) => {
+  return async (key, pcm, signal, onTokens) => {
     const response = await send(`${apiUrl}/interactions`, key, {
       method: "POST",
       body: JSON.stringify({
@@ -217,7 +218,10 @@ export function geminiTranscribe(model: string, apiUrl: string = GEMINI_API): Tr
       }),
       signal,
     });
-    const { steps } = interactionSchema.parse(await response.json());
+    const { steps, usage } = interactionSchema.parse(await response.json());
+    if (usage !== undefined) {
+      onTokens(usage.total_tokens);
+    }
     return steps
       .filter((step) => step.type === undefined || step.type === "model_output")
       .flatMap((step) => step.content ?? [])
@@ -250,7 +254,7 @@ export function geminiKeyCheck(
         return "rejected";
       }
       if (!signal.aborted) {
-        log("visitor_key_unchecked", describeApiError(error));
+        log("gemini_key_unchecked", describeApiError(error));
       }
       return "unreachable";
     }

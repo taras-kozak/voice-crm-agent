@@ -69,5 +69,6 @@ printf '%s' "$access_code" | gh secret set ACCESS_CODE --env demo --repo "$repo"
 echo
 echo "Done. The reviewers' link, shown only here (it works after the next deploy):"
 echo "  https://$demo_host/#code=$access_code"
-echo "For calls on your own Claude key, set it yourself (it asks for the value):"
+echo "For calls on your own key, set one yourself (it asks for the value):"
+echo "  gh secret set GEMINI_API_KEY --env demo --repo $repo"
 echo "  gh secret set ANTHROPIC_API_KEY --env demo --repo $repo"

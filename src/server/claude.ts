@@ -48,8 +48,8 @@ async function check(
 
 /**
  * Looks for the server's own credential (`ANTHROPIC_API_KEY`, or the profile `ant auth login`
- * stores, both found by the SDK). Without one the server still runs: every call then needs
- * the visitor's key. `options` points the clients elsewhere, for tests.
+ * stores, both found by the SDK). Without one the server still runs: unless it has a Gemini key,
+ * every call then needs the visitor's key. `options` points the clients elsewhere, for tests.
  */
 export async function connectClaude(
   log: Logger,
@@ -72,7 +72,7 @@ export async function connectClaude(
     if (!known) {
       log("server_credential_missing", {
         ...describeApiError(error),
-        hint: "Every call needs the visitor's own key. To give the server a credential, run `ant auth login` or set ANTHROPIC_API_KEY, then restart the server.",
+        hint: "Unless GEMINI_API_KEY is set, every call needs the visitor's own key. To give the server a Claude credential, run `ant auth login` or set ANTHROPIC_API_KEY, then restart the server.",
       });
     }
     return known;

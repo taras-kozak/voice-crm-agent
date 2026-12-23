@@ -58,13 +58,13 @@ async function callWith(
   const asked: Asked[] = [];
   const started = await startTestServer({
     publicDir: built.publicDir,
-    transcribe: (key, pcm, signal) => {
+    transcribe: (key, pcm, signal, onTokens) => {
       let loudest = 0;
       for (let at = 0; at + 1 < pcm.length; at += 2) {
         loudest = Math.max(loudest, Math.abs(pcm.readInt16LE(at)));
       }
       asked.push({ key, bytes: pcm.length, loudest });
-      return transcribe(key, pcm, signal);
+      return transcribe(key, pcm, signal, onTokens);
     },
   });
   server = started;

@@ -20,6 +20,7 @@ const environmentSchema = z.object({
   CLAUDE_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("low"),
   // Adaptive thinking shares this limit with the reply; a turn that thinks past it is discarded.
   CLAUDE_MAX_TOKENS: integer(16_000, 1024, 64_000),
+  GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().default("gemini-3.5-flash-lite"),
   GEMINI_THINKING_LEVEL: z.enum(["minimal", "low", "medium", "high"]).default("minimal"),
   GEMINI_TRANSCRIBE_MODEL: z.string().default("gemini-transcribe-1"),
@@ -47,6 +48,8 @@ export interface Config {
   model: string;
   effort: "low" | "medium" | "high" | "xhigh" | "max";
   maxTokens: number;
+  /** The server's own key: calls without a visitor's key run on it, before any on Claude. */
+  geminiKey: string | undefined;
   geminiModel: string;
   geminiThinkingLevel: "minimal" | "low" | "medium" | "high";
   geminiTranscribeModel: string;
@@ -135,6 +138,7 @@ export function loadConfig(environment: Record<string, string | undefined>): Con
     model: values.CLAUDE_MODEL,
     effort: values.CLAUDE_EFFORT,
     maxTokens: values.CLAUDE_MAX_TOKENS,
+    geminiKey: values.GEMINI_API_KEY,
     geminiModel: values.GEMINI_MODEL,
     geminiThinkingLevel: values.GEMINI_THINKING_LEVEL,
     geminiTranscribeModel: values.GEMINI_TRANSCRIBE_MODEL,

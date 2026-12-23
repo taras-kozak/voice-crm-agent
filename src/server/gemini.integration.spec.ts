@@ -244,6 +244,37 @@ describe("Given one API address for each provider", () => {
   });
 });
 
+describe("Given a server with a Gemini key of its own", () => {
+  const SERVER_KEY = "AIza-server-key-for-this-test-only";
+
+  describe.each([
+    { title: "no key", visitor: undefined, used: SERVER_KEY },
+    { title: "a Gemini key", visitor: { provider: "gemini", key: KEY } as const, used: KEY },
+  ])("when a visitor brings $title", ({ visitor, used }) => {
+    it("then the call's requests carry the right key", async () => {
+      const { url, requests } = await givenApi({ chunks: [piece([{ text: "Hi" }], "STOP")] });
+      const modelFor = modelForCall(loadConfig({ GEMINI_API_KEY: SERVER_KEY }), url);
+
+      await modelFor(visitor).request([QUESTION]).reply;
+
+      expect(requests[0]?.headers["x-goog-api-key"]).toBe(used);
+    });
+  });
+
+  describe("when a visitor brings a Claude key", () => {
+    it("then the call's requests go to Claude with that key, never to Gemini", async () => {
+      const { url, requests } = await givenApi({ status: 400, type: "INVALID_ARGUMENT" });
+      vi.stubEnv("ANTHROPIC_BASE_URL", `${url}/claude`);
+      const modelFor = modelForCall(loadConfig({ GEMINI_API_KEY: SERVER_KEY }), `${url}/gemini`);
+
+      await outcomeOf(modelFor({ provider: "claude", key: KEY }).request([QUESTION]).reply);
+
+      expect(requests.map((request) => request.url)).toEqual(["/claude/v1/messages"]);
+      expect(requests[0]?.headers.authorization).toBe(`Bearer ${KEY}`);
+    });
+  });
+});
+
 describe("Given a call whose agent runs on Gemini", () => {
   describe("when the user speaks after a tool ran, and again after a request failed", () => {
     it("then the CRM moved, the user heard the reply, and every request keeps the turns in order", async () => {
@@ -754,8 +785,12 @@ describe("Given an API that never answers", () => {
 describe("Given an utterance of a visitor with a Gemini key", () => {
   const PCM = Buffer.from([1, 0, 2, 0, 3, 0]);
 
-  function transcribeAt(url: string, signal = AbortSignal.any([])): Promise<string> {
-    return geminiTranscribe("gemini-transcribe-1", url)(KEY, PCM, signal);
+  function transcribeAt(
+    url: string,
+    onTokens: (tokens: number) => void = () => undefined,
+    signal = AbortSignal.any([]),
+  ): Promise<string> {
+    return geminiTranscribe("gemini-transcribe-1", url)(KEY, PCM, signal, onTokens);
   }
 
   describe("when it is written down", () => {
@@ -806,6 +841,29 @@ describe("Given an utterance of a visitor with a Gemini key", () => {
     });
   });
 
+  describe("when the answer says what it used", () => {
+    it("then the caller hears the total", async () => {
+      const { url } = await givenApi({
+        status: 200,
+        json: { steps: [], usage: { total_input_tokens: 30, total_tokens: 41 } },
+      });
+      const used: number[] = [];
+
+      await transcribeAt(url, (tokens) => used.push(tokens));
+
+      expect(used).toEqual([41]);
+    });
+
+    it.each([null, { total_tokens: null }, {}])("then %j costs the user no text", async (usage) => {
+      const steps = [{ type: "model_output", content: [{ type: "text", text: "Anna." }] }];
+      const { url } = await givenApi({ status: 200, json: { steps, usage } });
+      const used: number[] = [];
+
+      expect(await transcribeAt(url, (tokens) => used.push(tokens))).toBe("Anna.");
+      expect(used).toEqual([]);
+    });
+  });
+
   describe("when the API refuses it", () => {
     it("then it is asked once, and the error names the kind and holds none of the API's text", async () => {
       const error = { code: 429, status: "RESOURCE_EXHAUSTED", message: API_ERROR_TEXT };
@@ -823,7 +881,7 @@ describe("Given an utterance of a visitor with a Gemini key", () => {
     it("then it fails and its connection closes", async () => {
       const { url, requests } = await givenApi({ silent: true });
       const cancelling = new AbortController();
-      const outcome = outcomeOf(transcribeAt(url, cancelling.signal));
+      const outcome = outcomeOf(transcribeAt(url, undefined, cancelling.signal));
       await until(() => requests.length === 1);
 
       cancelling.abort();
