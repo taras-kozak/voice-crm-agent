@@ -115,7 +115,7 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   agent's own voice. One agreement allows one try. A form the user already knows is not read again
   unless they ask, and after a correction only the changed values are read. After a save the CRM
   did not confirm, that form is never saved again: the contact may already exist.
-- **Say it all at once.** The browser cuts speech at every pause. The page waits 0.7 seconds of
+- **Say it all at once.** The browser cuts speech at every pause. The page waits 1.5 seconds of
   silence for the rest, and longer after "her email is". So "Create Anna Testenko, her email is
   ..., and save it" reaches the agent as one message. "Yes" and "no" do not wait. When the user
   said nothing like an email address or a phone number, the server refuses one the agent fills in,

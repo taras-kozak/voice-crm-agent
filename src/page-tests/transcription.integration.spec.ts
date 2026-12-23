@@ -242,7 +242,7 @@ describe("Given a call in a desktop browser", () => {
 
       await hear(page, MISHEARD);
       await until(() => asked.length === 1);
-      await wait(900);
+      await wait(1700);
       await hear(page, "yes");
       // The server hears that words are on their way, so the agent does not go on without them.
       await until(() => server?.agents[0]?.received.includes("activity") === true);
@@ -257,11 +257,12 @@ describe("Given a call in a desktop browser", () => {
 
   describe("when the user corrects a yes and the correction is still being written down", () => {
     it("then the agent is interrupted before the text comes", async () => {
-      const { page, asked } = await callWith(() => new Promise(() => undefined));
+      const { page, asked, texts } = await callWith(() => new Promise(() => undefined));
       server?.agents[0]?.context.port.action("Filled the first name");
       await page.getByText("Filled the first name").waitFor();
 
       await hear(page, "yes");
+      await until(() => texts().length === 1);
       await hear(page, "no wait the last name is wrong");
       await until(() => asked.length === 1);
 

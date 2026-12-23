@@ -24,12 +24,12 @@ const MAX_SPOKEN_TEXT = 1000;
 const ACTIVITY_EVERY_MS = 500;
 /** The recognizer ends an utterance after a silence: the next one may begin within this. */
 const SILENCE_MS = 300;
-/** The user who said nothing more for this long is done. */
-const TURN_END_MS = 700;
+/** The user who said nothing more for this long is done: people stop to think for a second. */
+const TURN_END_MS = 1500;
 /** After "her email is" or "anna@" the rest is still to come: the page waits longer for it. */
-const UNFINISHED_TURN_END_MS = 1500;
-/** After this much silence the recording is written down already, in case the user is done. */
-const DRAFT_AFTER_MS = 400;
+const UNFINISHED_TURN_END_MS = 2500;
+/** After this much silence the recording is written down already: the user is probably done. */
+const DRAFT_AFTER_MS = 1200;
 const MAX_DRAFTS = 2;
 /** Words that changed this recently may still change. */
 const WORDS_SETTLE_MS = 200;
@@ -282,7 +282,7 @@ export class VoiceInput {
     turn.agent ??= agent;
     this.noteWords(turn, heardAt);
     turn.line.setText(turn.final);
-    if (isShortAnswer(turn.final) || isFull(turn)) {
+    if (isFull(turn)) {
       this.sendTurn(turn);
     } else {
       if (!turn.isUnsure) {
@@ -413,7 +413,7 @@ export class VoiceInput {
 
   /** Not at every pause of a long story: each text is a request on the visitor's quota. */
   private prepareDraft(turn: Turn): void {
-    if (turn.drafts < MAX_DRAFTS) {
+    if (turn.drafts < MAX_DRAFTS && !isShortAnswer(wordsOfTurn(turn))) {
       this.draft(turn)?.catch(() => undefined);
     }
   }
