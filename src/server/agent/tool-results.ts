@@ -138,7 +138,7 @@ export function describeContacts(contacts: ContactSummary[], total: number): Too
 
 /** EspoCRM goes from the saved form to the new record by itself. */
 const RECORD_SHOWN =
-  "The browser already shows the saved record: do not offer to open it. Another contact starts with open_contacts.";
+  "The save took the browser to the saved record, so it needs no open_record: do not offer to open it. From there another contact starts with open_contacts.";
 
 /** `askedAnyway`: the server told the user of the similar contact and asked its save question. */
 export function describeSave(outcome: SaveOutcome, askedAnyway = false): ToolOutcome {

@@ -494,6 +494,11 @@ The agent SHALL cancel a save when the interruption arrives before the driver cl
 - **WHEN** Save was clicked and reading the stored record back fails
 - **THEN** the `tool_result` says the contact may be saved and is not to be saved again, and a closing sentence at a limit says the save could not be confirmed
 
+#### Scenario: The question after a save
+
+- **WHEN** a contact was saved
+- **THEN** the `tool_result` says the browser is at the saved record, and the agent asks whether to add another contact without offering to open or edit that record
+
 #### Scenario: Another contact after a save
 
 - **WHEN** a contact was saved and the user asks for another one
