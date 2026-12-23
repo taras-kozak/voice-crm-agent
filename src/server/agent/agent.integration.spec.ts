@@ -1208,6 +1208,18 @@ describe("Given a form that was read back to the user", () => {
       expect(different).toContain(stored);
       expect(toldBeforeData(different)).not.toBe(toldBeforeData(matching));
     });
+
+    it("then the model still learns where the next contact starts", async () => {
+      const { result } = await answerAndSave("Yes", "Yes", (crm) => {
+        crm.form.fields.phoneNumber = "050 123 45 67";
+        crm.storeAs = (form) => ({
+          ...form,
+          fields: { ...form.fields, phoneNumber: "+380501234567" },
+        });
+      });
+
+      expect(toldBeforeData(String(result?.["content"]))).toContain("open_contacts");
+    });
   });
 
   describe("when the user answers the save question with a bare 'Yes'", () => {
