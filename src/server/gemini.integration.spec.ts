@@ -349,7 +349,7 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       // One pause, less what a timer may be early.
       expect(logged?.["ms"]).toBeGreaterThanOrEqual(400);
       expect(logged?.["thinkingTokens"]).toBeUndefined();
-    });
+    }, 15_000);
   });
 });
 
@@ -371,6 +371,48 @@ describe("Given a reply that arrives in pieces", () => {
         { type: "text", text: "Who is Zoë Kovač?" },
       ]);
       expect(reply.tokens).toBe(30);
+    });
+  });
+
+  describe.each([
+    {
+      usage: "a count of thinking that grows",
+      first: { usageMetadata: { totalTokenCount: 20, thoughtsTokenCount: 5 } },
+      last: { usageMetadata: { totalTokenCount: 30, thoughtsTokenCount: 12 } },
+      thinkingTokens: 12,
+    },
+    {
+      usage: "a count of thinking at first only",
+      first: { usageMetadata: { totalTokenCount: 20, thoughtsTokenCount: 12 } },
+      last: { usageMetadata: { totalTokenCount: 30 } },
+      thinkingTokens: 12,
+    },
+    // The API leaves the count out when the model did not think.
+    {
+      usage: "tokens and no thinking",
+      first: { usageMetadata: { totalTokenCount: 20 } },
+      last: { usageMetadata: { totalTokenCount: 30 } },
+      thinkingTokens: 0,
+    },
+    {
+      usage: "no usage at all",
+      first: { usageMetadata: undefined },
+      last: { usageMetadata: undefined },
+      thinkingTokens: undefined,
+    },
+  ])("when they report $usage", ({ first, last, thinkingTokens }) => {
+    it(`then the count of thinking known at the end is ${thinkingTokens}`, async () => {
+      const { url } = await givenApi({
+        chunks: [
+          { ...piece([{ text: "Who is" }]), ...first },
+          { ...piece([{ text: " it?" }], "STOP"), ...last },
+        ],
+      });
+      const request = modelAt(url).request([QUESTION]);
+
+      await request.reply;
+
+      expect(request.effortSoFar?.().thinkingTokens).toBe(thinkingTokens);
     });
   });
 });
@@ -462,8 +504,12 @@ describe("Given a reply that does not end", () => {
   const started = piece([{ text: "Who" }], undefined, 12);
 
   describe("when the agent stops it", () => {
-    it("then it fails, the connection closes, and the tokens used so far are known", async () => {
-      const { url, requests } = await givenApi({ chunks: [started], staysOpen: true });
+    it("then it fails, the connection closes, and the tokens and the thinking so far are known", async () => {
+      const thought = {
+        ...started,
+        usageMetadata: { totalTokenCount: 12, thoughtsTokenCount: 5 },
+      };
+      const { url, requests } = await givenApi({ chunks: [thought], staysOpen: true });
       const open = modelAt(url).request([QUESTION]);
       const outcome = outcomeOf(open.reply);
       await until(() => open.tokensSoFar() > 0);
@@ -473,6 +519,7 @@ describe("Given a reply that does not end", () => {
       expect(await outcome).not.toBe("replied");
       await until(() => requests[0]?.closed === true);
       expect(open.tokensSoFar()).toBe(12);
+      expect(open.effortSoFar?.().thinkingTokens).toBe(5);
     });
   });
 

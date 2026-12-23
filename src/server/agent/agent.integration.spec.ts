@@ -432,6 +432,36 @@ describe("Given a call that has just opened", () => {
       expect(request?.["ms"]).toBeGreaterThanOrEqual(0);
     });
   });
+
+  describe("when a turn that took two requests ends, the first one slow", () => {
+    it("then the log holds a line for each, and only the first one's time holds the wait for its reply", async () => {
+      const held = new HeldReply(calls(toolUse("open_contacts", { say: SAY })));
+      const model = new ScriptedModel(held, replies("Who is the contact?"));
+      const { say, requestNumber, server: started } = await openCall(model);
+
+      say("Create a contact");
+      await requestNumber(1);
+      await wait(100);
+      held.release();
+      await until(() => started.logs.some((line) => line.event === "turn_timing"));
+
+      const timing = started.logs.find((line) => line.event === "turn_timing")?.fields;
+      const session = timing?.["session"];
+      const lines = started.logs
+        .filter((line) => line.event === "model_request")
+        .map((line) => line.fields);
+      expect(lines).toEqual([
+        expect.objectContaining({ session, outcome: "replied" }),
+        expect.objectContaining({ session, outcome: "replied" }),
+      ]);
+      const [first, second] = lines.map((fields) => Number(fields["ms"]));
+      // The wait, less what a timer may be early.
+      expect(first).toBeGreaterThanOrEqual(90);
+      expect(second).toBeLessThan(Number(first));
+      // The turn's wait before the model ends at its first request.
+      expect(timing?.["toRequestMs"]).toBeLessThan(Number(first));
+    });
+  });
 });
 
 describe("Given an action with a sentence to say", () => {
