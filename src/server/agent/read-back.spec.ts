@@ -3,9 +3,13 @@ import { describe, expect, it } from "vitest";
 import { CONTACT_FIELDS, type ContactField, type ContactSnapshot } from "../crm/types.ts";
 import {
   changesSentence,
+  CLOSED_FORM_ACTION,
+  FILLED_ACTION,
   isEmptyForm,
   isFormOpenAfter,
+  OPENED_FORM_ACTION,
   readBackSentence,
+  SAVED_ACTION,
   similarSentence,
 } from "./read-back.ts";
 
@@ -183,10 +187,10 @@ describe("readBackSentence", () => {
 
 describe("isFormOpenAfter", () => {
   it.each([
-    ["Opened a new contact form", false, true],
-    ["Filled first name", false, true],
-    ["Saved the contact", true, false],
-    ["Closed the form without saving", true, false],
+    [OPENED_FORM_ACTION, false, true],
+    [`${FILLED_ACTION} first name`, false, true],
+    [SAVED_ACTION, true, false],
+    [CLOSED_FORM_ACTION, true, false],
     ["Opened the record", false, false],
     ["Linked the account Testenko Ltd", true, true],
   ])("after %j with an open form: %j, tells %j", (action, isOpen, expected) => {
