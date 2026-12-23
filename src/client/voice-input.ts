@@ -5,10 +5,13 @@ import type { ClientMessage } from "../server/protocol.ts";
 import {
   ECHO_SPAN_MS,
   interruptsAgent,
-  RECORDING_LEAD_MS,
   isShortAnswer,
+  isSilent,
+  RECORDING_LEAD_MS,
   refuses,
+  tokensOf,
   userWords,
+  userWordsBegunInSilence,
   userWordsRecorded,
   type AgentSpeech,
 } from "./echo-guard.ts";
@@ -43,8 +46,8 @@ const LONGEST_TURN_MS = 25_000;
 const LONGEST_TURN_TEXT = 900;
 /** A "yes, save it" with no text of its recording waits this long for the browser to end it. */
 const PERMISSION_END_MS = 2000;
-/** A save on the user's permission can still be on its way this long: a slow model takes a minute. */
-const SAVE_MAY_RUN_MS = 90_000;
+/** One word heard before the agent's voice can be a noise: its echo may follow in the result. */
+const MIN_WORDS_BEFORE_ECHO = 2;
 
 /** The words that fit into one message, cut after a whole word. */
 function withinLimit(text: string): string {
@@ -55,8 +58,17 @@ function withinLimit(text: string): string {
   return text.slice(0, end > 0 ? end : MAX_SPOKEN_TEXT);
 }
 
-function tokensOf(text: string): string[] {
-  return text.split(/\s+/).filter((token) => token !== "");
+/**
+ * Whether both begin with the same words, as far as the shorter one goes. The last known word may
+ * have been written before it was said to its end ("test" for "Testenko").
+ */
+function beginAlike(tokens: string[], known: string[]): boolean {
+  const bare = (token: string) => token.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "");
+  const settled = known.length > MIN_WORDS_BEFORE_ECHO ? known.slice(0, -1) : known;
+  return settled.every((word, at) => {
+    const token = tokens[at];
+    return token === undefined || bare(token) === bare(word);
+  });
 }
 
 function countWords(text: string): number {
@@ -79,8 +91,11 @@ export interface VoiceInputDeps {
   /** The page's one interrupt path: stops speech and tells the server what was heard. */
   interrupt(): void;
   send(message: ClientMessage): void;
-  /** A better text of what was said since this moment; undefined when there is no recording. */
-  recordedText(from: number): Promise<string | undefined> | undefined;
+  /**
+   * A better text of what was said since this moment; undefined when there is no recording. When
+   * there is one, `beforeSending` runs ahead of it: audio on a slow line holds up what follows.
+   */
+  recordedText(from: number, beforeSending: () => void): Promise<string | undefined> | undefined;
   /** When the microphone last heard a sound; undefined when the page does not record it. */
   lastSound(): number | undefined;
 }
@@ -105,8 +120,12 @@ interface Turn {
   saidAt: number;
   /** When it began, for its recording. */
   from: number;
+  /** Whether a recording could lack its first words: it is not known when they were said. */
+  lacksStart: boolean;
   /** What the agent had said by the first final words. */
   agent: AgentSpeech | undefined;
+  /** How many of its first words were heard before the agent's voice, as told by then. */
+  known: number;
   /** Whether it holds words that stop the agent, or a save on an earlier permission. */
   holdsAgent: boolean;
   /** The text of its recording up to this moment. */
@@ -135,6 +154,8 @@ interface Utterance {
   line: TranscriptLine;
   /** As the browser heard them. */
   heard: string;
+  /** How many of the first ones were heard before the agent's voice. */
+  known: number;
   /** Since when they are recorded. */
   from: number;
   /** Until when they were recorded, or when they were sent without a recording. */
@@ -165,13 +186,20 @@ export class VoiceInput {
    * later: what the agent said is compared with this moment, not with that one.
    */
   private heardSince: number | undefined;
-  /** When the last recording ended: the next one does not repeat it. */
+  /** Until when the last message, other than a short answer, goes: the next does not repeat it. */
   private utteranceEnd = 0;
   private turn: Turn | undefined;
   private ticking: ReturnType<typeof setInterval> | undefined;
   private taken: Taken | undefined;
   /** The recognizer's last interim result, with the words already taken. */
   private interimResult = "";
+  /** That result without them. */
+  private interimText = "";
+  /**
+   * The recognizer's result, with the words already taken, as it was while no voice of the agent
+   * could be heard. Its words stay the user's when a sentence that begins later repeats them.
+   */
+  private heardInSilence: string[] = [];
   /**
    * The new words can have been said before the last message left, and no text of its recording
    * came: the next recording lacks them, so they are sent as the browser heard them.
@@ -180,8 +208,8 @@ export class VoiceInput {
   /** In the order they were said: a quick "yes" does not overtake the correction before it. */
   private outgoing: Utterance[] = [];
   private waiting: ReturnType<typeof setInterval> | undefined;
-  /** When the server last got words that permit a save. */
-  private permittedAt = -Infinity;
+  /** Whether the last message the server got permits a save: one on it can still be on its way. */
+  private permitted = false;
 
   constructor(deps: VoiceInputDeps) {
     this.deps = deps;
@@ -212,6 +240,10 @@ export class VoiceInput {
     const since = (this.taken?.words ?? []).length === 0 ? heardAt : (this.heardSince ?? now);
     const text = this.withoutTaken(result, false);
     this.interimResult = result;
+    this.interimText = text;
+    if (result === "") {
+      this.heardInSilence = [];
+    }
     if (result === "" && this.taken?.isLeftover !== true) {
       this.taken = undefined;
     }
@@ -220,17 +252,24 @@ export class VoiceInput {
       return;
     }
     const agent = this.agentSpeech();
-    const words = userWords(text, agent);
+    const known = this.knownWords(result, text, agent);
+    const words = wordsOfUser(text, known, agent);
+    if (isSilent(agent)) {
+      this.heardInSilence = tokensOf(result);
+    } else if (!this.beganInSilence(result)) {
+      this.heardInSilence = [];
+    }
+    const stopsAgent = interruptsAgent(words, agent);
     // What an earlier version of these words showed is not the user's, or out of date.
-    if (words === "" || (this.deps.speaker.speaking && !interruptsAgent(words, agent))) {
+    if (words === "" || (this.deps.speaker.speaking && !stopsAgent && known === 0)) {
       this.dropInterim();
       return;
     }
-    const interrupted = this.bargeIn();
+    const interrupted = stopsAgent && this.bargeIn();
     this.reportActivity();
-    const turn = this.turnWith(words);
+    const turn = this.turnWith(words, since);
     turn.holdsAgent ||= interrupted;
-    if (interruptsAgent(words, agent)) {
+    if (stopsAgent) {
       this.holdAgent(turn);
     }
     if (turn.interim !== words) {
@@ -243,7 +282,9 @@ export class VoiceInput {
 
   final(result: string, heardAt: number | undefined): void {
     this.forgetLeftover(heardAt);
-    if ((this.taken?.words ?? []).length === 0) {
+    // What follows words already sent was said after them, also when no interim result held it.
+    const sentAt = (this.taken?.words ?? []).length === 0 ? undefined : this.taken?.at;
+    if (sentAt === undefined) {
       this.heardSince = heardAt;
     }
     const text = this.withoutTaken(result, true);
@@ -251,18 +292,26 @@ export class VoiceInput {
       return;
     }
     const agent = this.agentSpeech();
-    const words = userWords(text, agent);
+    const known = this.knownWords(result, text, agent);
+    const words = wordsOfUser(text, known, agent);
+    // The recognizer can end the words part by part: the next result goes on after this one.
+    this.heardInSilence = this.beganInSilence(result)
+      ? this.heardInSilence.slice(tokensOf(result).length)
+      : [];
     if (words === "") {
       this.dropInterim();
       return;
     }
     const interrupted = this.bargeIn();
-    const turn = this.turnWith(words);
+    const turn = this.turnWith(words, this.heardSince ?? sentAt);
     turn.holdsAgent ||= interrupted;
     turn.final = join(turn.final, words);
     turn.interim = "";
     turn.changedAt = performance.now();
-    turn.agent ??= agent;
+    if (turn.agent === undefined) {
+      turn.agent = agent;
+      turn.known = known;
+    }
     this.noteWords(turn, heardAt);
     turn.line.setText(turn.final);
     if (isShortAnswer(turn.final) || isFull(turn)) {
@@ -312,7 +361,7 @@ export class VoiceInput {
 
   private sendText(text: string): void {
     // After any other message the server refuses to save on the permission before it.
-    this.permittedAt = permits(text) ? performance.now() : -Infinity;
+    this.permitted = permits(text);
     this.deps.send({ type: "user_text", text });
   }
 
@@ -322,7 +371,7 @@ export class VoiceInput {
    * to be its own.
    */
   private holdSave(): void {
-    if (performance.now() - this.permittedAt < SAVE_MAY_RUN_MS) {
+    if (this.permitted) {
       this.deps.send({ type: "interrupt", spoken: "", approximate: false });
     }
   }
@@ -338,8 +387,8 @@ export class VoiceInput {
     this.sendReady();
   }
 
-  /** The turn these words belong to: the one that goes on, or a new one. */
-  private turnWith(words: string): Turn {
+  /** The turn these words belong to: the one that goes on, or a new one that began then. */
+  private turnWith(words: string, since: number | undefined): Turn {
     if (this.turn === undefined) {
       const line = this.deps.transcript.add("user", words);
       line.setPending(true);
@@ -350,8 +399,10 @@ export class VoiceInput {
         changedAt: performance.now(),
         count: 0,
         saidAt: -Infinity,
-        from: this.recordingStart(),
+        from: this.recordingStart(since),
+        lacksStart: since === undefined || since < this.utteranceEnd,
         agent: undefined,
+        known: 0,
         holdsAgent: false,
         draft: undefined,
         drafts: 0,
@@ -400,12 +451,18 @@ export class VoiceInput {
 
   /** The text of the recording so far, asked for once until the user makes another sound. */
   private draft(turn: Turn): Promise<string | undefined> | undefined {
+    if (turn.lacksStart) {
+      return undefined;
+    }
     if (turn.draft === undefined || (this.deps.lastSound() ?? 0) > turn.draft.at) {
       turn.drafts += 1;
       turn.draft = {
         at: performance.now(),
         count: turn.count,
-        text: this.deps.recordedText(turn.from),
+        text: this.deps.recordedText(turn.from, () => {
+          // A single word was not enough to stop the agent, but it can be a correction.
+          this.holdAgent(turn);
+        }),
       };
     }
     return turn.draft.text;
@@ -414,6 +471,14 @@ export class VoiceInput {
   private sendTurn(turn: Turn, record = true): void {
     this.endTurn();
     const agent = turn.agent ?? this.agentSpeech();
+    const known =
+      turn.agent === undefined
+        ? this.knownWords(this.interimResult, this.interimText, agent)
+        : turn.known;
+    if (turn.interim !== "" && this.bargeIn()) {
+      // It had begun to speak over words too few to stop it.
+      turn.holdsAgent = true;
+    }
     const heard = wordsOfTurn(turn);
     // Interim words can lack the end of what was said, so even a short answer is written down.
     const whole = turn.interim === "" && isShortAnswer(heard);
@@ -423,6 +488,7 @@ export class VoiceInput {
     const utterance: Utterance = {
       line: turn.line,
       heard,
+      known,
       from: turn.from,
       until,
       lead: "",
@@ -452,20 +518,17 @@ export class VoiceInput {
     if (turn.interim !== "") {
       this.heardSince = undefined;
     }
-    if (recorded !== undefined) {
+    if (!whole) {
       this.utteranceEnd = until;
     }
     this.outgoing.push(utterance);
-    if (recorded !== undefined) {
-      // A single word was not enough to stop the agent, but it can be a correction.
-      this.holdAgent(turn);
-    }
     recorded
       ?.then((better) => {
         if (better === undefined) {
           this.useHeard(utterance);
         } else if (utterance.words === undefined) {
-          utterance.words = join(utterance.lead, userWordsRecorded(better, utterance.heard, agent));
+          const own = userWordsRecorded(better, utterance.heard, agent, utterance.known);
+          utterance.words = join(utterance.lead, own);
           utterance.isRecorded = true;
         }
         this.checkLate(utterance);
@@ -632,15 +695,16 @@ export class VoiceInput {
 
   /** The open turn has words said since then: its recording begins no later. */
   private recordFrom(at: number): void {
-    if (this.turn !== undefined && this.turn.from > at) {
+    if (this.turn !== undefined && (this.turn.lacksStart || this.turn.from > at)) {
       this.turn.from = at - SILENCE_MS;
+      this.turn.lacksStart = false;
       this.turn.draft = undefined;
     }
   }
 
   /** Sends what is ready, up to the first utterance that still waits for its text. */
   private sendReady(): void {
-    const { permittedAt } = this;
+    let sentAny = false;
     while (this.outgoing[0]?.words !== undefined) {
       const { line, words } = this.outgoing[0];
       this.outgoing.shift();
@@ -652,9 +716,10 @@ export class VoiceInput {
         line.setText(sent === words ? words : `${sent}…`);
         line.setPending(false);
         this.sendText(sent);
+        sentAny = true;
       }
     }
-    if (this.permittedAt !== permittedAt && (this.outgoing.length > 0 || this.turn !== undefined)) {
+    if (sentAny && (this.outgoing.length > 0 || this.turn !== undefined)) {
       this.holdSave();
     }
     this.reportWaiting();
@@ -681,8 +746,8 @@ export class VoiceInput {
   }
 
   /** Not before the end of the agent's last sentence when the user began after it. */
-  private recordingStart(): number {
-    const heardAt = this.heardSince ?? performance.now() - RECORDING_LEAD_MS;
+  private recordingStart(since: number | undefined): number {
+    const heardAt = since ?? performance.now() - RECORDING_LEAD_MS;
     const agentEnd = this.ended.findLast((sentence) => sentence.at <= heardAt)?.at ?? 0;
     return Math.max(heardAt - RECORDING_LEAD_MS, this.utteranceEnd - SILENCE_MS, agentEnd);
   }
@@ -690,6 +755,7 @@ export class VoiceInput {
   /** The recognizer ended a run or was stopped: words that never became final are taken back. */
   runEnded(): void {
     this.heardSince = undefined;
+    this.heardInSilence = [];
     this.taken = undefined;
     this.dropInterim();
   }
@@ -727,8 +793,9 @@ export class VoiceInput {
   reset(): void {
     this.dropAll();
     this.utteranceEnd = 0;
-    this.permittedAt = -Infinity;
+    this.permitted = false;
     this.heardSince = undefined;
+    this.heardInSilence = [];
     this.ended = [];
     this.shownAfter = false;
   }
@@ -750,6 +817,29 @@ export class VoiceInput {
     }
   }
 
+  /** Whether the result begins with words that were heard before the agent's voice. */
+  private beganInSilence(result: string): boolean {
+    const known = this.heardInSilence;
+    const tokens = tokensOf(result);
+    const goesOn = tokens.length > known.length;
+    return (
+      known.length >= (goesOn ? MIN_WORDS_BEFORE_ECHO : 1) &&
+      tokens.length > 0 &&
+      beginAlike(tokens, known)
+    );
+  }
+
+  /**
+   * How many words at the start of `text`, the result without those already taken, stay the
+   * user's, whatever the agent says now.
+   */
+  private knownWords(result: string, text: string, agent: AgentSpeech): number {
+    if (isSilent(agent) || !this.beganInSilence(result)) {
+      return 0;
+    }
+    return Math.max(0, this.heardInSilence.length - (countWords(result) - countWords(text)));
+  }
+
   /** What the agent said, as seen when the words being recognized were first heard. */
   private agentSpeech(): AgentSpeech {
     const since = this.heardSince ?? performance.now();
@@ -763,6 +853,11 @@ export class VoiceInput {
       shownAfter: this.shownAfter,
     };
   }
+}
+
+/** The user's own words in a result of which this many first ones are known to be theirs. */
+function wordsOfUser(text: string, known: number, agent: AgentSpeech): string {
+  return known === 0 ? userWords(text, agent) : userWordsBegunInSilence(text, known, agent);
 }
 
 /** The browser can still be behind: words it shows now can have been said before that moment. */
