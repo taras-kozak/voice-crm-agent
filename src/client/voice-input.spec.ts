@@ -684,6 +684,31 @@ describe("Given the microphone tells when the user is silent", () => {
     expect(wordsAndStops()).toEqual(["yes"]);
   });
 
+  it("does not send a yes on its own while the browser can still add to it", async () => {
+    await saidAndSent("yes");
+    await answer(0, "Yes, but change the last name.");
+    await pass(DONE_MS);
+
+    voice.final("yes but change the last name", startedAt);
+    await pass(DONE_MS);
+    await answer(1, undefined);
+
+    expect(wordsAndStops()).toEqual(["Yes, but change the last name."]);
+  });
+
+  it("does not repeat a permission that ends late, after a typed refusal", async () => {
+    voice.interim("yes save it", startedAt);
+    await pass(300, true);
+
+    voice.sendTyped("No, do not save it");
+    await pass(300);
+    voice.final("yes save it", startedAt);
+    await pass(DONE_MS);
+    await answer(0, "Yes, save it.");
+
+    expect(wordsAndStops()).toEqual(["yes save it", "No, do not save it"]);
+  });
+
   it("does not repeat words that end late, one by one, after a click", async () => {
     await saidAndSent(CONTACT);
     await answer(0, "Create a contact for Anna Testenko.");
@@ -1041,6 +1066,20 @@ describe("Given the microphone tells when the user is silent", () => {
 
     expect(wordsAndStops().filter((entry) => entry !== "stop")).toEqual([
       "save it",
+      "don't save it",
+    ]);
+  });
+
+  it("sends a refusal shown late that the recording's text does not hold", async () => {
+    await saidAndSent("save it");
+    await answer(0, "Save it. Save it.");
+
+    voice.final("save it don't save it", startedAt);
+    await pass(DONE_MS);
+    await answer(1, undefined);
+
+    expect(wordsAndStops().filter((entry) => entry !== "stop")).toEqual([
+      "Save it. Save it.",
       "don't save it",
     ]);
   });

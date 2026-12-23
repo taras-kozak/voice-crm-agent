@@ -1653,6 +1653,31 @@ describe("Given a form that was read back to the user", () => {
     });
   });
 
+  describe("when the user objected to a value and says something else before the next read-back", () => {
+    it("then all of it is read again", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        replies("What should I change?"),
+        calls(toolUse("read_back", {})),
+        replies("Take your time."),
+      );
+      const { crm, say, page } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      await page.sentence(3);
+      await wait(10);
+      say("No, the last name is wrong");
+      await page.sentence(4);
+      await wait(10);
+
+      say("Hmm, one moment");
+      await page.sentence(5);
+
+      const readings = page.said().filter(({ text }) => text.includes(ANNA.lastName));
+      expect(readings).toHaveLength(2);
+    });
+  });
+
   describe("when the agent said the user's word before it asked the question again", () => {
     it("then the word counts as the answer to the repeated question", async () => {
       const model = new ScriptedModel(
@@ -1692,6 +1717,25 @@ describe("Given a form that was read back to the user", () => {
       crm.page = "create";
 
       say("Anna Kovalenko. Add also please a mail.");
+      await requestNumber(2);
+
+      const [result] = resultsOf(lastMessage(model.requests[1]));
+      expect(result?.["is_error"]).toBe(true);
+      expect(crm.actions).toEqual([]);
+    });
+  });
+
+  describe("when the model makes up a phone number the user never said", () => {
+    it("then nothing is typed, and the result is an error", async () => {
+      const made = { ...ANNA, phoneNumber: "+1 555 0100" };
+      const model = new ScriptedModel(
+        calls(toolUse("fill_form", { say: SAY, fields: made })),
+        replies("What is the phone number?"),
+      );
+      const { crm, say, requestNumber } = await openCall(model);
+      crm.page = "create";
+
+      say(`${ANNA.firstName} ${ANNA.lastName}. Add a phone number too.`);
       await requestNumber(2);
 
       const [result] = resultsOf(lastMessage(model.requests[1]));

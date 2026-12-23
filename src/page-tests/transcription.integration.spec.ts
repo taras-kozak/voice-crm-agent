@@ -13,17 +13,17 @@ const MISHEARD = "create a contact under Teslanco";
 const RECORDED = "Create a contact, Anna Testenko.";
 /** Enough for the recorder to start and to learn how loud silence is. */
 const SOME_AUDIO_MS = 800;
-/** A microphone the test turns loud and quiet. */
+/** A microphone the test turns loud and quiet. Quiet is as loud as `window.roomNoise`. */
 const MICROPHONE_STAND_IN = `
   navigator.mediaDevices.getUserMedia = async () => {
     const context = new AudioContext();
     const tone = context.createOscillator();
     const volume = context.createGain();
     const output = context.createMediaStreamDestination();
-    volume.gain.value = 0;
+    volume.gain.value = window.roomNoise;
     tone.connect(volume).connect(output);
     tone.start();
-    window.userSound = (on) => { volume.gain.value = on ? 0.3 : 0; };
+    window.userSound = (on) => { volume.gain.value = on ? 0.3 : window.roomNoise; };
     return output.stream;
   };`;
 const BYTES_PER_MS = 32;
@@ -38,10 +38,13 @@ interface Asked {
   loudest: number;
 }
 
-/** A call on a Gemini key, with a microphone that is quiet until the test makes a sound. */
+/**
+ * A call on a Gemini key, with a microphone that is quiet until the test makes a sound.
+ * `noise`: how loud the room is all the time, from 0 to 1.
+ */
 async function callWith(
   transcribe: Transcribe,
-  { microphone = true, phone = false } = {},
+  { microphone = true, phone = false, noise = 0 } = {},
 ): Promise<{ page: Page; asked: Asked[]; texts: () => string[] }> {
   const asked: Asked[] = [];
   const started = await startTestServer({
@@ -59,6 +62,7 @@ async function callWith(
   context = await built.browser.newContext({ permissions: microphone ? ["microphone"] : [] });
   await context.addInitScript(`${SPEECH_STAND_IN}${RECOGNITION_STAND_IN}
     ${microphone ? MICROPHONE_STAND_IN : "navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error());"}
+    window.roomNoise = ${String(noise)};
     window.microphoneDelayMs = 0;
     window.microphoneTracks = [];
     const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
@@ -218,6 +222,19 @@ describe("Given a call on a Gemini key in a desktop browser", () => {
     });
   });
 
+  describe("when the user is done in a room with a steady noise", () => {
+    it("then the agent gets the words though the browser never ends its result", async () => {
+      // Louder than the lowest level that counts as speech in a silent room.
+      const { page, texts } = await callWith(async () => RECORDED, { noise: 0.015 });
+
+      await sound(page);
+      await hear(page, MISHEARD, "interim");
+
+      await until(() => texts().length === 1);
+      expect(texts()).toEqual([RECORDED]);
+    });
+  });
+
   describe("when the recording cannot be written down", () => {
     it("then the agent gets what the browser heard", async () => {
       const { page, texts } = await callWith(async () => {
@@ -322,6 +339,19 @@ describe("Given a call on a Gemini key in a desktop browser", () => {
       await pageUntil(page, "window.microphoneTracks.length === 2");
 
       await untilTracks(page, 0);
+    });
+  });
+
+  describe("when the user turns the microphone off right after a sentence", () => {
+    it("then the agent still gets the text of the recording", async () => {
+      const { page, texts } = await callWith(async () => RECORDED);
+      await sound(page);
+      await hear(page, MISHEARD);
+
+      await page.locator(`#${ids.microphone}`).click();
+
+      await until(() => texts().length === 1);
+      expect(texts()).toEqual([RECORDED]);
     });
   });
 
