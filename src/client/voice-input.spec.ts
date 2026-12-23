@@ -264,3 +264,164 @@ describe("Given a sentence of the agent that was cut off", () => {
     expect(userTexts()).toEqual(["no stop"]);
   });
 });
+
+describe("Given the user began to speak before the agent did", () => {
+  const SENTENCE = "I can create a contact for you.";
+
+  function agentBegins(text: string): void {
+    speaker.speaking = true;
+    speaker.current = text;
+  }
+
+  it("sends words the agent then repeats, and keeps their line meanwhile", () => {
+    const heardAt = performance.now();
+    voice.interim("create a contact", heardAt);
+    agentBegins(SENTENCE);
+
+    voice.interim("create a contact", heardAt);
+
+    expect(lines).toEqual([{ text: "create a contact", removed: false }]);
+
+    voice.final("Create a contact.", heardAt);
+
+    expect(userTexts()).toEqual(["Create a contact."]);
+  });
+
+  it("sends them when the agent's sentence has ended before they are final", () => {
+    const heardAt = performance.now();
+    voice.interim("the last name is Testenko", heardAt);
+    agentSaid(QUESTION);
+
+    voice.final("the last name is Testenko", heardAt);
+
+    expect(userTexts()).toEqual(["the last name is Testenko"]);
+  });
+
+  it("sends each part when the recognizer ends them one by one", () => {
+    const heardAt = performance.now();
+    voice.interim("create a contact for you", heardAt);
+    agentBegins(SENTENCE);
+
+    voice.final("create a contact", heardAt);
+    voice.final("for you", heardAt);
+
+    expect(userTexts()).toEqual(["create a contact", "for you"]);
+  });
+
+  it("drops the echo that follows them in the same result", () => {
+    const heardAt = performance.now();
+    voice.interim("create a contact", heardAt);
+    agentBegins(SENTENCE);
+
+    voice.final("create a contact I can create a contact for you", heardAt);
+
+    expect(userTexts()).toEqual(["create a contact"]);
+  });
+
+  it.each([
+    ["save it", "You can change the last name or the phone.", "save it but change the last name"],
+    ["save it", "No problem, I'm saving the contact.", "save it no"],
+    ["save it", QUESTION, "save it the last name is Testenkova"],
+    ["I want to create a", SENTENCE, "I want to create a contact"],
+    ["the last name is test", QUESTION, "the last name is Testenko"],
+  ])("sends all they go on to say: %j over %j", (begun, sentence, result) => {
+    const heardAt = performance.now();
+    voice.interim(begun, heardAt);
+    agentBegins(sentence);
+
+    voice.final(result, heardAt);
+
+    expect(userTexts()).toEqual([result]);
+  });
+
+  it.each([
+    ["create a contact", "Create a contact.", "Create a contact."],
+    ["great a contact", "Create a contact.", "Create a contact."],
+    ["create a contact", "Create a contact. I can create a contact for you.", "Create a contact."],
+    ["create a contact", undefined, "create a contact"],
+  ])("sends %j as the recording has it: %j", async (heard, recorded, words) => {
+    recordings = [];
+    const heardAt = performance.now();
+    voice.interim(heard, heardAt);
+    agentBegins(SENTENCE);
+
+    voice.final(heard, heardAt);
+    recordings[0]?.answer(recorded);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(userTexts()).toEqual([words]);
+  });
+
+  it("does not make a permission of a recorded correction the agent's sentence repeats", async () => {
+    recordings = [];
+    const heardAt = performance.now();
+    voice.interim("save it", heardAt);
+    agentBegins(QUESTION);
+
+    voice.final("save it the last name is Testenkova", heardAt);
+    recordings[0]?.answer("Save it. The last name is Testenkova.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(userTexts()).toEqual(["Save it. The last name is Testenkova."]);
+  });
+
+  it("drops an echo that begins like words of theirs the recognizer has replaced", () => {
+    const heardAt = performance.now();
+    voice.interim("the last name", heardAt);
+    agentBegins(QUESTION);
+    voice.interim("is Testenko", heardAt);
+
+    voice.final("the last name is Testenko", heardAt);
+
+    expect(userTexts()).toEqual([]);
+  });
+
+  it.each([
+    [
+      "the recognizer ended its run",
+      () => {
+        voice.runEnded();
+      },
+    ],
+    [
+      "a new call began",
+      () => {
+        voice.reset();
+      },
+    ],
+    [
+      "other words became final",
+      () => {
+        voice.final("for you", performance.now());
+      },
+    ],
+  ])("drops an echo of the same words after %s", (_, forget) => {
+    voice.interim("create a contact", performance.now());
+    agentBegins(SENTENCE);
+    forget();
+
+    voice.final("create a contact", performance.now());
+
+    expect(userTexts()).toEqual([]);
+  });
+
+  it("drops an echo that begins after one stray word", () => {
+    const heardAt = performance.now();
+    voice.interim("so", heardAt);
+    agentBegins(LATER_QUESTION);
+
+    voice.final("so shall I create this contact", heardAt);
+
+    expect(userTexts()).toEqual([]);
+  });
+
+  it("drops an echo of the same words once theirs were taken back", () => {
+    voice.interim("create a contact", performance.now());
+    voice.interim("", performance.now());
+    agentBegins(SENTENCE);
+
+    voice.final("create a contact", performance.now());
+
+    expect(userTexts()).toEqual([]);
+  });
+});

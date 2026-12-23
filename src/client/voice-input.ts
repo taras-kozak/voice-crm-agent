@@ -5,9 +5,12 @@ import type { ClientMessage } from "../server/protocol.ts";
 import {
   ECHO_SPAN_MS,
   interruptsAgent,
-  RECORDING_LEAD_MS,
   isShortAnswer,
+  isSilent,
+  RECORDING_LEAD_MS,
+  tokensOf,
   userWords,
+  userWordsBegunInSilence,
   userWordsRecorded,
   type AgentSpeech,
 } from "./echo-guard.ts";
@@ -20,6 +23,8 @@ const MAX_SPOKEN_TEXT = 1000;
 const ACTIVITY_EVERY_MS = 500;
 /** The recognizer ends an utterance after a silence: the next one may begin within this. */
 const SILENCE_MS = 300;
+/** One word heard before the agent's voice can be a noise: its echo may follow in the result. */
+const MIN_WORDS_BEFORE_ECHO = 2;
 
 /** The words that fit into one message, cut after a whole word. */
 function withinLimit(text: string): string {
@@ -28,6 +33,19 @@ function withinLimit(text: string): string {
   }
   const end = text.lastIndexOf(" ", MAX_SPOKEN_TEXT);
   return text.slice(0, end > 0 ? end : MAX_SPOKEN_TEXT);
+}
+
+/**
+ * Whether both begin with the same words, as far as the shorter one goes. The last known word may
+ * have been written before it was said to its end ("test" for "Testenko").
+ */
+function beginAlike(tokens: string[], known: string[]): boolean {
+  const bare = (token: string) => token.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "");
+  const settled = known.length > MIN_WORDS_BEFORE_ECHO ? known.slice(0, -1) : known;
+  return settled.every((word, at) => {
+    const token = tokens[at];
+    return token === undefined || bare(token) === bare(word);
+  });
 }
 
 export interface VoiceInputDeps {
@@ -77,6 +95,11 @@ export class VoiceInput {
   private waiting: ReturnType<typeof setInterval> | undefined;
   /** Whether the last message the server got permits a save: one on it can still be on its way. */
   private permitted = false;
+  /**
+   * The words being recognized, as they were while no voice of the agent could be heard. They
+   * stay the user's when a sentence of the agent that begins later repeats them.
+   */
+  private heardInSilence: string[] = [];
 
   constructor(deps: VoiceInputDeps) {
     this.deps = deps;
@@ -102,22 +125,32 @@ export class VoiceInput {
     const now = performance.now();
     this.justRecorded = undefined;
     this.heardSince = text === "" ? undefined : heardAt;
+    if (text === "") {
+      this.heardInSilence = [];
+    }
     if (!this.deps.listening()) {
       return;
     }
     const agent = this.agentSpeech();
-    const words = userWords(text, agent);
+    const beganInSilence = this.beganInSilence(text);
+    const words = this.wordsOfUser(text, agent);
+    if (isSilent(agent)) {
+      this.heardInSilence = tokensOf(text);
+    } else if (!beganInSilence) {
+      this.heardInSilence = [];
+    }
     if (words === "") {
       // What an earlier version of these words showed is not the user's either.
       this.dropPending();
       return;
     }
-    if (this.deps.speaker.speaking && !interruptsAgent(words, agent)) {
+    if (!this.deps.speaker.speaking || interruptsAgent(words, agent)) {
+      this.bargeIn();
+    } else if (!beganInSilence) {
       // A line that shows an earlier version of these words is out of date.
       this.dropPending();
       return;
     }
-    this.bargeIn();
     if (now - this.activityAt >= ACTIVITY_EVERY_MS) {
       this.activityAt = now;
       this.deps.send({ type: "activity" });
@@ -136,8 +169,13 @@ export class VoiceInput {
       return;
     }
     const agent = this.agentSpeech();
-    const words = userWords(text, agent);
+    const known = this.knownWords(text, agent);
+    const words = this.wordsOfUser(text, agent);
     const from = this.recordingStart();
+    // The recognizer can end the words part by part: the next result goes on after this one.
+    this.heardInSilence = this.beganInSilence(text)
+      ? this.heardInSilence.slice(tokensOf(text).length)
+      : [];
     if (words === "") {
       return;
     }
@@ -176,7 +214,7 @@ export class VoiceInput {
         .then((better) => {
           const { heard } = utterance;
           utterance.words ??=
-            better === undefined ? heard : userWordsRecorded(better, heard, agent);
+            better === undefined ? heard : userWordsRecorded(better, heard, agent, known);
           this.sendReady();
         })
         .catch(() => undefined);
@@ -263,6 +301,7 @@ export class VoiceInput {
   /** The recognizer ended a run or was stopped: words that never became final are taken back. */
   runEnded(): void {
     this.heardSince = undefined;
+    this.heardInSilence = [];
     this.dropPending();
   }
 
@@ -287,6 +326,7 @@ export class VoiceInput {
     this.utteranceEnd = 0;
     this.permitted = false;
     this.heardSince = undefined;
+    this.heardInSilence = [];
     this.ended = [];
     this.shownAfter = false;
   }
@@ -295,6 +335,28 @@ export class VoiceInput {
     if (this.deps.speaker.speaking) {
       this.deps.interrupt();
     }
+  }
+
+  /** Whether the result begins with words that were heard before the agent's voice. */
+  private beganInSilence(text: string): boolean {
+    const known = this.heardInSilence;
+    const tokens = tokensOf(text);
+    const goesOn = tokens.length > known.length;
+    return (
+      known.length >= (goesOn ? MIN_WORDS_BEFORE_ECHO : 1) &&
+      tokens.length > 0 &&
+      beginAlike(tokens, known)
+    );
+  }
+
+  /** How many words at the start of a result stay the user's, whatever the agent says now. */
+  private knownWords(text: string, agent: AgentSpeech): number {
+    return !isSilent(agent) && this.beganInSilence(text) ? this.heardInSilence.length : 0;
+  }
+
+  private wordsOfUser(text: string, agent: AgentSpeech): string {
+    const known = this.knownWords(text, agent);
+    return known === 0 ? userWords(text, agent) : userWordsBegunInSilence(text, known, agent);
   }
 
   /** What the agent said, as seen when the words being recognized were first heard. */

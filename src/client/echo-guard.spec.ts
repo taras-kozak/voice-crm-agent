@@ -286,6 +286,23 @@ describe("when one result holds the agent's voice and the user's", () => {
     expect(userWords(result, speaking("The phone is +1 555 0100, right?"))).toBe(words);
   });
 
+  it.each([
+    ["The extension is 555.", "The phone is 555 0100.", "555 0199 please change it"],
+    ["The phone is 555.", "The phone is 555 0100.", "555 0199 please change it"],
+    ["The home phone is 555 0100.", "The phone is 555.", "0199 please change it"],
+    ["The phone is 555 0100.", "The work phone is 555.", "555 0199 please change it"],
+  ])("compares a number with the sentence it repeats: %j, %j", (first, second, words) => {
+    const agent: AgentSpeech = {
+      speaking: undefined,
+      ended: [
+        { text: first, agoMs: 900 },
+        { text: second, agoMs: 300 },
+      ],
+    };
+
+    expect(userWords("the phone is 555 0199 please change it", agent)).toBe(words);
+  });
+
   it("cuts off a number the agent said to its end, and keeps the one after it", () => {
     const agent = ended("The phone is 1 555 0100.", 300);
 

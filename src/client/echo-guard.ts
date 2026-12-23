@@ -118,6 +118,12 @@ function wholeWordsOf(sentence: EndedSentence): string[] {
     : wordsOf(sentence.whole).slice(0, spoken.length + UNREPORTED_WORDS);
 }
 
+/** Whether no voice of the agent could be heard when the words were: they are the user's. */
+export function isSilent(agent: AgentSpeech): boolean {
+  const last = agent.ended.at(-1);
+  return agent.speaking === undefined && (last === undefined || last.agoMs > ECHO_TAIL_MS);
+}
+
 /** Whether most of these words are among the others. */
 function mostlyIn(words: string[], others: string[]): boolean {
   if (words.length === 0) {
@@ -201,17 +207,29 @@ function opensSentence(
   );
 }
 
+/** The agent's words found at the start of a result. */
+interface EchoStart {
+  /** How many of the first words they are. */
+  length: number;
+  /** The words that agree, less those that do not. */
+  score: number;
+  /** What the agent said up to the last of them, and its next word. */
+  spoken: string[];
+  next: string | undefined;
+}
+
 /**
  * How many of the first words repeat what the agent said, from the start of a sentence on. Each
  * word that agrees counts for the echo and each that does not counts against it, so a misheard
  * word in the middle does not end the echo when the agent's words go on after it.
  */
-function echoStart(words: string[], said: string[]): number {
+function echoStart(words: string[], said: string[]): EchoStart {
   const start = (skipped: number) => (skipped > MISHEARD_AT_START ? -Infinity : -skipped);
   /** The best count for the words so far against each number of the agent's words. */
   let row = [0, ...said].map((_, skipped) => start(skipped));
   let best = ECHO_START_WORDS - 1;
   let length = 0;
+  let end = 0;
   for (const [index, word] of words.entries()) {
     const next = [start(index + 1)];
     for (const [position, other] of said.entries()) {
@@ -225,11 +243,25 @@ function echoStart(words: string[], said: string[]): number {
       if (agrees && score > best) {
         best = score;
         length = index + 1;
+        end = position + 1;
       }
     }
     row = next;
   }
-  return length;
+  return { length, score: best, spoken: said.slice(0, end), next: said[end] };
+}
+
+/** The longest echo at the start of the words; of equal ones the closest, then the latest. */
+function longestEchoStart(words: string[], sentences: string[][]): EchoStart | undefined {
+  return sentences
+    .map((_, first) => echoStart(words, sentences.slice(first).flat()))
+    .toSorted((one, other) => one.length - other.length || one.score - other.score)
+    .at(-1);
+}
+
+/** Whether the words begin like a sentence of the agent, as an echo that follows others does. */
+function beginsAsEcho(text: string, agent: AgentSpeech): boolean {
+  return (longestEchoStart(wordsOf(text), sentencesOf(agent))?.length ?? 0) > 0;
 }
 
 /**
@@ -243,9 +275,8 @@ function echoStart(words: string[], said: string[]): number {
  */
 export function userWords(result: string, agent: AgentSpeech): string {
   const whole = isEcho(result, agent) ? "" : result;
-  const spanned = agent.ended.filter((sentence) => sentence.agoMs <= ECHO_SPAN_MS);
-  const last = spanned.at(-1);
-  if (agent.speaking === undefined && (last === undefined || last.agoMs > ECHO_TAIL_MS)) {
+  const last = agent.ended.at(-1);
+  if (isSilent(agent)) {
     return whole;
   }
   const sentences = sentencesOf(agent);
@@ -255,12 +286,10 @@ export function userWords(result: string, agent: AgentSpeech): string {
   // The user's own answer ends the echo: "no, shall I create this contact" begins with their "no".
   const answer = ownAnswerAt(words, agent);
   const before = answer === -1 ? words : words.slice(0, answer);
-  const cut = Math.max(
-    0,
-    ...sentences.map((_, first) => echoStart(before, sentences.slice(first).flat())),
-  );
+  const start = longestEchoStart(before, sentences);
+  const cut = start?.length ?? 0;
   const lastCut = heard[cut - 1];
-  if (lastCut === undefined || cut === words.length) {
+  if (start === undefined || lastCut === undefined || cut === words.length) {
     return whole;
   }
   const echo = words.slice(0, cut);
@@ -274,7 +303,7 @@ export function userWords(result: string, agent: AgentSpeech): string {
     return "";
   }
   const said = sentences.flat();
-  const rest = tokens.slice(restStart(tokens, lastCut.index, heard[cut]?.index, said)).join(" ");
+  const rest = tokens.slice(restStart(tokens, lastCut.index, heard[cut]?.index, start)).join(" ");
   return permits(rest) && !standsIn(echo, said) ? result : rest;
 }
 
@@ -285,13 +314,13 @@ function standsIn(run: string[], said: string[]): boolean {
 
 /**
  * Where the user's words begin. A number the cut would split belongs to them as a whole, unless
- * its first part is a number the agent said to its end.
+ * its first part is a number the agent said to its end in the sentence the echo repeats.
  */
 function restStart(
   tokens: string[],
   lastCut: number,
   next: number | undefined,
-  said: string[],
+  echo: EchoStart,
 ): number {
   const end = next === lastCut ? lastCut : lastCut + 1;
   let start = end;
@@ -303,12 +332,31 @@ function restStart(
     start -= 1;
   }
   const number = wordsOf(tokens.slice(start, end).join(" "));
-  const saidWhole = said.some(
-    (_, at) =>
-      number.every((word, offset) => said[at + offset] === word) &&
-      !IS_NUMBER.test(said[at + number.length] ?? ""),
-  );
+  const saidWhole =
+    next !== lastCut &&
+    !IS_NUMBER.test(echo.next ?? "") &&
+    number.join(" ") === echo.spoken.slice(echo.spoken.length - number.length).join(" ");
   return saidWhole ? end : start;
+}
+
+export function tokensOf(text: string): string[] {
+  return text.split(/\s+/).filter((token) => token !== "");
+}
+
+/**
+ * The user's own words in a result whose first words were heard before the agent's voice. Those
+ * are not its echo, and neither is what follows them, unless it begins like a sentence of the
+ * agent: "save it but change the last name" must not become "save it".
+ */
+export function userWordsBegunInSilence(text: string, known: number, agent: AgentSpeech): string {
+  const tokens = tokensOf(text);
+  const rest = tokens.slice(known).join(" ");
+  if (!beginsAsEcho(rest, agent)) {
+    return text;
+  }
+  const words = [...tokens.slice(0, known), ...tokensOf(userWords(rest, agent))].join(" ");
+  // The Save check has to see what came with the permission: it can be a correction.
+  return permits(words) ? text : words;
 }
 
 /**
@@ -317,13 +365,19 @@ function restStart(
  * as a correction. The browser's own version tells the two apart: it did not hear those words.
  * The browser's version is used when only it holds a refusal, or when only permission to save is
  * left and the recording lost words or a question mark: "don't save it" must not become "save it".
+ * `known` is how many of the first words the browser heard before the agent's voice: the recording
+ * begins with them too, though it can spell them in another way.
  */
 export function userWordsRecorded(
   recorded: string,
   browserHeard: string,
   agent: AgentSpeech,
+  known = 0,
 ): string {
-  const text = withoutLeadIn(userWords(recorded, agent), browserHeard, agent);
+  const text =
+    known === 0
+      ? withoutLeadIn(userWords(recorded, agent), browserHeard, agent)
+      : userWordsBegunInSilence(recorded, known, agent);
   const refusalLost = refuses(browserHeard) && !refuses(text);
   const wordsLost = wordsOf(text).length < wordsOf(browserHeard).length;
   const doubtLost = wordsLost || browserHeard.includes("?");
@@ -339,7 +393,7 @@ function withoutLeadIn(text: string, browserHeard: string, agent: AgentSpeech): 
   // The recording holds nothing that was said before it.
   const recordedToo = agent.ended.filter((sentence) => sentence.agoMs <= RECORDING_LEAD_MS);
   const said = [...recordedToo.flatMap(wholeWordsOf), ...wordsOf(agent.speaking ?? "")];
-  const tokens = text.split(/\s+/).filter((token) => token !== "");
+  const tokens = tokensOf(text);
   let cut = 0;
   while (cut < tokens.length && standsIn(wordsOf(tokens.slice(0, cut + 1).join(" ")), said)) {
     cut += 1;
