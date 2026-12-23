@@ -463,11 +463,11 @@ describe("Given a reply that does not end", () => {
       const failed = model.request([QUESTION]);
       await expect(failed.reply).rejects.toThrow();
       const next = model.request([QUESTION]);
-      const tokensAtStart = next.tokensSoFar();
+      // Read before the next reply: it reports 12 too, and would hide a count both share.
+      const tokens = { failed: failed.tokensSoFar(), next: next.tokensSoFar() };
       await expect(next.reply).rejects.toThrow();
 
-      expect(failed.tokensSoFar()).toBe(12);
-      expect(tokensAtStart).toBe(0);
+      expect(tokens).toEqual({ failed: 12, next: 0 });
     });
   });
 
