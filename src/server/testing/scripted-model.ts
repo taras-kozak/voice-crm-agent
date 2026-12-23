@@ -17,7 +17,7 @@ export function toolUse(name: string, input: unknown): ContentBlock {
   return { type: "tool_use", id: `call_${toolUseCount}`, name, input };
 }
 
-/** A reply that asks for these tools. It opens with a thinking block, as real replies do. */
+/** A reply that asks for these tools. It opens with a block the loop does not read, as real replies do. */
 export function calls(...uses: ContentBlock[]): ModelReply {
   const thinking = { type: "thinking", thinking: "", signature: `signature-${toolUseCount}` };
   return { stopReason: "tool_use", content: [thinking, ...uses], tokens: 100 };

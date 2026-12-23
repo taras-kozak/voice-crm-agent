@@ -563,7 +563,7 @@ The page SHALL offer a field for the visitor's own Gemini API key: shown when th
 
 #### Scenario: Key that cannot be right
 
-- **WHEN** the user enters `sk-short` in the field and presses Start call
+- **WHEN** the user enters `AIza-short` in the field and presses Start call
 - **THEN** the page says at once that this is not an API key, keeps the field open and marked as invalid, and opens no connection
 
 #### Scenario: Call on the visitor's key
