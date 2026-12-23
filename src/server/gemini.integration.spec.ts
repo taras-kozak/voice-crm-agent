@@ -260,6 +260,19 @@ describe("Given a server with a Gemini key of its own", () => {
       expect(requests[0]?.headers["x-goog-api-key"]).toBe(used);
     });
   });
+
+  describe("when a visitor brings a Claude key", () => {
+    it("then the call's requests go to Claude with that key, never to Gemini", async () => {
+      const { url, requests } = await givenApi({ status: 400, type: "INVALID_ARGUMENT" });
+      vi.stubEnv("ANTHROPIC_BASE_URL", `${url}/claude`);
+      const modelFor = modelForCall(loadConfig({ GEMINI_API_KEY: SERVER_KEY }), `${url}/gemini`);
+
+      await outcomeOf(modelFor({ provider: "claude", key: KEY }).request([QUESTION]).reply);
+
+      expect(requests.map((request) => request.url)).toEqual(["/claude/v1/messages"]);
+      expect(requests[0]?.headers.authorization).toBe(`Bearer ${KEY}`);
+    });
+  });
 });
 
 describe("Given a call whose agent runs on Gemini", () => {
