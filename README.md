@@ -17,8 +17,8 @@ Without the code the server starts nothing. The page takes the code out of the a
 open the full link again after a reload.
 
 1. Open the link in **Chrome or Edge**. Other browsers may have no speech recognition, or one this
-   page was not tried with; typing always works. Headphones help: on speakers the microphone hears
-   the agent too.
+   page was not tried with; typing always works. Headphones help: on speakers the microphone can
+   still hear the agent.
 2. Press **Start call** and allow the microphone. On a Mac, Chrome may also ask to record the
    system's sound: allow it, so the agent does not hear itself.
 3. Say who the contact is. Use **invented details only**: the CRM is a public demo that anyone
@@ -28,12 +28,13 @@ open the full link again after a reload.
 
 If the server has no credential of its own, for Claude or Gemini, or its daily budget is spent, the
 page asks for **your own API key, for Claude or for Gemini**; **Use my own API key** lets you give
-one before any call. A Claude key needs an account with API credit. Google has a free tier for Gemini; on it Google
-may read what is sent, and its terms ask for a paid key in the EEA, Switzerland and the UK. The key
-is sent once, over HTTPS, used for that one call, kept in the server's memory until the call ends,
-and never written to a log or a file or sent back to the page. Make a key for this trial, give it
-a spending limit, and revoke it afterwards. When the daily budget is spent, the page also links a
-recorded video of the scenarios below, if the server has one configured (`VIDEO_URL`).
+one before any call. A Claude key needs an account with API credit. Google has a free tier for
+Gemini; on it Google may read what is sent, and its terms ask for a paid key in the EEA, Switzerland
+and the UK. The key is sent once, over HTTPS, used for that one call, kept in the server's memory
+until the call ends, and never written to a log or a file or sent back to the page. Make a key for
+this trial, give it a spending limit, and revoke it afterwards. When the daily budget is spent, the
+page also links a recorded video of the scenarios below, if the server has one configured
+(`VIDEO_URL`).
 
 ### On your machine
 

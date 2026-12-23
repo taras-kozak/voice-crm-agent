@@ -67,12 +67,15 @@ describe("checkSave", () => {
   );
 
   describe("when the user's words may be the agent's own voice", () => {
-    it.each(["Shall I create this contact?", "create this contact", "create this contract"])(
-      "refuses %j, a piece of the save question",
-      (echo) => {
-        expect(reasonFor(afterReading([echo]), echo)).toBe("own_words");
-      },
-    );
+    it.each([
+      "Shall I create this contact?",
+      "create this contact",
+      "create this contract",
+      "create this contracts",
+      "create this contacts",
+    ])("refuses %j, a piece of the save question", (echo) => {
+      expect(reasonFor(afterReading([echo]), echo)).toBe("own_words");
+    });
 
     it.each([
       ["Germany. Shall I create this contact?", "Country: Germany."],
@@ -92,6 +95,8 @@ describe("checkSave", () => {
       ["save it", "Description: Save it for May."],
       ["Okay", "Description: OK."],
       ["thats fine", "Description: That's fine."],
+      // Offered beside a similar contact: the user has not asked for it.
+      ["create a new one", "I can create a new one, or open the other one."],
       // Names the recognizer writes as the word of consent they sound like.
       ["Right", "Last name: Cartwright."],
       ["Sure", "Street: 5 Shore Road."],

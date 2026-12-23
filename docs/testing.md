@@ -77,7 +77,9 @@ reached without one is a design problem, and the design is changed so a fake can
 
 The real driver against the real CRM is not part of the suite: a hand-made copy of EspoCRM's
 pages would prove little. The browser's own guard is, because it does not depend on EspoCRM: it
-runs in real Chromium against two local servers, a CRM and another site. `pnpm check:live` runs
+runs in real Chromium against two local servers, a CRM and another site. So is the
+driver's answer to the duplicate dialog, on a stand-in page: an interruption at the right moment, or
+a button that cannot be pressed, cannot be arranged on the demo. `pnpm check:live` runs
 the driver against the public demo instead, and `pnpm check:agent` runs typed conversations
 through the real model. Neither runs in the hooks or in CI: one needs the network, the other
 costs tokens.

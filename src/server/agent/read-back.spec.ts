@@ -3,9 +3,14 @@ import { describe, expect, it } from "vitest";
 import { CONTACT_FIELDS, type ContactField, type ContactSnapshot } from "../crm/types.ts";
 import {
   changesSentence,
+  CLOSED_FORM_ACTION,
+  FILLED_ACTION,
   isEmptyForm,
   isFormOpenAfter,
+  OPENED_FORM_ACTION,
   readBackSentence,
+  SAVED_ACTION,
+  similarHeardEnough,
   similarSentence,
 } from "./read-back.ts";
 
@@ -70,13 +75,33 @@ describe("similarSentence", () => {
 
     expect(sentence).toContain("Anna Testenko");
     expect(sentence).toContain("anna@example.com");
-    expect(sentence).toContain("2 more");
+    expect(sentence).toMatch(/\b2\b/);
   });
 
-  it("does not read out a long text a stranger wrote as a name", () => {
-    const sentence = similarSentence([{ ...anna, name: "Buy now ".repeat(100), email: "" }]);
+  it.each([
+    { what: "a name", contact: { ...anna, name: "Buy now ".repeat(100), email: "" } },
+    { what: "an email", contact: { ...anna, email: `${"buy.now.".repeat(100)}@example.com` } },
+  ])("does not read out a long text a stranger wrote as $what", ({ contact }) => {
+    expect(similarSentence([contact]).length).toBeLessThan(150);
+  });
 
-    expect(sentence.length).toBeLessThan(120);
+  it("tells a contact from the one with that name the user was told of before", () => {
+    expect(similarHeardEnough([anna], true)).not.toBe(similarHeardEnough([anna]));
+    expect(similarSentence([anna], true)).toContain(similarHeardEnough([anna], true));
+  });
+
+  it("says the name of a contact without an email, and announces no email", () => {
+    const sentence = similarSentence([{ ...anna, email: "" }]);
+
+    expect(sentence).toContain(anna.name);
+    expect(sentence).not.toMatch(/email/iu);
+  });
+
+  it("says the email of a contact without a name, and announces no name", () => {
+    const sentence = similarSentence([{ ...anna, name: "" }]);
+
+    expect(sentence).toContain(anna.email);
+    expect(sentence).not.toMatch(/named\s+(with|\.|,)/u);
   });
 });
 
@@ -168,10 +193,10 @@ describe("readBackSentence", () => {
 
 describe("isFormOpenAfter", () => {
   it.each([
-    ["Opened a new contact form", false, true],
-    ["Filled first name", false, true],
-    ["Saved the contact", true, false],
-    ["Closed the form without saving", true, false],
+    [OPENED_FORM_ACTION, false, true],
+    [`${FILLED_ACTION} first name`, false, true],
+    [SAVED_ACTION, true, false],
+    [CLOSED_FORM_ACTION, true, false],
     ["Opened the record", false, false],
     ["Linked the account Testenko Ltd", true, true],
   ])("after %j with an open form: %j, tells %j", (action, isOpen, expected) => {

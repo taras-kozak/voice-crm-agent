@@ -165,12 +165,13 @@ const NOT_YET = new RegExp(
     // "Is it ready to save", but not "this is the contact" or "that is all".
     "(?<!\\b(?:this|that|it) )\\bis (?:it|this|that|everything|all|the)\\b",
     "\\bi (?:(?:already|can|just|may|now) )*(?:create|save)\\b",
-    "\\b(?:please|to|you|me|lets|can|could|may) (?:correct|confirm)\\b",
+    "\\b(?:please|to|you|me|lets|can|could|may) (?:approve|correct|confirm)\\b",
     "\\bcorrect (?:it|this|that|the)\\b",
     // "Everything is correct and" agrees, "so correct and" asks.
     "^(?:(?:and|just|now|please|so|then) )*correct (?:please )?and\\b",
-    "(?<!\\b(?:all|is|its|thats) )\\bcorrect everything (?!is|looks|sounds)",
-    "\\bready to\\b",
+    "(?<!\\b(?:all|is|its|thats) )\\bcorrect everything (?!fine|good|great|is|looks|perfect|sounds)",
+    // "The contact is ready to save" can be a question. "It is ready to save, please save it" asks.
+    "^(?!.*\\b(?:please|sure|yeah|yep|yes|yup)\\b)(?!.*(?<!\\bready to )\\b(?:create|save)\\b).*\\bready to (?:create|save)\\b",
     "\\bwould it\\b",
     "\\bright (?:now )?(?:it|this|that|the)\\b",
     "\\b(?:create|save) (?:a|the) (?:correct|right)\\b",
@@ -274,4 +275,12 @@ export function permits(text: string): boolean {
   }
   const words = plain.map((word) => `${word} `).join("");
   return PERMISSION.test(words) && !NO_CONSENT.test(words);
+}
+
+/** Said about the CRM's warning, "a new one" is the contact on the form. */
+const ANOTHER_ONE = /\b(?:(?:a|the) )?(?:another|new|second|separate) (?:contact|one)\b/gi;
+
+/** The words of a user who knows of a similar contact, as these lists read them. */
+export function aboutThisContact(text: string): string {
+  return text.replaceAll(ANOTHER_ONE, "it");
 }

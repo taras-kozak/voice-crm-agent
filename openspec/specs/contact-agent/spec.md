@@ -171,7 +171,17 @@ The server SHALL decide in code what does not depend on meaning. `save_contact` 
 
 ### Requirement: A similar contact is created when the user wants it
 
-When the CRM warns before a save that similar contacts exist, the agent SHALL save nothing yet. The server SHALL then say itself that the CRM already has such a contact, with the first one's name and email, each cut to 60 characters, and how many more there are, and SHALL ask its save question, which the user answers like the one after a read-back. When `save_contact` is the last tool of the response, the agent SHALL wait for that answer. A contact counts as known to the user once they heard a part of that sentence. The next save the Save check allows SHALL create the contact beside the known ones, also after the user changed a detail, and SHALL be stopped again only by a contact the user has not been told about. What the user knows SHALL be forgotten when the form is closed or another one is opened.
+When the CRM warns before a save that similar contacts exist, the agent SHALL save nothing yet. The server SHALL then say itself that the CRM already has such a contact, with the name and email of the first one the user has not been told about, each cut to 60 characters, and how many more such there are, and SHALL ask its save question, which the user answers like the one after a read-back. When `save_contact` is the last tool of the response, the agent SHALL wait for that answer. When the user was told of another one before, the sentence SHALL say so ("one more contact named"), since the names are often the same. A contact counts as known to the user once they heard that sentence as far as the name it gives, or, when it tells of several, to its end, before their next words; cut off earlier, or answered before it was heard, it SHALL be said again before a save. The next save the Save check allows SHALL create the contact beside the known ones, also after the user changed a detail, and SHALL be stopped again only by a contact the user has not been told about. What the user knows SHALL be forgotten when the form is closed or another one is opened. The warning is the agent's own voice like any other sentence: returned by the microphone, neither its words nor the name in it ("Wright" as "right") allow the save ("The agent's own words are no confirmation").
+
+#### Scenario: Warning cut off before the name
+
+- **WHEN** the user says "Please create the contact" as the warning begins, before the name in it was heard
+- **THEN** nothing is saved, and the user is told again
+
+#### Scenario: Warning about several cut off after the first name
+
+- **WHEN** the CRM lists two similar contacts, and the user says "Please create the contact" after the name of the first one, before the agent says that there is one more
+- **THEN** nothing is saved, and the user is told again
 
 #### Scenario: The user wants it anyway
 
@@ -395,7 +405,7 @@ After an interruption the agent SHALL send the next request as soon as both the 
 
 ### Requirement: Interruption before and after Save
 
-The agent SHALL cancel a save when the interruption arrives before the driver clicks Save, and SHALL let a save finish once Save was clicked. When Save was clicked and the CRM did not confirm the save, the `tool_result` SHALL say that the contact may be saved and must not be saved again, and nothing SHALL tell the user it was not saved. After a save the agent SHALL NOT claim it can change the saved record; this change has no edit action. The CRM shows the new record by itself after a save: the `tool_result` SHALL say so and that another contact starts from the Contacts list, and the agent SHALL ask whether to add another contact, and offer neither to open that record nor to edit it.
+The agent SHALL cancel a save when the interruption arrives before the driver clicks Save, and SHALL let a save finish once Save was clicked. When Save was clicked and the CRM did not confirm the save, the `tool_result` SHALL say that the contact may be saved and must not be saved again, and nothing SHALL tell the user it was not saved. After a save the agent SHALL NOT claim it can change the saved record; this change has no edit action. The CRM shows the new record by itself after a save: the `tool_result` SHALL say so and that another contact starts from the Contacts list, unless it arrives late, as a note, since later actions may have moved the browser on, and the agent SHALL ask whether to add another contact, and offer neither to open that record nor to edit it.
 
 #### Scenario: Interrupted before the click
 
@@ -406,6 +416,16 @@ The agent SHALL cancel a save when the interruption arrives before the driver cl
 
 - **WHEN** Save was clicked and reading the stored record back fails
 - **THEN** the `tool_result` says the contact may be saved and is not to be saved again, and a closing sentence at a limit says the save could not be confirmed
+
+#### Scenario: The question after a save
+
+- **WHEN** a contact was saved
+- **THEN** the `tool_result` says the browser is at the saved record, and the agent asks whether to add another contact without offering to open or edit that record
+
+#### Scenario: A save that reports late
+
+- **WHEN** the user interrupts after Save was clicked, the save does not report in time, and its result arrives after a new form was opened
+- **THEN** the note tells of the save and the stored values, and does not say where the next contact starts
 
 #### Scenario: Another contact after a save
 
@@ -433,7 +453,7 @@ The agent SHALL log, for every turn that is not cut off by an interruption, the 
 
 ### Requirement: The same loop on Gemini
 
-On a Gemini key, the visitor's or the server's, the agent SHALL run the same loop, instructions, tools and Save check on the Gemini API with streaming, the model from `GEMINI_MODEL`, the thinking level from `GEMINI_THINKING_LEVEL` ("minimal" unless set, since the user waits in silence while the model thinks) and a limit on output tokens. A reply SHALL go back in the next request with its parts unchanged, thought signatures included, and every tool result SHALL name the tool it answers. A reply that ended for any reason but `STOP`, or a conversation the API blocked, SHALL be discarded like a truncated one, and a stream that closed before a reason to finish arrived SHALL count as a failed request. A request the API could not take (408 or 5xx, or no connection) SHALL be tried again: up to three more times, after 0.5, 1.5 and 3 seconds, when the API answered so, and once when there was no connection. One refused for a spent quota SHALL NOT.
+On a Gemini key, the visitor's or the server's, the agent SHALL run the same loop, instructions, tools and Save check on the Gemini API with streaming, the model from `GEMINI_MODEL`, the thinking level from `GEMINI_THINKING_LEVEL` ("minimal" unless set, since the user waits in silence while the model thinks) and a limit on output tokens. A reply SHALL go back in the next request with its parts unchanged, thought signatures included, and every tool result SHALL name the tool it answers. A reply that ended for any reason but `STOP`, or a conversation the API blocked, SHALL be discarded like a truncated one, and a stream that closed before a reason to finish arrived SHALL count as a failed request. A request the API could not take (408 or 5xx, or no connection) SHALL be tried again: up to three more times, after 0.5, 1.5 and 3 seconds, when the API answered so, and once in all when there was no connection. One refused for a spent quota SHALL NOT.
 
 #### Scenario: Tool turn on Gemini
 
