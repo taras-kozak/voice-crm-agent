@@ -32,7 +32,7 @@ Every tool input SHALL be described by one schema, from which both the definitio
 
 ### Requirement: Contact details come from the user
 
-`fill_form` SHALL NOT type an email address when no message of the user in this call holds anything like one: an "@", two words joined by a dot, or a word people say in an address ("dot", "com", "gmail"), or "point" or "period" after "at" and a word. A message that ends in "@" or "at" holds none, since the rest of the address is missing, unless a whole address stands before the "at" or the "at" follows a dot ("firma.at", "firma dot at"). After one that ends in a name and "@", only the messages that follow it count. It SHALL NOT type a phone number when no message holds three digits or number words in a row, those of an email address left out. In both cases nothing is typed, and the `tool_result` SHALL tell the model to ask for the detail. The value itself is not compared, because speech arrives misheard and the model repairs it. Emptying a field is always allowed.
+Neither `fill_form` nor `start_new_contact` SHALL type an email address when no message of the user in this call holds anything like one: an "@", two words joined by a dot, or a word people say in an address ("dot", "com", "gmail"), or "point" or "period" after "at" and a word. A message that ends in "@" or "at" holds none, since the rest of the address is missing, unless a whole address stands before the "at" or the "at" follows a dot ("firma.at", "firma dot at"). After one that ends in a name and "@", only the messages that follow it count. Neither SHALL type a phone number when no message holds three digits or number words in a row, those of an email address left out. In both cases no form is opened and nothing is typed, and the `tool_result` SHALL tell the model to ask for the detail. The value itself is not compared, because speech arrives misheard and the model repairs it. Emptying a field is always allowed.
 
 #### Scenario: Address the user did not say
 
@@ -299,6 +299,58 @@ The agent SHALL call the model with streaming and a tool definition for each dri
 - **WHEN** a response ends its turn with no text and no tool
 - **THEN** the agent asks the user what to do next, and the empty reply is not added to the history
 
+### Requirement: New contact in one step
+
+`start_new_contact` SHALL take the contact's details the user has given so far, and SHALL open the Contacts list, open an empty form and type those details, without a request to the model in between, since the user waits in silence for each. The page SHALL get the opened form and the filled fields as two actions. A call with details SHALL be refused unless it holds both the first and the last name, each empty when the user has not said it; an empty one SHALL NOT be typed. When the form on the screen holds values that are not saved, it SHALL open nothing, SHALL leave them as they are and SHALL NOT say its sentence. The `tool_result` SHALL then name `fill_form` for the same contact, and `open_contacts`, which discards the form, for another one once the user agreed. After a save that nothing confirmed it SHALL say instead that the contact may be stored. An empty form, or one the browser has left, SHALL NOT stop it. The model SHALL be told to ask for every action it can already decide on in one reply.
+
+#### Scenario: Name in the first words
+
+- **WHEN** the user's first words are "The contact is Anna Kovalenko"
+- **THEN** one reply of the model is enough to open the form and type both names
+
+#### Scenario: Only one of the names
+
+- **WHEN** the user said "It's Anna Testenko" and the model calls `start_new_contact` with the last name alone
+- **THEN** the call is refused, and the error names the first name and says that it may be empty
+
+#### Scenario: Form that is not saved
+
+- **WHEN** a form holds "Kovalenko", not saved, and the model calls `start_new_contact` for "Testenko"
+- **THEN** the form still holds "Kovalenko", and the `tool_result` has `is_error: true`
+
+#### Scenario: Form that was opened and not filled
+
+- **WHEN** the user interrupted after the form had opened and before its first field was typed, and the model calls `start_new_contact` again
+- **THEN** the form is opened and filled
+
+### Requirement: Failed change stops what depends on it
+
+When `start_new_contact`, `fill_form`, `select_account` or `clear_account` did not succeed, the agent SHALL NOT run a `read_back` or a `save_contact` that follows it in the same reply, since the form does not hold what the user asked for. A field that was not filled and an account that was not linked count as no success. After a `start_new_contact` that returned an error, and until one in the same reply starts the contact, the agent SHALL NOT run a `fill_form`, `select_account` or `clear_account` of that reply either: they would change the contact still on the form. Their `tool_result` SHALL say why.
+
+#### Scenario: Refused correction, then a save
+
+- **WHEN** the form holds "Kovalenko", the user says "No, it's Testenko, and save it", and the reply holds a `fill_form` that is refused and a `save_contact`
+- **THEN** nothing is saved, and the model gets both results
+
+#### Scenario: Details of a contact that was not started
+
+- **WHEN** the form holds "Kovalenko", not saved, and the reply holds a `start_new_contact` for "Bondar" and a `select_account`
+- **THEN** no account is linked to "Kovalenko"
+
+### Requirement: A reply waits while the user goes on speaking
+
+When the model's reply comes less than 1.5 seconds after the page last reported recognition activity, and no `user_text` followed that report, the agent SHALL NOT speak or act on the reply yet. When a `user_text` arrives, the reply SHALL be dropped and the next request SHALL hold those words. When none arrives and the page reported nothing for 1.5 seconds, the agent SHALL go on with the reply, since the sound can have been noise or the agent's own voice.
+
+#### Scenario: Correction right after a pause
+
+- **WHEN** the user says "The first name is Olivia", the request is sent, and the user says "No, Olha" before the reply came
+- **THEN** "Olivia" is never typed, and the next request holds "No, Olha"
+
+#### Scenario: Noise while the model answers
+
+- **WHEN** the page reports activity during a request, and no words follow
+- **THEN** the reply is spoken and its actions run, 1.5 seconds after the last report
+
 ### Requirement: Narrated actions
 
 Every tool that changes the screen SHALL require a `say` field: one short sentence the agent speaks while the action runs. The sentence SHALL be sent for speech at the moment its action starts, and never earlier. The agent SHALL start the next screen-changing action only after the page reported the previous action's sentence as finished or cut off, or after a timeout without that report: 6 seconds plus 200 milliseconds per character, which is longer than the page itself waits for its voice (`voice-interface`, "Speech progress is reported").
@@ -362,7 +414,7 @@ When the user interrupts, the agent SHALL abort the stream in progress, SHALL NO
 
 ### Requirement: Interruption between actions
 
-When the user interrupts while tools run, the action in progress SHALL stop at its next safe point: after the field being typed for `fill_form`, and after the step in progress for an action with one step (a click, a whole account selection). The agent SHALL NOT start the remaining tools of that response. Each `tool_result` SHALL say what was done and what was not: the interrupted action lists the fields filled and the fields skipped, and each tool not started says it was not executed because of the interruption. An action that had started and fails after the interruption SHALL say that it may have partly happened, not that it was not executed.
+When the user interrupts while tools run, the action in progress SHALL stop at its next safe point: after the field being typed for `fill_form`; after the Contacts list opened, after the form opened or after the field being typed for `start_new_contact`; and after the step in progress for an action with one step (a click, a whole account selection). The agent SHALL NOT start the remaining tools of that response. Each `tool_result` SHALL say what was done and what was not: the interrupted action lists the fields filled and the fields skipped, and each tool not started says it was not executed because of the interruption. An action that had started and fails after the interruption SHALL say that it may have partly happened, not that it was not executed.
 
 #### Scenario: Interrupted while typing the second of four fields
 
@@ -410,7 +462,7 @@ After an interruption the agent SHALL send the next request as soon as both the 
 
 ### Requirement: Interruption before and after Save
 
-The agent SHALL cancel a save when the interruption arrives before the driver clicks Save, and SHALL let a save finish once Save was clicked. When Save was clicked and the CRM did not confirm the save, the `tool_result` SHALL say that the contact may be saved and must not be saved again, and nothing SHALL tell the user it was not saved. As soon as the CRM confirmed a save, the server SHALL tell the user itself that the contact is saved, by the stored name, without waiting for the model, and the `tool_result` SHALL say that they were told. When that sentence was cut off, the next request SHALL tell the model that the user may not know of the save yet. The page SHALL show the save before that sentence. When the user interrupted before that sentence began, the server SHALL NOT speak it: the `tool_result`, or the later note of a save that did not report in time, SHALL NOT say that they were told, and the agent tells them. After a save the agent SHALL NOT claim it can change the saved record; this change has no edit action. The CRM shows the new record by itself after a save: the `tool_result` SHALL say so and that another contact starts from the Contacts list, unless it arrives late, as a note, since later actions may have moved the browser on, and the agent SHALL ask whether to add another contact, and offer neither to open that record nor to edit it.
+The agent SHALL cancel a save when the interruption arrives before the driver clicks Save, and SHALL let a save finish once Save was clicked. When Save was clicked and the CRM did not confirm the save, the `tool_result` SHALL say that the contact may be saved and must not be saved again, and nothing SHALL tell the user it was not saved. As soon as the CRM confirmed a save, the server SHALL tell the user itself that the contact is saved, by the stored name, without waiting for the model, and the `tool_result` SHALL say that they were told. When that sentence was cut off, the next request SHALL tell the model that the user may not know of the save yet. The page SHALL show the save before that sentence. When the user interrupted before that sentence began, the server SHALL NOT speak it: the `tool_result`, or the later note of a save that did not report in time, SHALL NOT say that they were told, and the agent tells them. After a save the agent SHALL NOT claim it can change the saved record; this change has no edit action. The CRM shows the new record by itself after a save: the `tool_result` SHALL say so and that another contact starts with `start_new_contact`, unless it arrives late, as a note, since later actions may have moved the browser on, and the agent SHALL ask whether to add another contact, and offer neither to open that record nor to edit it.
 
 #### Scenario: Interrupted before the click
 
@@ -445,7 +497,7 @@ The agent SHALL cancel a save when the interruption arrives before the driver cl
 #### Scenario: Another contact after a save
 
 - **WHEN** a contact was saved and the user asks for another one
-- **THEN** the agent opens the Contacts list and then a new form
+- **THEN** `start_new_contact` opens the Contacts list and a new form, without `open_contacts` before it
 
 ### Requirement: Measured response time
 

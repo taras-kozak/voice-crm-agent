@@ -15,6 +15,8 @@ import { FILLED_ACTION, SAVE_QUESTION } from "./read-back.ts";
 export interface ToolOutcome {
   text: string;
   isError?: boolean;
+  /** Not an error, but a value the action was given is not on the form. */
+  isPartial?: boolean;
   /** A short line for the transcript, when the action changed something worth showing. */
   action?: string;
 }
@@ -88,6 +90,7 @@ export function describeFill(outcome: Extract<FillResult, { ok: true }>): ToolOu
   return {
     text: withData(parts.join(" "), { form: filledOf(outcome.form), notFilled: outcome.notFilled }),
     action: filled.length > 0 ? `${FILLED_ACTION} ${fieldNames(filled)}` : undefined,
+    isPartial: skipped.length > 0,
   };
 }
 
@@ -106,6 +109,7 @@ export function describeAccount(outcome: AccountOutcome): ToolOutcome {
         "No account matches that name, so nothing was changed. Call list_accounts to see the names, or ask the user. Linked now:",
         { accounts },
       ),
+      isPartial: true,
     };
   }
   const why =
@@ -117,6 +121,7 @@ export function describeAccount(outcome: AccountOutcome): ToolOutcome {
       offered,
       accounts,
     }),
+    isPartial: true,
   };
 }
 
@@ -140,7 +145,7 @@ const SAVED_AND_TOLD =
   "Saved, and the user was just told that the contact is saved: do not say that again.";
 /** EspoCRM goes from the saved form to the new record by itself. */
 const RECORD_SHOWN =
-  "The save took the browser to the saved record, so it needs no open_record: do not offer to open it. From there another contact starts with open_contacts.";
+  "The save took the browser to the saved record, so it needs no open_record: do not offer to open it. Another contact starts with start_new_contact.";
 
 interface SaveContext {
   /**

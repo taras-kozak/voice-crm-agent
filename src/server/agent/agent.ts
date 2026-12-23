@@ -3,6 +3,8 @@
 //
 // The history only grows. A reply the user did not hear to its end is never added to it; a
 // note in the next user message says what they heard instead.
+import { setTimeout as sleep } from "node:timers/promises";
+
 import type { AgentContext, CallAgent, CreateAgent } from "../call-agent.ts";
 import type { Config } from "../config.ts";
 import type { ContactSnapshot, ContactSummary, SaveOutcome } from "../crm/types.ts";
@@ -61,6 +63,11 @@ export interface AgentTiming {
   /** After an interruption without words: how long until the agent asks whether to go on. */
   noWordsMs: number;
   /**
+   * The user is still speaking for this long after the page last reported it. The page reports
+   * every half a second or every second, so one report may come late.
+   */
+  stillSpeakingMs: number;
+  /**
    * After an interruption: how long the agent waits for the interrupted action to report
    * before it goes on without that action's result.
    */
@@ -75,6 +82,7 @@ const DEFAULT_TIMING: AgentTiming = {
   speechWaitMs: 6000,
   speechMsPerCharacter: 200,
   noWordsMs: 5000,
+  stillSpeakingMs: 1500,
   actionReportMs: 5000,
   goodbyeMs: 10_000,
   saveWaitMs: 5000,
@@ -108,6 +116,15 @@ const STOPPED_PARTWAY =
 const NEEDS_NEW_YES =
   'Not saved: the user has not agreed since they interrupted you or since the last try to save, and one "yes" allows one try. Deal with what they said first. If they still want the contact saved, call read_back: it also asks them whether to save. Then wait for their answer, and do not tell them which words to say.';
 
+const FORM_NOT_SAVED =
+  "Nothing was opened: the form holds a contact that is not saved, and it still does. If the user means the same contact, use fill_form. If they mean another one, ask them whether to drop this one, and only when they agree call open_contacts, which discards it, and then start_new_contact.";
+
+const FORM_MAY_BE_STORED =
+  "Nothing was opened: save was clicked on the form on the screen and nothing confirmed it, so that contact may already be stored. Tell the user so. When they want another contact all the same, call open_contacts and then start_new_contact.";
+
+const CHANGE_FAILED =
+  "Not executed: an action before it in the same reply did not do all it was asked, so the form does not hold what the user asked for. Deal with that first.";
+
 const MAY_BE_STORED =
   "Save was not clicked again: it was clicked before and nothing confirmed it, so the contact may already be stored. Do not save this form again, whatever the user says. Tell the user, and offer to look for the contact: open_contacts first, then find_contacts. If it is not there, start_new_contact opens a form that can be saved.";
 
@@ -125,6 +142,14 @@ const FORM_ACTIONS: ReadonlySet<string> = new Set<ToolCall["name"]>([
 
 /** Tools that can end with the save question, which the user answers next. */
 const ASKING_TOOLS: ReadonlySet<string> = new Set<ToolCall["name"]>(["read_back", "save_contact"]);
+
+/** Those that change a value: not run, they leave the form without what the user asked for. */
+const CHANGES_VALUES: ReadonlySet<string> = new Set<ToolCall["name"]>([
+  "start_new_contact",
+  "fill_form",
+  "select_account",
+  "clear_account",
+]);
 
 const LIMIT_SENTENCES: Partial<Record<EndReason, string>> = {
   idle: "I haven't heard anything for a while, so I'm ending the call.",
@@ -200,8 +225,10 @@ function textOf(content: readonly ContentBlock[]): string {
     .trim();
 }
 
+type FieldValues = Readonly<Record<string, string | undefined>>;
+
 /** The fields the model named, without the keys it left out. */
-function definedOnly(fields: Record<string, string | undefined>): Record<string, string> {
+function definedOnly(fields: FieldValues): Record<string, string> {
   const named: Record<string, string> = {};
   for (const [name, value] of Object.entries(fields)) {
     if (value !== undefined) {
@@ -260,6 +287,8 @@ class ContactAgent implements CallAgent {
    * interruption after it takes it back.
    */
   private consentStands = false;
+  /** When the page last reported that the user speaks, about words that are not here yet. */
+  private speakingAt = -Infinity;
   /** The form's values while they are read aloud. Cut off, they count as an interruption. */
   private reading: Sentence | undefined;
   /** The last time the form was read aloud. */
@@ -319,6 +348,7 @@ class ContactAgent implements CallAgent {
     this.gate.latestNotEcho = notEcho;
     this.gate.agentSentences = [...this.said];
     this.consentStands = true;
+    this.speakingAt = -Infinity;
     this.turn = { startedAt: Date.now(), requestAt: undefined, firstSentenceAt: undefined };
     if (this.phase === "tools") {
       // The action stops at its next safe point; the request follows its report.
@@ -371,6 +401,7 @@ class ContactAgent implements CallAgent {
   }
 
   activity(): void {
+    this.speakingAt = performance.now();
     if (this.interruption?.expired === false && this.interruption.words.length === 0) {
       this.armNoWordsTimer();
     }
@@ -646,8 +677,24 @@ class ContactAgent implements CallAgent {
     if (serial !== this.requestSerial) {
       return;
     }
+    await this.userDone(() => serial === this.requestSerial);
+    if (serial !== this.requestSerial) {
+      return;
+    }
     this.request = undefined;
     await this.handleReply(reply);
+  }
+
+  /**
+   * A reply that comes while the user goes on speaking waits for their words: they can take back
+   * what it answers. New words drop it; without any, it goes on once the page is quiet.
+   */
+  private async userDone(isAwaited: () => boolean): Promise<void> {
+    let leftMs = this.speakingAt + this.timing.stillSpeakingMs - performance.now();
+    while (leftMs > 0 && isAwaited()) {
+      await sleep(leftMs);
+      leftMs = this.speakingAt + this.timing.stillSpeakingMs - performance.now();
+    }
   }
 
   /** How long the user waited for the model, also when no reply came of it. */
@@ -790,9 +837,25 @@ class ContactAgent implements CallAgent {
   ): Promise<void> {
     // An action that did not report earlier may still drive the browser: wait for it first.
     await this.stalledTools;
+    let changeFailed = false;
+    let notStarted = false;
     for (const use of uses) {
       started.add(use.id);
-      const outcome = await this.runTool(use, signal);
+      const { name } = use;
+      // The user would hear or save the old values. While a new contact was not started, a change
+      // meant for it would also go to the contact still on the form.
+      const isPointless =
+        (changeFailed && ASKING_TOOLS.has(name)) ||
+        (notStarted && name !== "start_new_contact" && CHANGES_VALUES.has(name));
+      const outcome: ToolOutcome =
+        isPointless && !signal.aborted
+          ? { text: CHANGE_FAILED, isError: true }
+          : await this.runTool(use, signal);
+      const isError = outcome.isError === true;
+      changeFailed ||= CHANGES_VALUES.has(name) && (isError || outcome.isPartial === true);
+      if (name === "start_new_contact") {
+        notStarted = isError;
+      }
       results.push({
         type: "tool_result",
         tool_use_id: use.id,
@@ -956,13 +1019,17 @@ class ContactAgent implements CallAgent {
     if (call.name === "save_contact") {
       return this.save(call.input.say, call.input.user_confirmation, signal);
     }
-    if (call.name === "fill_form") {
-      const { emailAddress, phoneNumber } = call.input.fields;
+    // Before the sentence, which would tell the user that another contact is being created.
+    if (call.name === "start_new_contact" && (await this.holdsUnsaved())) {
+      return { text: this.saveUnconfirmed ? FORM_MAY_BE_STORED : FORM_NOT_SAVED, isError: true };
+    }
+    if (call.name === "fill_form" || call.name === "start_new_contact") {
+      const { emailAddress, phoneNumber } = call.input.fields ?? {};
       const unheard = unheardDetails({ emailAddress, phoneNumber }, this.gate.userMessages);
       if (unheard.length > 0) {
         this.deps.log("detail_not_heard", { session: this.context.sessionId });
         return {
-          text: `Nothing was filled: the user has not told you any ${unheard.join(" or ")}, or only the beginning. Never make one up or complete it. Fill the other fields without it, and ask the user for it.`,
+          text: `Nothing was opened or filled: the user has not told you any ${unheard.join(" or ")}, or only the beginning. Never make one up or complete it. Call ${call.name} again without it, and ask the user for it.`,
           isError: true,
         };
       }
@@ -991,6 +1058,63 @@ class ContactAgent implements CallAgent {
       : outcome;
   }
 
+  /**
+   * Whether opening a new form would drop values. The page tells: an action that failed or was
+   * interrupted can leave the form with more or less than the agent counted.
+   */
+  private async holdsUnsaved(): Promise<boolean> {
+    const read = await this.context.driver.readForm();
+    return read.ok ? !isEmptyForm(read.form) : this.unsavedForm;
+  }
+
+  /**
+   * The list, the form and what the user said so far, without asking the model in between: each
+   * request to it is a wait in silence.
+   */
+  private async startContact(
+    fields: FieldValues | undefined,
+    signal: AbortSignal,
+  ): Promise<ToolOutcome> {
+    const { driver, port } = this.context;
+    const opened = await driver.openContacts(signal);
+    if (!opened.ok) {
+      return failed(opened);
+    }
+    this.unsavedForm = false;
+    if (signal.aborted) {
+      return { text: "The Contacts list is open, but no form was opened: the user interrupted." };
+    }
+    const started = await driver.startNewContact(signal);
+    if (!started.ok) {
+      return failed(started);
+    }
+    this.formChanged(false);
+    this.earlierUnconfirmed ||= this.saveUnconfirmed;
+    this.saveUnconfirmed = false;
+    // The names come as empty strings when the user has not said them.
+    const given = Object.fromEntries(Object.entries(fields ?? {}).filter(([, value]) => value));
+    if (Object.keys(given).length === 0) {
+      return { text: "An empty form for a new contact is open.", action: OPENED_FORM_ACTION };
+    }
+    port.action(OPENED_FORM_ACTION);
+    return this.fill(given, signal);
+  }
+
+  private async fill(fields: FieldValues, signal: AbortSignal): Promise<ToolOutcome> {
+    const filled = await this.context.driver.fillForm(definedOnly(fields), signal);
+    if (!filled.ok) {
+      const holdsValues =
+        filled.form === null ? Object.keys(filled.filled).length > 0 : !isEmptyForm(filled.form);
+      this.unsavedForm ||= holdsValues;
+      return describeFillFailure(filled);
+    }
+    this.formChanged(!isEmptyForm(filled.form));
+    if (filled.interrupted && filled.notFilled.length > 0) {
+      this.leftUndone();
+    }
+    return describeFill(filled);
+  }
+
   private async act(
     call: Exclude<ToolCall, { name: "list_accounts" | "read_back" | "save_contact" }>,
     signal: AbortSignal,
@@ -999,38 +1123,17 @@ class ContactAgent implements CallAgent {
     switch (call.name) {
       case "open_contacts": {
         const opened = await driver.openContacts(signal);
-        return opened.ok
-          ? { text: "The Contacts list is open.", action: "Opened Contacts" }
-          : failed(opened);
+        if (!opened.ok) {
+          return failed(opened);
+        }
+        this.unsavedForm = false;
+        return { text: "The Contacts list is open.", action: "Opened Contacts" };
       }
       case "start_new_contact": {
-        const started = await driver.startNewContact(signal);
-        if (!started.ok) {
-          return failed(started);
-        }
-        this.formChanged(false);
-        this.earlierUnconfirmed ||= this.saveUnconfirmed;
-        this.saveUnconfirmed = false;
-        return {
-          text: "An empty form for a new contact is open.",
-          action: OPENED_FORM_ACTION,
-        };
+        return this.startContact(call.input.fields, signal);
       }
       case "fill_form": {
-        const filled = await driver.fillForm(definedOnly(call.input.fields), signal);
-        if (!filled.ok) {
-          const holdsValues =
-            filled.form === null
-              ? Object.keys(filled.filled).length > 0
-              : !isEmptyForm(filled.form);
-          this.unsavedForm ||= holdsValues;
-          return describeFillFailure(filled);
-        }
-        this.formChanged(true);
-        if (filled.interrupted && filled.notFilled.length > 0) {
-          this.leftUndone();
-        }
-        return describeFill(filled);
+        return this.fill(call.input.fields, signal);
       }
       case "select_account": {
         const selected = await driver.selectAccount(call.input.name, signal);
@@ -1066,12 +1169,14 @@ class ContactAgent implements CallAgent {
       }
       case "open_record": {
         const record = await driver.openRecord(call.input.id, signal);
-        return record.ok
-          ? {
-              ...describeForm("The record is open. It holds:", record.record),
-              action: "Opened the record",
-            }
-          : failed(record);
+        if (!record.ok) {
+          return failed(record);
+        }
+        this.unsavedForm = false;
+        return {
+          ...describeForm("The record is open. It holds:", record.record),
+          action: "Opened the record",
+        };
       }
       case "highlight": {
         const shown = await driver.highlight(call.input.target, signal);
@@ -1199,6 +1304,8 @@ class ContactAgent implements CallAgent {
     }
     if (outcome.reason === "unknown") {
       this.saveUnconfirmed = true;
+      // With an id the browser shows the new record: the form is gone.
+      this.unsavedForm &&= outcome.id === undefined;
       this.deps.log("save_unconfirmed", {
         session: this.context.sessionId,
         ...(outcome.id === undefined ? {} : { id: outcome.id }),

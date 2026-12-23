@@ -16,40 +16,63 @@ const say = z
 
 const text = z.string().trim().max(MAX_VALUE_LENGTH);
 
-const contactFields = z
-  .strictObject({
-    firstName: text.optional(),
-    lastName: text.optional(),
-    emailAddress: z
-      .string()
-      .trim()
-      .pipe(
-        z.union([
-          z.literal(""),
-          z
-            .email("is not a valid email address; write it in the form name@example.com")
-            .max(MAX_VALUE_LENGTH, `is longer than ${MAX_VALUE_LENGTH} characters`),
-        ]),
-      )
-      .optional()
-      .describe("An address like name@example.com, or an empty string to empty the field."),
-    phoneNumber: text.optional(),
-    addressStreet: text.optional(),
-    addressCity: text.optional(),
-    addressState: text.optional(),
-    addressPostalCode: text.optional(),
-    addressCountry: text.optional(),
-    description: text.optional(),
-  })
+const contactValues = z.strictObject({
+  firstName: text.optional(),
+  lastName: text.optional(),
+  emailAddress: z
+    .string()
+    .trim()
+    .pipe(
+      z.union([
+        z.literal(""),
+        z
+          .email("is not a valid email address; write it in the form name@example.com")
+          .max(MAX_VALUE_LENGTH, `is longer than ${MAX_VALUE_LENGTH} characters`),
+      ]),
+    )
+    .optional()
+    .describe("An address like name@example.com, or an empty string to empty the field."),
+  phoneNumber: text.optional(),
+  addressStreet: text.optional(),
+  addressCity: text.optional(),
+  addressState: text.optional(),
+  addressPostalCode: text.optional(),
+  addressCountry: text.optional(),
+  description: text.optional(),
+});
+
+const contactFields = contactValues
   .refine((fields) => Object.keys(fields).length > 0, "name at least one field to fill")
   .meta({ minProperties: 1 })
   .describe(
     "The fields to fill, at least one, each with its whole new value. A field named here is replaced; an empty string empties it. Fields left out keep their value.",
   );
 
+function nameOf(name: string) {
+  const rule = `The ${name}, or an empty string when the user has not said it.`;
+  return z
+    .string({ error: `is missing. ${rule}` })
+    .trim()
+    .max(MAX_VALUE_LENGTH)
+    .describe(rule);
+}
+
+/** Both names are asked for: the model said "Anna Testenko" and passed on only the last name. */
+const newContactFields = contactValues.extend({
+  firstName: nameOf("first name"),
+  lastName: nameOf("last name"),
+});
+
 const toolSchemas = {
   open_contacts: z.strictObject({ say }),
-  start_new_contact: z.strictObject({ say }),
+  start_new_contact: z.strictObject({
+    say,
+    fields: newContactFields
+      .optional()
+      .describe(
+        "Every detail of the contact the user has given so far. Left out when there is none.",
+      ),
+  }),
   fill_form: z.strictObject({ say, fields: contactFields }),
   select_account: z.strictObject({
     say,
@@ -90,9 +113,10 @@ const toolSchemas = {
 export type ToolName = keyof typeof toolSchemas;
 
 const DESCRIPTIONS: Record<ToolName, string> = {
-  open_contacts: "Open the Contacts list in the CRM.",
+  open_contacts:
+    "Open the Contacts list in the CRM. Discards a form that is not saved. Needed before find_contacts, not before start_new_contact.",
   start_new_contact:
-    "Open an empty form for a new contact. The Contacts list must be open. Any unsaved form is discarded.",
+    "Open a form for a new contact and type the given fields into it, all in one go, from wherever the browser is. Refused while the form on the screen holds values that are not saved.",
   fill_form:
     "Type values into the new contact form. The result says what each field holds afterwards.",
   select_account:
