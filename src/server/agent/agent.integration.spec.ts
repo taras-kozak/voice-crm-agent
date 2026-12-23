@@ -239,6 +239,8 @@ describe("Given a call that has just opened", () => {
 
       say(`No, ${CORRECTED}`);
       await requestNumber(3);
+      // Past the end of the hold: a reply that was only late would act by now.
+      await wait(200);
 
       expect(whileSpeaking).toEqual({ actions: [], sentences: 1 });
       expect(crm.actions).toEqual(["fillForm"]);
@@ -2520,12 +2522,38 @@ describe("Given a form the user has heard", () => {
       },
     );
 
-    it("then after an account the CRM does not have, the contact is not offered without it", async () => {
+    const SELECT_AMBIGUOUS: Action = ["select_account", { say: SAY, name: "Irving" }];
+    it.each([
+      ["an account the CRM does not have", SELECT_NOTHING],
+      ["an account that several match", SELECT_AMBIGUOUS],
+    ])("then after %s, the contact is not offered without it", async (_title, select) => {
       const { page, requestNumber } = await answered(
-        "They work at Nowhere",
-        calls(toolUse(...SELECT_NOTHING), toolUse("read_back", {})),
-        replies("I can't find that company."),
+        "They work there",
+        calls(toolUse(...select), toolUse("read_back", {})),
+        replies("Which company is it?"),
       );
+
+      await requestNumber(3);
+
+      const questions = page.said().filter(({ text }) => text === SAVE_QUESTION);
+      expect(questions).toHaveLength(1);
+    });
+
+    it("then after a field the form did not take, the contact is not offered without it", async () => {
+      const street = { addressStreet: "1 Main\nStreet" };
+      const { crm, page, requestNumber } = await answered(
+        "Add the street",
+        calls(toolUse("fill_form", { say: SAY, fields: street }), toolUse("read_back", {})),
+        replies("What is the street?"),
+      );
+      crm.fillForm = () =>
+        Promise.resolve({
+          ok: true,
+          filled: {},
+          notFilled: [{ field: "addressStreet", reason: "holds a control character" }],
+          interrupted: false,
+          form: crm.form,
+        });
 
       await requestNumber(3);
 
@@ -3109,6 +3137,16 @@ describe("Given a call near its limits", () => {
       expect(filled.requests).toBe(2);
       expect(filled.closing).not.toBe(SAY);
       expect(filled.closing).not.toBe(empty.closing);
+    });
+  });
+
+  describe("when the call reaches its cap after every filled field was emptied again", () => {
+    it("then the closing sentence is that of an empty form", async () => {
+      const emptied: Action = ["fill_form", { say: SAY, fields: { firstName: "", lastName: "" } }];
+
+      const { closing } = await closingAtCap(FILL_ANNA, emptied);
+
+      expect(closing).toBe((await closingAtCap(OPEN_FORM)).closing);
     });
   });
 
