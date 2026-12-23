@@ -3,7 +3,7 @@
 # list against false positives, and the Definition of Done as the knowledge base.
 language: "en-US"
 early_access: false
-tone_instructions: "You are an expert code reviewer in TypeScript and Node.js, reviewing a voice agent that drives a web app with Playwright and calls the Claude API. Give concise and clear review advice; elaborate only when asked."
+tone_instructions: "You are an expert code reviewer in TypeScript and Node.js, reviewing a voice agent that drives a web app with Playwright and calls the Gemini API. Give concise and clear review advice; elaborate only when asked."
 reviews:
   profile: "chill"
   request_changes_workflow: false
@@ -80,7 +80,7 @@ reviews:
         - VERIFY: Incoming WebSocket messages are parsed with a zod schema before use.
 
         **Security:**
-        - SECURITY: The Anthropic API key never reaches the client, logs or error messages.
+        - SECURITY: The Gemini API key never reaches the client, logs or error messages.
         - SECURITY: No user-controlled value is passed to a shell, `eval` or a dynamic import.
 
     - path: "src/client/**/*.ts"
@@ -111,8 +111,8 @@ reviews:
         - REJECT: `it.only` or `describe.only` left in code.
 
         **Scope:**
-        - REJECT: A test in the default suite that calls the live EspoCRM demo or the Claude API. Those checks live in separate, explicitly named scripts.
-        - VERIFY: Only the external layer is faked (the Claude stream, the browser page, the WebSocket), not the module under test.
+        - REJECT: A test in the default suite that calls the live EspoCRM demo or the Gemini API. Those checks live in separate, explicitly named scripts.
+        - VERIFY: Only the external layer is faked (the model stream, the browser page, the WebSocket), not the module under test.
         - VERIFY: Interruption tests cover an abort while streaming, an abort between tool calls, and pending tool results.
 
     - path: "{package.json,pnpm-workspace.yaml}"
@@ -150,7 +150,7 @@ reviews:
         **Type Safety:**
         - REJECT: Usage of `any`, `@ts-ignore`, `@ts-expect-error` or lint suppressions.
         - REJECT: Type assertions (`as`) without clear necessity.
-        - VERIFY: SDK types (`Anthropic.MessageParam`, `Anthropic.ToolUseBlock`, Playwright `Locator`) instead of redefined shapes.
+        - VERIFY: Library types (Playwright `Locator`) instead of redefined shapes.
 
         **Async:**
         - REJECT: Floating promises: every promise is awaited, returned, or handled with `.catch` / `void` and a reason.

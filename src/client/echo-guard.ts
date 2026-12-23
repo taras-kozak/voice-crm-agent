@@ -2,7 +2,7 @@
 // microphone. Browser speech recognition has no echo cancellation, so on speakers the
 // recognizer hears the agent too.
 import { SAVE_QUESTION } from "../server/agent/read-back.ts";
-import { asksToSave, permits, SOUNDS_LIKE_SHALL_I } from "../server/agent/save-gate.ts";
+import { asksToSave, permits, SOUNDS_LIKE_SHALL_I } from "./request-words.ts";
 import { changesBetween } from "./taken-words.ts";
 
 /** "Mostly": at least this share of the words. */

@@ -161,13 +161,13 @@ describe("TOOL_DEFINITIONS", () => {
 
   it("marks a key as required exactly when the check refuses the call without it", () => {
     for (const { name, input_schema: schema } of TOOL_DEFINITIONS) {
-      const valid = VALID[name as ToolName];
+      const valid = VALID[name];
       const refusedWithout = Object.keys(valid).filter((key) => {
         const input = Object.fromEntries(Object.entries(valid).filter(([other]) => other !== key));
         return !parseToolCall(name, input).ok;
       });
 
-      expect(new Set(schema.required ?? []), name).toEqual(new Set(refusedWithout));
+      expect(new Set(schema["required"] as string[]), name).toEqual(new Set(refusedWithout));
     }
   });
 

@@ -365,10 +365,10 @@ export interface TestServer {
   crmCalls: FakeCrmCall[];
   /** Every agent the server created, in order (with the default recording agent). */
   agents: RecordingAgent[];
-  /** The keys that were checked, and the API each was sent to. */
-  keysChecked: VisitorKey[];
-  /** For each call on the real agent: the visitor's key its model was made with, if any. */
-  modelKeys: (VisitorKey | undefined)[];
+  /** The keys that were checked. */
+  keysChecked: string[];
+  /** For each call on the real agent: the key its model was made with. */
+  modelKeys: string[];
   /** Opens a WebSocket as the page would. Rejects with the HTTP status when refused. */
   connect: (origin?: string, socketOptions?: SocketOptions) => Promise<TestPage>;
   /** Everything the server logged, as one string, to search for values that must not be there. */

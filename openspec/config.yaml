@@ -6,7 +6,7 @@ context: |
   in EspoCRM's public demo (https://demo.us.espocrm.com/), acting in a real browser while it speaks.
   Built as a job application demo; reviewers talk to it, check the saved record and interrupt it.
   Stack: TypeScript on Node 26 (ESM), pnpm 12. Server: Playwright drives Chromium and streams the
-  screen over WebSocket (ws); the agent uses the Anthropic SDK (claude-opus-5-5, effort low) with a
+  screen over WebSocket (ws); the agent calls the Gemini API (gemini-3.5-flash-lite) with a
   manual streaming tool loop. Client: plain TypeScript bundled by esbuild; browser Web Speech API for
   recognition and speechSynthesis for speech. Tests: vitest.
   Dependencies follow the pnpm supply-chain policy in pnpm-workspace.yaml (3-day release age,

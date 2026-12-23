@@ -2,7 +2,7 @@
 
 ### Requirement: Calls on the server's Gemini key
 
-When `GEMINI_API_KEY` is set, a call that carries no key SHALL run on Gemini with that key, for the agent and for writing speech down, also when a Claude credential is available. Its tokens SHALL count against the daily token budget, and a spent budget SHALL refuse such a call. The server SHALL check the key before it starts the browser, as it checks a visitor's: when Google refuses it, the server SHALL log so and answer `key_required`; when Google cannot be reached, it SHALL answer `error`. A visitor's key SHALL be used instead of the server's when `start_call` carries one. The server MUST NOT send its key to the page or write it to a log. The deploy SHALL pass the key from the `demo` environment's secret of the same name.
+When `GEMINI_API_KEY` is set, a call that carries no key SHALL run on Gemini with that key, for the agent and for writing speech down, also when a Claude credential is available. Its tokens SHALL count against the daily token budget, those for writing speech down included: as many as the API reports, or 32 for each second of audio when it reports none. A request to write speech down that the API refused counts nothing. A spent budget SHALL refuse such a call before the key is checked, and SHALL stop writing speech down in a call that is open. The server SHALL check the key before it starts the browser, as it checks a visitor's: when Google refuses it, the server SHALL log so and answer `key_required`; when Google cannot be reached, it SHALL answer `error`. A visitor's key SHALL be used instead of the server's when `start_call` carries one. The server MUST NOT send its key to the page or write it to a log. The deploy SHALL pass the key from the `demo` environment's secret of the same name.
 
 #### Scenario: Call without a key
 
@@ -18,6 +18,11 @@ When `GEMINI_API_KEY` is set, a call that carries no key SHALL run on Gemini wit
 
 - **WHEN** Google refuses the server's key
 - **THEN** the page receives `key_required`, no browser is started, and the log holds the refusal without the key
+
+#### Scenario: Budget spent by speech
+
+- **WHEN** the utterances written down on the server's key use up the day's budget during a call
+- **THEN** the page receives `transcribed` without a text for the next one, and no request is made for it
 
 ## MODIFIED Requirements
 

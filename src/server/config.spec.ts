@@ -27,8 +27,6 @@ describe("loadConfig", () => {
     expect(config.geminiModel).toBe("gemini-3.5-flash-lite");
     expect(config.geminiThinkingLevel).toBe("minimal");
     expect(config.geminiTranscribeModel).toBe("gemini-transcribe-1");
-    expect(config.effort).toBe("low");
-    expect(config.maxTokens).toBe(16_000);
     expect(config.espoUrl).toBe("https://demo.us.espocrm.com/");
     expect(config.allowedOrigins).toEqual([
       "http://127.0.0.1:3000",

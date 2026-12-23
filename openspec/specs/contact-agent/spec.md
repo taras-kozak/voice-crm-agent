@@ -53,41 +53,19 @@ Every tool input SHALL be described by one schema, from which both the definitio
 
 The sentence the user hears before a save SHALL be built by the server from the values read from the form, with empty fields left out, so the user hears what the form holds and not what the model remembers. The agent SHALL have a `read_back` tool that reads the current form through the driver and sends that sentence for speech, and, once the page reported it as spoken, SHALL send a sentence of its own that asks "Shall I create this contact?". The session SHALL record the read-back as heard when the page reported the sentence with the values as complete: spoken to its end, or shown in the transcript because the browser could not speak it (`voice-interface`). It SHALL record it as begun when the user heard at least one word of that sentence. When `read_back` is the last tool of a response, the agent SHALL wait for the user after that question and send the tools' results together with the user's answer, so no sentence of the model follows the question. A read-back the user interrupts while the form is still being read from the CRM SHALL NOT be spoken or recorded, and one cut off while its values are spoken SHALL NOT be followed by the question. An empty form is said to be empty, and the user is not asked to save it.
 
-When the user has already heard exactly this form to its end, `read_back` SHALL ask only the question again; it SHALL read the values again when the model says that the user asked to hear them, or when the user since said anything that can be about the values: any word that does not belong to a yes, to courtesy or to a phrase such as "one moment" or "you can go on", or a request to correct something ("please correct", "correct it"). An answer to the repeated question counts like an answer to the first.
+A form the user knows SHALL NOT be read to them again. Once the values of the form as it is now were heard to their end, or cut off after at least one word, `read_back` SHALL ask only the question again, since the user sees the form and stopped the reading themselves. It SHALL read the values again only when the model says that the user asked to hear them. An answer to the repeated question counts like an answer to the first.
 
-After a change to a form the user has heard to its end, `read_back` SHALL read only the fields that differ from what they heard, and say of an emptied one that it is empty. It SHALL read the whole form when every value of it is new, when nothing differs, when the user asked to hear it, and for another contact. A reading that was cut off does not count as heard.
-
-When the user's latest message already allows the save ("Save only after the user's confirmation"), `read_back` SHALL say nothing and tell the model to call `save_contact` with that message, unless a message before it, sent since the form got its values, can be about them. A contact the user left is not one they heard: once `start_new_contact` or `cancel_form` starts, the next reading holds the whole form. When the user only agreed over the values ("Yes, please") and said nothing that can be about them, it SHALL ask only the question.
+After a change to a form the user has heard to its end, `read_back` SHALL read only the fields that differ from what they heard, and say of an emptied one that it is empty. It SHALL read the whole form when every value of it is new, when nothing differs, when the user asked to hear it, when the reading before the change was cut off, and for another contact: once `start_new_contact` or `cancel_form` starts, the next reading holds the whole form.
 
 #### Scenario: One value corrected
 
 - **WHEN** the user heard the whole read-back, the model then replaced the email address, and calls `read_back`
 - **THEN** the user hears the new email address and the question, and not the name again
 
-#### Scenario: The model reads again after a request to create
+#### Scenario: The user spoke over the values
 
-- **WHEN** the user said "Please create the contact" over the values, and the model calls `read_back` with the form unchanged
-- **THEN** nothing is spoken, and the `tool_result` tells the model to call `save_contact`
-
-#### Scenario: The model reads again after a correction it did not make
-
-- **WHEN** the form was filled, the user said "No, the last name is Testenko" and then "Please create the contact", and the model calls `read_back` with the form unchanged
-- **THEN** the user hears the values, and nothing is saved
-
-#### Scenario: Yes over the values
-
-- **WHEN** the user said "Yes, please" over the values, and the model calls `read_back` with the form unchanged
+- **WHEN** the user cut the values off with any words, and the model calls `read_back` with the form unchanged
 - **THEN** the user hears only "Shall I create this contact?", and a "Yes" to it allows the save
-
-#### Scenario: Correction the model did not make
-
-- **WHEN** the user heard the read-back, said "No, the last name is wrong", and the model calls `read_back` with the form unchanged
-- **THEN** the user hears all the values again before the question
-
-#### Scenario: Correction that names no field
-
-- **WHEN** the user heard the read-back, said "I said Hanna", and the model calls `read_back` with the form unchanged
-- **THEN** the user hears all the values again before the question
 
 #### Scenario: Question asked again for the same form
 
@@ -107,7 +85,7 @@ When the user's latest message already allows the save ("Save only after the use
 #### Scenario: Read-back cut off without words
 
 - **WHEN** the values or the question are cut off and no `user_text` follows within the wait for words
-- **THEN** the agent sends its next request with the note that no words were recognized, and a later "Yes, save it" does not save
+- **THEN** the agent sends its next request with the note that no words were recognized
 
 #### Scenario: Read-back cut off
 
@@ -117,24 +95,19 @@ When the user's latest message already allows the save ("Save only after the use
 #### Scenario: Read-back interrupted before the form was read
 
 - **WHEN** the user interrupts while `read_back` is still reading the form
-- **THEN** no read-back is spoken, and a later "Yes, save it" does not save
+- **THEN** no read-back is spoken
 
 ### Requirement: Save only after the user's confirmation
 
-The server SHALL decide in code whether a save may run, from the form's changes, the read-backs the user heard, what the agent said after them, the user's messages and the quote the model gives. The `save_contact` tool SHALL require a `user_confirmation` field with that quote, and the agent SHALL run the save only when the decision allows it; otherwise the `tool_result` SHALL be the decision's message.
+The model SHALL decide whether the user agreed to the contact or asked for it. It SHALL go by what they mean in their latest message, in any words and any language, also when the recognizer garbled them or when they are annoyed; no list of phrases SHALL stand between the user and the save. The system prompt SHALL tell the model to call `save_contact` as soon as the user agrees or asks, whether or not the form was read aloud, and not to call it when their latest message refuses or puts the save off, asks a question, corrects or adds a detail, or answers something else the agent asked.
 
-A clear request to create or save the contact is enough once the form holds its current values, since the user sees them; no read-back is needed. It SHALL hold "create" or "save", at most 40 words, and only words of agreement, courtesy and that request, such as "I already checked it. This is correct. Please create a contact." It SHALL be the user's latest message, received after the last change to the form and, once its values began to be read, after that beginning, hold the quote, and be no question, except one that asks the agent ("Can you create it?"). While the save question about an older version of the form is still unanswered, only the reading of the new values counts. A message that holds any other word, asks about the user's own part ("should I save it"), says what the user does ("I create it"), or asks for a correction or a confirmation first is no such request, and neither is "create" alone, which can be a misheard name. "Contacts", "contract" and "contracts", which the recognizer makes of "contact", count as "contact". When the user stopped the agent before it made all the changes of its last step, a request SHALL NOT save until the form was read or filled again. The request SHALL be the user's own: no request in it, taken as its longest phrase, is in a sentence the agent sent since that reading began ("you can create the contact" is the user's though the agent said "create a new one"), and once the agent asked its question, the message holds a word that is neither in that question nor what its "Shall I" can come back as ("so create this contact"). "Sure" counts as the user's answer there, although "Shall I" can sound like it.
+The server SHALL decide in code what does not depend on meaning. `save_contact` SHALL run only when all of these hold; otherwise the `tool_result` SHALL name the failed condition and tell the model what to do:
 
-Any other permission allows the save only when all of these hold; otherwise the decision SHALL name the failed condition and tell the model what to do: ask again through a new read-back, after dealing with what the user said when that was not permission:
-
-1. The values were reported as heard to their end after the last change to the form. The question after them need not be: a user who knows it answers early. An action that can change the form (`start_new_contact`, `fill_form`, `select_account`, `clear_account`, `cancel_form`) counts as a change once it starts, even when it then fails.
-2. The quote appears (ignoring case, punctuation and how "okay" is spelled) in a user message received after those values ended.
-3. That message is the latest user message.
-4. That message holds no question mark and no symbol such as an emoji.
-5. That message, and the quote too, gives plain permission: without case, punctuation and the sounds "um", "uh" and "hmm", and "oh", "ah" or "well" before "yes", "yeah", "yep", "yup" or "sure", and with "uh-uh" read as "no", it is made only of whole phrases from these lists, in this order, with at least one answer or request. Answers: "yes", "yeah", "yep", "yup", "sure", "of course", "definitely", "absolutely", "okay", "ok", "alright", "perfect", "correct", "right", "it's correct", "that's correct", "that's right", "that is correct", "that is right", "all correct", "that's all correct", "everything is correct", "looks good", "that looks good", "everything looks good", "sounds good", "confirm", "confirmed", "I confirm", "I agree", "agreed", "approved", "I approve", "I approve it", "it's good", "it's all correct", "it is correct", "it looks good", "everything is good", "this is correct", "everything's correct", "that's perfect", "all right". "You can", "you may", "you shall" and "you can, yes" are answers too, but only courtesy may follow them: "You can correct" asks for a change. Requests, each with an optional "please" before it, and an optional "now" before the first and after the last: "do it", "please do", "go for it", "go ahead", "save", "save it", "save the contact", "save this contact", "go ahead and save", "go ahead and save it", "go ahead and save the contact", "go ahead and create it", "go ahead and create the contact", "go ahead and create this contact", "go ahead and create", "go ahead and do it", "save contact", "save this", "save that", and any of these, or a request to create the contact, after "you can", "you can please", "you can go ahead and", "you may", "you shall", "you should", "I want you to", "I would like you to", "I'd like you to" or "let's", and also "you can create a contact" and "you can do that". A request to create the contact is "create", "create" with "it", "this", "that", "him", "her" or "this one", "create", "add" or "make" with "contact", "the contact" or "this contact", "create this contact for me", "save him" and "save her". No permission alone are a request to create the contact, "create a contact", "go on", "continue", "proceed" and "do that"; of these only the first two and "do that" count after "you can". "A new contact" is refused everywhere, since it can be another one, and so are "add her" and "make it", which can go on with a detail. Before the first request there may also be "and", "so" or "then", and after the last a wish to open or show the record ("and then open it"). Courtesy, no permission alone: "please", "thanks", "thank you", "nice", "great", "good", "very good", "cool", "fine", "all good", "that's fine", "that is fine", "it's fine", "I do", "that's it", and "it is" right after "yes", "yeah", "yep" or "yup" ("It is all right, thanks" can be a polite no); all but "please" may also stand among the answers. A message that holds anything else or more than 40 words, or these in another order ("Please correct"), is refused, and so is one that ends in "correct, please" or "right, please", which may ask for a change.
-6. That message holds the word "save" in the user's own consent (rule 8), or it answers the save question the read-back ends with: beside that question and a repeated reading of the same form, the user heard no whole word of any sentence the agent sent for speech between the values and the message (a "yes" said while its first word begins answers the question), and every user message received since the values ended gives plain permission or is a piece of the save question, returned by the microphone. A bare "yes" to anything else the agent asked, or an "okay" that follows a "no", is not permission to save.
-7. No save was tried since that message, and no interruption came after it: one confirmation allows one try. Otherwise the model is told to ask the user again, through a new read-back.
-8. Some of the message's consent is the user's own: an answer or a request that the agent did not say, nor any listed phrase inside it, since that read-back began, or since its question was asked again ("The agent's own words are no confirmation").
+1. The user knows the form as it is now: since its last change the agent filled it on the screen, the user heard at least one word of its values, or they were asked about it again. An action that can change the form (`start_new_contact`, `fill_form`, `select_account`, `clear_account`, `cancel_form`) counts as a change once it starts, even when it then fails. While the save question about an older version of the form is still unanswered, only the reading of the new values counts. When the user stopped the agent before it made all the changes of its last step, the form SHALL be read or filled again first.
+2. The user's latest message came after that.
+3. The `user_confirmation` the model gives means that message and not an earlier one: at least half of its words are in it. The model tidies up what it quotes, so an exact quote is not needed.
+4. The message is not the agent's own voice ("The agent's own words are no confirmation").
+5. No save was tried since that message, and no interruption came after it: one confirmation allows one try.
 
 #### Scenario: Confirmed
 
@@ -143,48 +116,28 @@ Any other permission allows the save only when all of these hold; otherwise the 
 
 #### Scenario: Consent in the user's own words
 
-- **WHEN** the read-back and its question were heard to their end, and the user then said "You can create", "Yes, you can create this contact" or "Yes, you shall"
+- **WHEN** the user says "I told you you can create a contact, please", "What are you doing? Create." or "All fine by me, go for it", and the model calls `save_contact`
 - **THEN** the driver saves the contact
 
-#### Scenario: One more detail begun
+#### Scenario: Consent the recognizer garbled
 
-- **WHEN** the user then said "I want you to add", "Let's continue" or "You can correct"
-- **THEN** the save is refused
-
-#### Scenario: Consent with a condition
-
-- **WHEN** the user then said "You can save it later" or "You can create this contact without the email"
-- **THEN** the save is refused
-
-#### Scenario: Bare yes to the save question
-
-- **WHEN** the read-back and its save question were heard to their end, the agent said nothing after them, and the user then said "Yes"
-- **THEN** the save is allowed
-
-#### Scenario: Bare yes to another question
-
-- **WHEN** the read-back was heard to its end, the agent then asked "Should I add a phone number?", and the user said "Yes"
-- **THEN** the save is refused because the message may not answer the save question, and the model is told to ask through a new read-back
-
-#### Scenario: Short answer after a refusal
-
-- **WHEN** the read-back and its save question were heard to their end, the user said "No" and then "Okay", the agent said nothing in between, and the quote is "Okay"
-- **THEN** the save is refused because the user also said something that is not permission, and the model is told to deal with that first
+- **WHEN** the server receives "You can You can create create please create a contract.", and the model calls `save_contact` with `user_confirmation: "You can create a contact."`
+- **THEN** the driver saves the contact
 
 #### Scenario: Confirmation older than a correction
 
-- **WHEN** the user said "Yes, save it", then corrected the first name, and the model calls `save_contact` with the earlier quote
-- **THEN** the save does not run, and the `tool_result` says the form changed and needs a new read-back
+- **WHEN** the user said "Yes, save it", the model then changed the first name, and calls `save_contact` with that quote
+- **THEN** the save does not run, and the `tool_result` says that the user does not know what the form holds now
 
 #### Scenario: Correction that fails partway
 
-- **WHEN** the read-back was heard, a `fill_form` changed a field and then failed, and the user says "Yes, save it"
-- **THEN** the save does not run, and the `tool_result` says the form changed and needs a new read-back
+- **WHEN** the read-back was heard, the user says "Yes, save it", and a `fill_form` after it changes a field and then fails
+- **THEN** the save does not run
 
 #### Scenario: Invented confirmation
 
-- **WHEN** the model passes a quote that no user message contains
-- **THEN** the save does not run, and the `tool_result` says the quote was not found
+- **WHEN** the user's latest message is "Hmm, wait", and the model calls `save_contact` with `user_confirmation: "Yes, save it"`
+- **THEN** the save does not run, and the `tool_result` tells the model to read the latest message again
 
 #### Scenario: Save stopped without words
 
@@ -196,39 +149,9 @@ Any other permission allows the save only when all of these hold; otherwise the 
 - **WHEN** a try to save on the user's "Save it" did not store the contact, and the model calls `save_contact` again with the same quote
 - **THEN** the save does not run, and the `tool_result` tells the model to ask the user again
 
-#### Scenario: Refusal that contains the quote
-
-- **WHEN** the user said "Don't save it yet" and the model calls `save_contact` with `user_confirmation: "save it"`
-- **THEN** the save does not run, and the `tool_result` says the message is not a confirmation
-
-#### Scenario: Question instead of permission
-
-- **WHEN** the read-back was heard to its end, the user then asked "What happens next?", and the model calls `save_contact` with `user_confirmation: "What happens next?"`
-- **THEN** the save does not run, and the `tool_result` says the message is not a confirmation
-
-#### Scenario: Question that holds a word of consent
-
-- **WHEN** the read-back was heard to its end, the user then asked "Is the email correct", and the quote is "correct"
-- **THEN** the save is refused because the message is not a confirmation
-
-#### Scenario: Words of consent that ask for a change
-
-- **WHEN** the read-back was heard to its end, the user then said "Please correct", and the quote is the whole message
-- **THEN** the save is refused because the message is not a confirmation
-
-#### Scenario: Consent with a delay
-
-- **WHEN** the read-back was heard to its end, the user then said "Save it later", and the model calls `save_contact` with `user_confirmation: "Save it"`
-- **THEN** the save does not run, and the `tool_result` says the message is not a confirmation and tells the model to ask through a new read-back
-
-#### Scenario: Words of consent that decline
-
-- **WHEN** the read-back was heard to its end, the user then said "That's all right, thanks", and the quote is the whole message
-- **THEN** the save is refused because the message is not a confirmation
-
 #### Scenario: Request over the read-back
 
-- **WHEN** the user says "I already checked it. This is correct. Please create a contact." while the values are being spoken, which cuts them off
+- **WHEN** the user says "Please create a contact" while the values are being spoken, which cuts them off
 - **THEN** the driver saves the contact, and the form is not read again
 
 #### Scenario: Request before the read-back
@@ -246,24 +169,9 @@ Any other permission allows the save only when all of these hold; otherwise the 
 - **WHEN** the user says "Create a contact for Olha Testenko and save it", and the model fills the form and calls `save_contact`
 - **THEN** the save does not run, because the user has not seen the filled form
 
-#### Scenario: Request with a correction over the read-back
-
-- **WHEN** the user says "Please create the contact but change the email" while the values are being spoken
-- **THEN** the save does not run, and the `tool_result` says the message is not a confirmation
-
-#### Scenario: Yes over the values
-
-- **WHEN** the user said "Yes" while the values were still being spoken, which cut them off
-- **THEN** the save does not run, and the `tool_result` says the user has not heard the current details
-
-#### Scenario: Yes over the save question
-
-- **WHEN** the values were heard to their end, and the user says "Yes" while the question is being spoken
-- **THEN** the driver saves the contact
-
 ### Requirement: A similar contact is created when the user wants it
 
-When the CRM warns before a save that similar contacts exist, the agent SHALL save nothing yet. The server SHALL then say itself that the CRM already has such a contact, with the first one's name and email, each cut to 60 characters, and how many more there are, and SHALL ask its save question, which the user answers like the one after a read-back. When `save_contact` is the last tool of the response, the agent SHALL wait for that answer. A contact counts as known to the user once they heard a part of that sentence. The next save the Save check allows SHALL create the contact beside the known ones, also after the user changed a detail, and SHALL be stopped again only by a contact the user has not been told about. What the user knows SHALL be forgotten when the form is closed or another one is opened. While the user knows of a similar contact, "a new one", "another one" and "a new contact" in their words mean the contact on the form.
+When the CRM warns before a save that similar contacts exist, the agent SHALL save nothing yet. The server SHALL then say itself that the CRM already has such a contact, with the first one's name and email, each cut to 60 characters, and how many more there are, and SHALL ask its save question, which the user answers like the one after a read-back. When `save_contact` is the last tool of the response, the agent SHALL wait for that answer. A contact counts as known to the user once they heard a part of that sentence. The next save the Save check allows SHALL create the contact beside the known ones, also after the user changed a detail, and SHALL be stopped again only by a contact the user has not been told about. What the user knows SHALL be forgotten when the form is closed or another one is opened.
 
 #### Scenario: The user wants it anyway
 
@@ -282,42 +190,27 @@ When the CRM warns before a save that similar contacts exist, the agent SHALL sa
 
 ### Requirement: The agent's own words are no confirmation
 
-A confirmation can be the agent's own voice, returned by the microphone. The question that ends a read-back SHALL be "Shall I create this contact?", which holds no word that counts as a confirmation. The Save check SHALL NOT count an answer or a request of a message when it, or a listed phrase inside it, is in a sentence the agent sent for speech from the read-back on, the read-back included; when only the question was asked again, from that question on. A word of such a sentence that sounds like a listed phrase SHALL count as that phrase, since the recognizer may write it so: "Wright" (also at the end of a name), "write" and "rite" as "right", "shore", "Shure" and "Schur" as "sure", "DeWitt" as "do it", "all right" and "Al Wright" as "alright", and "alright" as "all right". It SHALL refuse a message with nothing left to count, and the `tool_result` SHALL say that the message repeats the agent's own words and needs a new read-back. No refusal SHALL tell the model to ask for words that count as a confirmation, since the agent would say them first: every refusal SHALL say to ask through a new read-back. The system prompt SHALL tell the model never to ask whether to save itself and never to tell the user which words to say.
+A confirmation can be the agent's own voice, returned by the microphone. The Save check SHALL refuse a message that is nothing but a piece of one sentence the agent sent for speech since the user knows the form: from its filling or its last reading on, or, when only the question was asked again, from that question on. Case, punctuation and the recognizer's "contract" for "contact" SHALL NOT matter. A message also counts as such a piece when it is what the sentence can sound like: "Wright" (also at the end of a name), "write" and "rite" as "right", "shore", "Shure" and "Schur" as "sure", "DeWitt" as "do it". One word of the question "Shall I create this contact?" alone SHALL pass, since "Create" is a whole answer to it. A message with a word more than the agent's SHALL pass. The `tool_result` of a refusal SHALL say that the message repeats the agent's own words. No refusal SHALL tell the model which words to ask for, since the agent would say them first. The system prompt SHALL tell the model never to ask whether to save itself and never to tell the user which words to say.
 
 #### Scenario: Part of the save question comes back as an echo
 
 - **WHEN** the read-back and its "Shall I create this contact?" were heard to their end, the page then sends `user_text` "create this contact", and the model calls `save_contact` with that quote
-- **THEN** the save does not run, and the `tool_result` says the message is not a confirmation
+- **THEN** the save does not run, and the `tool_result` tells the model to ask through `read_back`
 
 #### Scenario: The agent's own words come back as a confirmation
 
 - **WHEN** the read-back was heard to its end, the agent then said "Say save it when you are ready", the page sends `user_text` "save it", and the model calls `save_contact` with `user_confirmation: "save it"`
-- **THEN** the save does not run, and the `tool_result` says the message repeats the agent's own words and needs a new read-back
-
-#### Scenario: Asking again after an unclear answer
-
-- **WHEN** the read-back was heard to its end, the user said "Save it later", and the model calls `save_contact` with `user_confirmation: "Save it"`
-- **THEN** the save does not run, and the `tool_result` tells the model to call `read_back` again and does not tell it to ask for "save it"
-
-#### Scenario: A value in the read-back comes back as a confirmation
-
-- **WHEN** the form's description holds "save it", the read-back and its question were heard to their end, the page then sends `user_text` "save it", and the model calls `save_contact` with that quote
-- **THEN** the save does not run, and the `tool_result` says the message repeats the agent's own words and needs a new read-back
+- **THEN** the save does not run, and the user's "Yes" to the question asked again saves
 
 #### Scenario: A name that sounds like a word of consent
 
 - **WHEN** the form's last name is "Wright", the read-back and its question were heard to their end, the page then sends `user_text` "right", and the model calls `save_contact` with that quote
-- **THEN** the save does not run, and the `tool_result` says the message repeats the agent's own words and needs a new read-back; a "yes" from the user still saves
+- **THEN** the save does not run; a "yes, that's right" from the user saves
 
 #### Scenario: The user's own yes beside a word of the read-back
 
-- **WHEN** the form's description holds "Save the date for May", the read-back and its question were heard to their end, and the user says "Yes, save it"
-- **THEN** the driver saves the contact: the "yes" is the user's own
-
-#### Scenario: Echo of the question's last words before the yes
-
-- **WHEN** the read-back and its question were heard to their end, the page sends `user_text` "this contact" and then "Yes", and the agent said nothing in between
-- **THEN** the save is allowed
+- **WHEN** the form's description holds "Save it for May", the read-back and its question were heard to their end, and the user says "Yes, save it"
+- **THEN** the driver saves the contact
 
 ### Requirement: No second save after an unknown outcome
 
@@ -349,27 +242,22 @@ Text read from the CRM (account names, duplicate entries, search results, stored
 
 ### Requirement: Streaming tool loop
 
-Unless the call runs on a Gemini key, the agent SHALL call the Claude API with streaming, a tool definition for each driver action, adaptive thinking, the configured effort and a `max_tokens` limit, and SHALL run the tools a response requests, in order, before the next request. No tool SHALL start before its response has ended with `stop_reason: "tool_use"`. When the server-side fallback handed a response to another model partway through, the thinking and `tool_use` blocks before the last `fallback` block SHALL be left out: those tools do not run and the blocks are not sent back.
+The agent SHALL call the model with streaming and a tool definition for each driver action, and SHALL run the tools a response requests, in order, before the next request. No tool SHALL start before its response has ended as a complete one.
 
 #### Scenario: Tool turn
 
-- **WHEN** a response ends with `stop_reason: "tool_use"` and two `tool_use` blocks
-- **THEN** both tools run in order, and the next request carries one user message with exactly two `tool_result` blocks with matching ids
+- **WHEN** a complete response asks for two tools
+- **THEN** both tools run in order, and the next request carries one user message with exactly two results with matching ids
 
 #### Scenario: Refusal or truncation
 
-- **WHEN** a response ends with `stop_reason` `refusal` or `max_tokens`
+- **WHEN** the model refused, or a response was cut at the token limit
 - **THEN** no tool from that response runs, none of its `say` sentences is spoken, and the agent tells the user it could not finish that step
 
 #### Scenario: Reply without text or tools
 
-- **WHEN** a response ends its turn with no text and no `tool_use` block
+- **WHEN** a response ends its turn with no text and no tool
 - **THEN** the agent asks the user what to do next, and the empty reply is not added to the history
-
-#### Scenario: Model switch partway through a response
-
-- **WHEN** the server-side fallback handed a response to another model partway through, and the response holds a `tool_use` block before its `fallback` block and another one after it
-- **THEN** only the tool after the `fallback` block runs, the response is sent back without the first model's thinking and `tool_use` blocks, with the `fallback` block in its place, and the next user message holds one `tool_result`
 
 ### Requirement: Narrated actions
 
@@ -501,7 +389,7 @@ The agent SHALL cancel a save when the interruption arrives before the driver cl
 
 ### Requirement: Measured response time
 
-The agent SHALL log, for every turn that is not cut off by an interruption, the time from the server receiving the user's words to the start of the first request, to the first sentence sent for speech, and to the end of the turn. For every request to the model, one that failed or was stopped included, it SHALL log how it ended, how long it took and, on Gemini, how many times it was tried again and how many tokens the model spent on thinking, once the API reported them. The target is a median of 2 seconds or less from the server receiving the user's words to the first sentence sent for speech; the time speech recognition takes before that is not part of it.
+The agent SHALL log, for every turn that is not cut off by an interruption, the time from the server receiving the user's words to the start of the first request, to the first sentence sent for speech, and to the end of the turn. For every request to the model, one that failed or was stopped included, it SHALL log how it ended, how long it took, how many times it was tried again and how many tokens the model spent on thinking, once the API reported them. The target is a median of 2 seconds or less from the server receiving the user's words to the first sentence sent for speech; the time speech recognition takes before that is not part of it.
 
 #### Scenario: Timing in the agent check
 
@@ -510,7 +398,7 @@ The agent SHALL log, for every turn that is not cut off by an interruption, the 
 
 #### Scenario: Slow reply
 
-- **WHEN** a Gemini model was overloaded twice before it replied
+- **WHEN** the model was overloaded twice before it replied
 - **THEN** the log holds the time that request took, two new tries, and the tokens spent on thinking
 
 #### Scenario: No reply
@@ -518,9 +406,9 @@ The agent SHALL log, for every turn that is not cut off by an interruption, the 
 - **WHEN** a request to the model fails after its new tries, or the user speaks before it replied
 - **THEN** the log holds the time it took and the new tries, and says that it failed or was stopped
 
-### Requirement: The same loop on Gemini
+### Requirement: The loop on the Gemini API
 
-On a Gemini key, the visitor's or the server's, the agent SHALL run the same loop, instructions, tools and Save check on the Gemini API with streaming, the model from `GEMINI_MODEL`, the thinking level from `GEMINI_THINKING_LEVEL` ("minimal" unless set, since the user waits in silence while the model thinks) and a limit on output tokens. A reply SHALL go back in the next request with its parts unchanged, thought signatures included, and every tool result SHALL name the tool it answers. A reply that ended for any reason but `STOP`, or a conversation the API blocked, SHALL be discarded like a truncated one, and a stream that closed before a reason to finish arrived SHALL count as a failed request. A request the API could not take (408 or 5xx, or no connection) SHALL be tried again: up to three more times, after 0.5, 1.5 and 3 seconds, when the API answered so, and once when there was no connection. One refused for a spent quota SHALL NOT.
+On the call's key, the visitor's or the server's, the agent SHALL run its loop on the Gemini API with the model from `GEMINI_MODEL`, the thinking level from `GEMINI_THINKING_LEVEL` ("minimal" unless set, since the user waits in silence while the model thinks) and a limit on output tokens. A reply SHALL go back in the next request with its parts unchanged, thought signatures included, and every tool result SHALL name the tool it answers. A reply that ended for any reason but `STOP`, or a conversation the API blocked, SHALL be discarded like a truncated one, and a stream that closed before a reason to finish arrived SHALL count as a failed request. A request the API could not take (408 or 5xx, or no connection) SHALL be tried again: up to three more times, after 0.5, 1.5 and 3 seconds, when the API answered so, and once when there was no connection. One refused for a spent quota SHALL NOT.
 
 #### Scenario: Tool turn on Gemini
 
@@ -539,7 +427,7 @@ On a Gemini key, the visitor's or the server's, the agent SHALL run the same loo
 
 ### Requirement: A failed request says what helps
 
-When a request to the model fails, the agent SHALL say so in one short sentence that quotes nothing of the error, and SHALL listen again. On a visitor's key, for Claude or Gemini, the sentence SHALL tell a usage limit (429) from a refusal of the key or its account (400, 401, 402 or 403), and in both cases SHALL offer another key. For any other failure, for a request that Gemini reports as malformed (`INVALID_ARGUMENT` without a narrower reason, such as `API_KEY_INVALID`), and for every failure on the server's own credential, it SHALL ask the user to try again in a moment.
+When a request to the model fails, the agent SHALL say so in one short sentence that quotes nothing of the error, and SHALL listen again. On a visitor's key the sentence SHALL tell a usage limit (429) from a refusal of the key or its account (400, 401, 402 or 403), and in both cases SHALL offer another key. For any other failure, for a request that Gemini reports as malformed (`INVALID_ARGUMENT` without a narrower reason, such as `API_KEY_INVALID`), and for every failure on the server's own credential, it SHALL ask the user to try again in a moment.
 
 #### Scenario: Key without credit
 

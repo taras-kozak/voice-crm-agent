@@ -7,9 +7,8 @@
 #   secrets    DEPLOY_SSH_KEY      the deploy key's private half
 #              DEPLOY_HOST_KEY     the machine's host key ("ssh-ed25519 AAAA…")
 #              ACCESS_CODE         20 or more random characters; the reviewers' link carries it
-#              ANTHROPIC_API_KEY   optional: calls without a visitor's key run on Claude
-#              GEMINI_API_KEY      optional: they run on Gemini instead; with neither, every
-#                                  call needs the visitor's own key
+#              GEMINI_API_KEY      optional: calls without a visitor's key run on it; without
+#                                  it, every call needs the visitor's own key
 #   variables  DEPLOY_HOST         the machine's address
 #              DEMO_HOST           the public host name, for example 203-0-113-7.sslip.io
 #              VIDEO_URL           optional: the recorded demo, shown when the budget is spent
@@ -89,7 +88,6 @@ jobs:
       - name: Send the settings and start
         env:
           ACCESS_CODE: ${{ secrets.ACCESS_CODE }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           VIDEO_URL: ${{ vars.VIDEO_URL }}
           DAILY_TOKEN_BUDGET: ${{ vars.DAILY_TOKEN_BUDGET }}

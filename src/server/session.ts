@@ -343,6 +343,7 @@ export class CallSession {
     this.transcriber = new Transcriber({
       transcribe: this.deps.transcribe,
       key,
+      budget: onVisitorKey ? undefined : this.deps.budget,
       log: this.deps.log,
       sessionId: this.id,
       answer: (id, text) => {
@@ -374,6 +375,10 @@ export class CallSession {
    */
   private async keyRefusal(key: string, onVisitorKey: boolean): Promise<Refusal | undefined> {
     const { checkKey, budget, log } = this.deps;
+    if (!onVisitorKey && budget.spent()) {
+      // Before the check: with the budget spent, no request carries the server's key.
+      return "budget_spent";
+    }
     const check = await checkKey(key, this.closing.signal);
     if (check === "unreachable") {
       return "error";
@@ -385,7 +390,7 @@ export class CallSession {
       log("server_key_rejected", { session: this.id });
       return "key_required";
     }
-    return budget.spent() ? "budget_spent" : undefined;
+    return undefined;
   }
 
   private refuse(type: Refusal): void {

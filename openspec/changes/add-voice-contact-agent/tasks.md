@@ -31,7 +31,7 @@ Done and archived in two slices. `2026-12-21-add-voice-contact-agent-agent-tools
 
 The agent check (`pnpm check:agent`) is archived as `2026-12-21-add-voice-contact-agent-agent-check`. It has not met the real model yet.
 
-- [ ] 4.11 Run `pnpm check:agent` with a Claude credential; record the transcript, the timings and the token usage in a pull request; where a reply marked `read` is wrong or the API refuses a request, change the prompt or the request and run again; set the default daily budget from the tokens one call costs
+- [ ] 4.11 Run `pnpm check:agent` with a Gemini key; record the transcript, the timings and the token usage in a pull request; where a reply marked `read` is wrong or the API refuses a request, change the prompt or the request and run again; set the default daily budget from the tokens one call costs
 
 ## 5. Voice
 
@@ -46,8 +46,8 @@ Done and archived as `2026-12-21-add-voice-contact-agent-deploy`: the Dockerfile
 - [x] 6.1 Fill the README's architecture, decisions and limitations sections, with the diagram from `design.md` and the known limits (Chrome and Edge for voice, shared public demo and invented details only, headphones, no edit after Save); the measured response time is 6.9
 - [ ] 6.4b Try again to create the Always Free `VM.Standard.A1.Flex` machine until one is available, checking the shape on the created machine and not only in the form; then move the deploy to it, switch the host name, the allowed origin and the reviewers' link to the new machine's sslip.io name, and delete the trial machine before the trial ends
 - [ ] 6.5 Record a video of the three reviewer scenarios and put its address in `VIDEO_URL`
-- [ ] 6.6 Set the daily budget from the tokens one call costs in `check:agent`; the maintainer creates a Claude key for the demo alone, sets its spending limit at the provider where the account allows one, and adds it as the `ANTHROPIC_API_KEY` secret of the deploy environment
-- [ ] 6.7 The maintainer runs `deploy/connect-github.sh` and the first deploy from `main`; then, from another network, confirm that the link with the code opens a call by voice and that a spent budget shows the video; then delete the `ANTHROPIC_API_KEY` secret, deploy again before the link goes to the reviewers, and confirm a call without a visitor's key gets `key_required` (already confirmed on 2026-12-22: the image builds and starts on the machine, Chromium runs with its sandbox, and a call without the code gets `denied`)
+- [ ] 6.6 Set the daily budget from the tokens one call costs in `check:agent`; the maintainer creates a Gemini key for the demo alone, sets its spending limit at the provider where the account allows one, and adds it as the `GEMINI_API_KEY` secret of the deploy environment
+- [ ] 6.7 The maintainer runs `deploy/connect-github.sh` and the first deploy from `main`; then, from another network, confirm that the link with the code opens a call by voice and that a spent budget shows the video; then confirm that a call without a visitor's key runs on the server's Gemini key (already confirmed on 2026-12-22: the image builds and starts on the machine, Chromium runs with its sandbox, and a call without the code gets `denied`)
 - [x] 6.8 Write the README's "Try it" section: the reviewers' link and how to use one's own Claude key on it, and the local run in three commands with the ways to provide a Claude credential; what a call costs in tokens is 6.9
 - [ ] 6.9 After `check:agent` has run with a credential (4.11): put the server's response time (from receiving the text to sending the first sentence) and the tokens one call costs into the README's "What a call costs" and "Limits" sections, in place of "not measured yet"; after the runs by voice (5.7), the same for the headphones limit and for the time from the user's last word to audible speech, which is what the 2-second target is about
 

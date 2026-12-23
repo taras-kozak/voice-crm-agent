@@ -36,7 +36,7 @@ The page SHALL show each screen frame the server sends and SHALL confirm it with
 
 ### Requirement: The call starts on the user's action
 
-The page SHALL open the call only when the user presses Start call, and SHALL show next to that button a notice that the CRM demo is public, that speech recognition sends audio to the browser vendor and, when the agent runs on Gemini, to Google, that what is said goes to the model, and that only invented contact details belong in the call.
+The page SHALL open the call only when the user presses Start call, and SHALL show next to that button a notice that the CRM demo is public, that speech recognition sends audio to the browser vendor and to Google, that what is said goes to the model, and that only invented contact details belong in the call.
 
 #### Scenario: Page opened
 
@@ -196,7 +196,7 @@ The page SHALL offer a text input during a call, enabled with Send and Interrupt
 
 ### Requirement: Speech recognition and synthesis
 
-The page SHALL turn the user's speech into text with the browser's speech recognition and send what the user said to the server (on a Gemini key, the text of its recording: "Speech is written down by Gemini on a Gemini key"), SHALL restart recognition when the browser ends it during a call, and SHALL speak the agent's sentences with the browser's speech synthesis in the order they arrive, with an English voice that runs on the device when the browser has one, and with the browser's default voice otherwise. Recognition SHALL run only while the server listens (from `call_open` until `call_ending`) and the microphone is on; when the browser refuses the microphone or recognition keeps failing, the page SHALL show the microphone as off with the reason and SHALL NOT keep retrying. In a browser without speech synthesis the page SHALL show each sentence and report it as spoken.
+The page SHALL turn the user's speech into text with the browser's speech recognition and send what the user said to the server (where the page records, the text of the recording: "Speech is written down by Gemini"), SHALL restart recognition when the browser ends it during a call, and SHALL speak the agent's sentences with the browser's speech synthesis in the order they arrive, with an English voice that runs on the device when the browser has one, and with the browser's default voice otherwise. Recognition SHALL run only while the server listens (from `call_open` until `call_ending`) and the microphone is on; when the browser refuses the microphone or recognition keeps failing, the page SHALL show the microphone as off with the reason and SHALL NOT keep retrying. In a browser without speech synthesis the page SHALL show each sentence and report it as spoken.
 
 #### Scenario: User speaks
 
@@ -291,9 +291,9 @@ The browser ends a result at every pause. The page SHALL join the results that f
 - **WHEN** the user says "Yes"
 - **THEN** the server receives it at once
 
-### Requirement: Speech is written down by Gemini on a Gemini key
+### Requirement: Speech is written down by Gemini
 
-When `call_open` says that the server writes speech down, a desktop Chrome or Edge SHALL also record the microphone, from the same track as recognition, while it runs. The browser's recognition SHALL still decide when the user speaks, when the agent stops and when an utterance ends ("The user is heard to the end"). For each utterance the page SHALL send the recording of that utterance, already after 0.4 seconds of silence and again when the user goes on, show the browser's words as still being recognized, and send as `user_text` the text the server answers. It SHALL send the browser's words instead when there is no recording, the utterance is longer than about 28 seconds, the recording began after the user did, no text comes within 7 seconds, only the browser heard a refusal such as "no" or "don't", or the recording lost words and holds only permission to save. An answer of one or two words, such as "yes" or "no", SHALL be sent as the browser heard it, without a recording: at once, unless an earlier utterance still waits.
+During a call a desktop Chrome or Edge SHALL also record the microphone, from the same track as recognition, while it runs. The browser's recognition SHALL still decide when the user speaks, when the agent stops and when an utterance ends ("The user is heard to the end"). For each utterance the page SHALL send the recording of that utterance, already after 0.4 seconds of silence and again when the user goes on, show the browser's words as still being recognized, and send as `user_text` the text the server answers. It SHALL send the browser's words instead when there is no recording, the utterance is longer than about 28 seconds, the recording began after the user did, no text comes within 7 seconds, only the browser heard a refusal such as "no" or "don't", or the recording lost words and holds only permission to save. An answer of one or two words, such as "yes" or "no", SHALL be sent as the browser heard it, without a recording: at once, unless an earlier utterance still waits.
 
 The page SHALL send utterances in the order they were said, and SHALL report recognition activity while one waits for its text. When one waits or is being said, and the last message the server got, less than 90 seconds before, permitted a save, by voice or in a typed line, the page SHALL, also for a correction of one word, interrupt the agent, so that the save does not overtake a correction; it SHALL do so again when the permission itself was still being written down. Words said over the agent's voice that can be its own SHALL NOT interrupt it before the text of their recording shows that some are the user's. Before the user's Interrupt, Escape or typed line it SHALL send what still waits as the browser heard it. The echo guard SHALL apply to the text of the recording too; the end of the agent's sentence at its start is cut off when the browser did not hear it from the user, and an utterance that held only the agent's voice is removed. When the agent spoke on over such an utterance, the beginning of its next sentence at the end of the text SHALL be cut off too. A recording SHALL begin at most 1.5 seconds before the last version of the result that held only the agent's words. The page SHALL keep at most the last 30 seconds of the microphone, in memory only, and SHALL release the microphone when recognition stops.
 
@@ -500,7 +500,7 @@ A clear request to create or save the contact (`contact-agent`) that holds a wor
 #### Scenario: Short answer right after a question
 
 - **WHEN** the agent finished saying "Shall I create this contact?" and half a second later the recognizer returns the final result "create this contact"
-- **THEN** the result passes the guard and the server receives `user_text` "create this contact"; it is no permission to save (`contact-agent`, "The agent's own words are no confirmation")
+- **THEN** the result passes the guard and the server receives `user_text` "create this contact"; the server does not save on it (`contact-agent`, "The agent's own words are no confirmation")
 
 #### Scenario: User repeats part of the agent's words
 
@@ -520,7 +520,7 @@ A clear request to create or save the contact (`contact-agent`) that holds a wor
 #### Scenario: Refusal before the question and an okay after it
 
 - **WHEN** the agent asked "Shall I create this contact?" and the recognizer returns "no shall I create this contact okay" as one final result
-- **THEN** the server receives the whole of it, and the Save check refuses it
+- **THEN** the server receives the whole of it, so the model sees the refusal
 
 #### Scenario: Refusal with a word of the read-back
 
@@ -549,27 +549,22 @@ A clear request to create or save the contact (`contact-agent`) that holds a wor
 
 ### Requirement: Field for the visitor's own key
 
-The page SHALL offer a choice between Claude and Gemini and a field for the visitor's own API key: shown when the server answers `key_required` or `budget_spent`, and reachable from a link next to Start call otherwise. The field MUST be a password input, the key MUST NOT be written to any browser storage, and the page SHALL clear it, with what it said about the key, when the call starts or the field is closed; a refused call leaves it in the field, so the visitor can try again. A key that cannot be right (fewer than 20 or more than 300 characters, or a space or a character outside printable ASCII) MUST NOT be sent: the page SHALL say so at once and keep the field open. The same holds for a key that shows by its first characters that it belongs to the provider that is not chosen. For the chosen provider the page SHALL link to where a key is made; for Gemini it SHALL also say that Google may read what is sent on the free tier, that a paid key is needed in the EEA, Switzerland and the UK, and that Google gets recordings of what the visitor says. Next to the field the page SHALL say that the key is sent to this server over HTTPS, used for this call only and not stored, and SHALL advise a key made for this trial with a spend limit, revoked afterwards.
+The page SHALL offer a field for the visitor's own Gemini API key: shown when the server answers `key_required` or `budget_spent`, and reachable from a link next to Start call otherwise. The field MUST be a password input, the key MUST NOT be written to any browser storage, and the page SHALL clear it, with what it said about the key, when the call starts or the field is closed; a refused call leaves it in the field, so the visitor can try again. A key that cannot be right (fewer than 20 or more than 300 characters, or a space or a character outside printable ASCII) MUST NOT be sent: the page SHALL say so at once and keep the field open. The page SHALL link to where a key is made, and SHALL say that Google may read what is sent on the free tier, that a paid key is needed in the EEA, Switzerland and the UK, and that Google gets recordings of what the visitor says. Next to the field the page SHALL say that the key is sent to this server over HTTPS, used for this call only and not stored, and SHALL advise a key made for this trial with a spend limit, revoked afterwards.
 
 #### Scenario: Server without a credential
 
 - **WHEN** the server answers `key_required`
-- **THEN** the page shows the key field with its notice, and Start call sends the key and the chosen provider in `start_call`
+- **THEN** the page shows the key field with its notice, and Start call sends the key in `start_call`
 
 #### Scenario: Key not accepted
 
 - **WHEN** the server answers `key_rejected`
-- **THEN** the page says the key was not accepted, names the account and the choice of the model as things to check and that a new key can take a minute to work, and keeps the field open, without showing the key
+- **THEN** the page says the key was not accepted, names the account as a thing to check and that a new key can take a minute to work, and keeps the field open, without showing the key
 
 #### Scenario: Key that cannot be right
 
 - **WHEN** the user enters `sk-short` in the field and presses Start call
 - **THEN** the page says at once that this is not an API key, keeps the field open and marked as invalid, and opens no connection
-
-#### Scenario: Key of the other provider
-
-- **WHEN** the user enters a key that starts with `sk-ant-` while Gemini is chosen, or one that starts with `AIza` or `AQ.` while Claude is
-- **THEN** the page says whose key it is, marks the field as invalid, and opens no connection
 
 #### Scenario: Call on the visitor's key
 

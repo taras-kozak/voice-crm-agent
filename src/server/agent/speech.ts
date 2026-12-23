@@ -37,18 +37,6 @@ export class SpeechTrack {
     return this.last;
   }
 
-  /**
-   * Whether the user heard no whole word of any sentence said after this one. The page reports
-   * the words before the one it was cut off in, so a first word may have begun: too little for the
-   * user to answer it. The ones in `repeats` do not count.
-   */
-  isLastHeard(sentence: Sentence, repeats: ReadonlySet<Sentence>): boolean {
-    const all = [...this.sentences.values()];
-    return all
-      .slice(all.indexOf(sentence) + 1)
-      .every((later) => repeats.has(later) || heardNothingOf(later));
-  }
-
   /** Sends a sentence to the page for speech. */
   say(text: string): Sentence {
     this.count += 1;

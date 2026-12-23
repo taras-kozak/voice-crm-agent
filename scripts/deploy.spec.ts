@@ -125,6 +125,21 @@ describe("Given the machine's deploy program", () => {
     });
   });
 
+  describe("when the workflow collects the settings", () => {
+    it("then it passes every one the script sends", async () => {
+      const script = await readFile(join(repository, "deploy/settings.sh"), "utf8");
+      const workflow = await readFile(join(repository, ".github/workflows/deploy.yml"), "utf8");
+      const names = /^for name in (.+); do$/m.exec(script)?.[1]?.split(" ") ?? [];
+
+      expect(names).toContain("GEMINI_API_KEY");
+      for (const name of names) {
+        expect(workflow).toMatch(
+          new RegExp(`^ +${name}: \\$\\{\\{ (secrets|vars)\\.${name} \\}\\}$`, "m"),
+        );
+      }
+    });
+  });
+
   describe("when a setting cannot be used", () => {
     it.each([
       ["VIDEO_URL", "https://video.example/it's"],

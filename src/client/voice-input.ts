@@ -1,6 +1,6 @@
 // What the page does with the words the recognizer hears: drop the agent's own echo, stop the
 // agent when the user talks over it, show the words and send the final ones to the server.
-import { asksToSave, permits } from "../server/agent/save-gate.ts";
+import { asksToSave, permits } from "./request-words.ts";
 import type { ClientMessage } from "../server/protocol.ts";
 import {
   ECHO_SPAN_MS,
@@ -188,7 +188,7 @@ export class VoiceInput {
   /** In the order they were said: a quick "yes" does not overtake the correction before it. */
   private outgoing: Utterance[] = [];
   private waiting: ReturnType<typeof setInterval> | undefined;
-  /** When the server last got words that permit a save. */
+  /** When the server last got words that a save is likely to follow. */
   private permittedAt = -Infinity;
   /** Whether there is a form to save: without one no words can be too late for a save. */
   isFormOpen = false;
@@ -330,7 +330,7 @@ export class VoiceInput {
   }
 
   private sendText(text: string): void {
-    // After any other message the server refuses to save on the permission before it.
+    // After another message the server no longer saves on the words before it.
     this.permittedAt = this.allowsSave(text) ? performance.now() : -Infinity;
     this.deps.send({ type: "user_text", text });
   }
@@ -772,7 +772,7 @@ export class VoiceInput {
     }
   }
 
-  /** Whether the server can save on these words. */
+  /** Whether a save is likely to follow these words. */
   private allowsSave(text: string): boolean {
     return this.isFormOpen && (permits(text) || asksToSave(text));
   }

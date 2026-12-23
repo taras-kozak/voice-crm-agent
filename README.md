@@ -22,13 +22,11 @@ open the full link again after a reload.
 2. Press **Start call** and allow the microphone. On a Mac, Chrome may also ask to record the
    system's sound: allow it, so the agent does not hear itself.
 3. Say who the contact is. Use **invented details only**: the CRM is a public demo that anyone
-   can read, speech recognition sends your audio to the browser's vendor (and to Google, on a
-   Gemini key, yours or the server's), and your words and the CRM text the agent reads go to the
-   model's API, Claude or Gemini.
+   can read, speech recognition sends your audio to the browser's vendor and to Google, and your words
+   and the CRM text the agent reads go to Google's Gemini API.
 
-If the server has no credential of its own, for Claude or Gemini, or its daily budget is spent, the
-page asks for **your own API key, for Claude or for Gemini**; **Use my own API key** lets you give
-one before any call. A Claude key needs an account with API credit. Google has a free tier for Gemini; on it Google
+If the server has no Gemini key of its own, or its daily budget is spent, the page asks for **your own
+Gemini API key**; **Use my own API key** lets you give one before any call. Gemini has a free tier; on it Google
 may read what is sent, and its terms ask for a paid key in the EEA, Switzerland and the UK. The key
 is sent once, over HTTPS, used for that one call, kept in the server's memory until the call ends,
 and never written to a log or a file or sent back to the page. Make a key for this trial, give it
@@ -45,9 +43,8 @@ pnpm exec playwright install chromium
 pnpm start
 ```
 
-Then open <http://127.0.0.1:3000>. The server needs a credential, given in one of three ways:
-`GEMINI_API_KEY` or `ANTHROPIC_API_KEY` in `.env` (copy `.env.example`), `ant auth login` for Claude
-on the same machine, or a key typed into the page. Everything else has a default;
+Then open <http://127.0.0.1:3000>. A call needs a Gemini key: `GEMINI_API_KEY` in
+`.env` (copy `.env.example`), or a key typed into the page. Everything else has a default;
 `.env.example` lists every setting. Run it as a normal user, not as root: Chromium's sandbox stays
 on, and on Linux Chromium refuses to start as root with it, so no call would open.
 
@@ -76,8 +73,8 @@ sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 Not measured yet. `pnpm check:agent` runs three typed conversations with the real model, two
 in the real CRM and one in an in-memory CRM that holds an account named like an instruction. It
 prints the tokens they used and the server's response time: from receiving the text to sending
-the first sentence, without speech recognition or the start of the voice. It needs a Claude
-credential, and its numbers belong here once it has run.
+the first sentence, without speech recognition or the start of the voice. It needs a
+Gemini key, and its numbers belong here once it has run.
 
 ## Architecture
 
@@ -85,11 +82,11 @@ credential, and its numbers belong here once it has run.
 Browser page ──WebSocket──► Node server ──Playwright──► Chromium ──► EspoCRM demo
   mic, speech,   ◄─ frames,      session, agent loop,      (one context
   transcript        speech,      driver                     per call)
-                    events   ──HTTPS──► Claude or Gemini API
+                    events   ──HTTPS──► Gemini API
 ```
 
 - **The page** (`src/client/`, plain TypeScript bundled by esbuild) does the listening and the
-  speaking with the browser's own speech recognition and synthesis. On a Gemini key, Gemini
+  speaking with the browser's own speech recognition and synthesis. Gemini
   writes down each utterance from its recording. It shows the CRM on the left,
   the transcript on the right (below it on a narrow window), and the call controls at the bottom.
 - **The server** (`src/server/`, Node running TypeScript directly) opens one Chromium context
@@ -98,9 +95,8 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
 - **The driver** (`src/server/crm/`) is one function per CRM action. An action that needs a
   certain page checks it first, and each reports what the CRM shows afterwards. Save
   reads the stored record back through EspoCRM's REST API and compares it with the form.
-- **The agent** (`src/server/agent/`) is a streaming tool loop on the Claude Messages API
-  (`claude-opus-5-5`, effort `low`). Its tools are the driver's actions and the read-back. On a
-  Gemini key the same loop runs on `gemini-3.5-flash-lite`, translated at the edge.
+- **The agent** (`src/server/agent/`) is a streaming tool loop on the Gemini API
+  (`gemini-3.5-flash-lite`). Its tools are the driver's actions and the read-back.
 
 ## Decisions
 
@@ -108,15 +104,13 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   The sentence is spoken when the action starts, and the next action waits for it, for a limited
   time, so what you hear is what you see. Text a model writes between tool calls cannot be used
   for this: on this model it comes back as thinking, not as text.
-- **Save is decided in code, not by the model.** `save_contact` runs only if the user agreed in
-  their latest message, with no question and no correction in it, about the form as it is now. A
-  clear "please create the contact" counts as soon as the form is filled, because the user sees
-  it. A bare "yes" counts only after all the values were read aloud, as the answer to the server's
-  own "Shall I create this contact?". One agreement allows one try. A refusal goes back to the
-  model as an error, and the agent asks again. A form already heard is not read twice, unless the
-  user objected, and after a correction only the changed values are read. After a save the CRM did
-  not confirm, that form is never saved again: the contact may already exist. A refused save is
-  cheap; a wrong one is not.
+- **The model hears the consent, the code checks the facts.** Whether "come on, just create it"
+  is a yes is the model's to say, so no list of phrases stands between the user and the save. What
+  a model can get wrong without noticing is checked in code: `save_contact` runs only if the user
+  spoke after the form got its current values, the message is their latest one, and it is not the
+  agent's own voice. One agreement allows one try. A form the user already knows is not read again
+  unless they ask, and after a correction only the changed values are read. After a save the CRM
+  did not confirm, that form is never saved again: the contact may already exist.
 - **Say it all at once.** The browser cuts speech at every pause. The page waits 0.7 seconds of
   silence for the rest, and longer after "her email is". So "Create Anna Testenko, her email is
   ..., and save it" reaches the agent as one message. "Yes" and "no" do not wait. When the user
@@ -124,24 +118,22 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   and the agent asks. It does not compare the value: the read-back does that with the user.
 - **An interruption is honest.** The page stops the voice at once and reports how much of the
   sentence was spoken. The agent's history only grows: a note records what the user heard of its
-  answer, and the tool results say which actions ran. A bare "yes" counts for the Save check only
-  once the values were heard to the end.
+  answer, and the tool results say which actions ran.
 - **The agent's own voice is not the user.** The page opens the microphone with the computer's own
   sound taken out and gives that to the recognizer, which has no echo cancellation itself. For what
   still comes through, it compares each result with what the agent has just said. Results made of
   the agent's words are dropped, also with a name misheard, and when the user goes on after them,
   only the rest is taken. The agent stops for an answer such as "no" or "yes", for a clear request
   to create the contact, or for two words it did not say. Anything less waits for the text of the
-  recording. A short echo can still pass, so the Save check does not rely on this: words of consent
-  that the agent said itself since it last read the form or asked to save do not count, and the save
-  question holds none.
+  recording. A short echo can still pass, so the Save check does not rely on this: a message that
+  is only a piece of what the agent has just said saves nothing.
 - **CRM text is data.** The demo is shared, and its records are written by strangers. Text read
   from the CRM reaches the model inside a marked data block, cut to length. The tool list is
   fixed, the browser cannot navigate outside the CRM, and a record opens only by a well-formed id
   that the CRM holds.
 - **Browser speech, not a speech service.** No extra paid service and no extra key for whoever
-  runs it. The browser mishears names and addresses, so on a Gemini key the final text
-  comes from Gemini, on the same key, and the browser's words are used when that fails. What
+  runs it. The browser mishears names and addresses, so the final text
+  comes from Gemini, on the call's key, and the browser's words are used when that fails. What
   browser speech costs is under Limits; the next step, if it cannot hold a call on speakers, is a
   streaming speech-to-text service.
 - **Local by default, and still guarded.** The server listens on `127.0.0.1`. Opening it to the
@@ -162,19 +154,18 @@ The reasoning behind each, with the alternatives that were rejected, is in
 - **Headphones.** On speakers the browser takes the agent's voice out of the microphone. Where it
   cannot (a phone, an older browser, a Mac that refused the permission), only the echo guard does
   the work, tuned on the phrases of a few calls by one person.
-- **Few runs with a real model.** A contact was created and saved by voice on a Gemini key, in one
-  call. On Claude only a scripted model has driven the agent so far. `pnpm check:agent` checks the
-  agent's own words, on Claude only, and has not been run.
+- **Few runs with a real model.** A contact was created and saved by voice in a few calls
+  by one person. `pnpm check:agent` checks the agent's own words, and has not been run.
 - **A shared public demo.** It can reset its data, change its pages or be down. Invented details
   only. `pnpm check:live` tells in under a minute whether the driver still fits the demo.
 - **One workflow.** The agent creates a contact. It cannot edit one after Save: it says what was
   saved and that it cannot change it.
-- **English only**, for recognition, speech and the Save check's words.
+- **English only**, for recognition and speech.
 - **Response time is not measured yet.** The target is a first spoken sentence within 2 seconds
   of the user's last word; `pnpm check:agent` measures only the server's part of that, from
   the text it receives to the sentence it sends. The whole time, from the last word to
   audible speech, has to be measured in a call by voice.
-- **The daily budget is counted in memory**, so a restart resets it. The Claude key's own
+- **The daily budget is counted in memory**, so a restart resets it. The key's own
   spending limit is the cap that does not depend on this server.
 
 ## Checks

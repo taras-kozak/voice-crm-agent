@@ -13,6 +13,7 @@ export const pageLocators = {
   keyPanel: "key-panel",
   key: "model-key",
   keyNotice: "key-notice",
+  geminiNotice: "gemini-notice",
   transcript: "transcript",
   microphone: "microphone",
   microphoneReason: "microphone-reason",

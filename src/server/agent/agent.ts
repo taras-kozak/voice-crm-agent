@@ -11,7 +11,7 @@ import type { Logger } from "../log.ts";
 import { describeApiError } from "../model-api.ts";
 import type { EndReason } from "../protocol.ts";
 import { crmDataBlock } from "./crm-text.ts";
-import { questionsValues, unheardDetails } from "./heard-details.ts";
+import { unheardDetails } from "./heard-details.ts";
 import type {
   ContentBlock,
   HistoryMessage,
@@ -29,7 +29,7 @@ import {
   SAVE_QUESTION,
   similarSentence,
 } from "./read-back.ts";
-import { checkSave, permits, type SaveGateState } from "./save-gate.ts";
+import { checkSave, type SaveGateState } from "./save-gate.ts";
 import { heardNothingOf, SpeechTrack, type Sentence } from "./speech.ts";
 import {
   contactName,
@@ -249,12 +249,9 @@ class ContactAgent implements CallAgent {
   private finalReply: FinalReply | undefined;
   private readonly gate: SaveGateState = {
     formVersion: 0,
-    readBack: undefined,
-    begun: undefined,
+    shown: undefined,
     userMessages: [],
-    answersSaveQuestion: false,
     agentSentences: [],
-    knowsSimilar: false,
   };
   /** Every sentence of the call sent for speech, in order. */
   private readonly said: string[] = [];
@@ -273,10 +270,6 @@ class ContactAgent implements CallAgent {
   private saveQuestion: Sentence | undefined;
   /** How many messages the user had sent when it was asked. */
   private askedAfter: number | undefined;
-  /** The values, or the repeated question, after which a "yes" is about saving. */
-  private confirmFrom: Sentence | undefined;
-  /** What was said to read the form and ask about it: none of it is another topic. */
-  private readonly readings = new Set<Sentence>();
   /** The form as the user last heard it to the end. */
   private heardForm: ContactSnapshot | undefined;
   private savedName: string | undefined;
@@ -317,11 +310,6 @@ class ContactAgent implements CallAgent {
     this.gate.userMessages.push(text);
     this.gate.agentSentences = [...this.said];
     this.consentStands = true;
-    const from = this.confirmFrom;
-    this.gate.answersSaveQuestion =
-      from?.end !== undefined &&
-      !heardNothingOf(from) &&
-      this.speech.isLastHeard(from, this.readings);
     this.turn = { startedAt: Date.now(), requestAt: undefined, firstSentenceAt: undefined };
     if (this.phase === "tools") {
       // The action stops at its next safe point; the request follows its report.
@@ -407,16 +395,12 @@ class ContactAgent implements CallAgent {
     if (heardNothingOf(values)) {
       return;
     }
-    const { formVersion, sentencesBefore: agentSentencesBefore } = reading;
-    this.gate.begun = {
-      formVersion,
-      agentSentencesBefore,
+    this.gate.shown = {
+      formVersion: reading.formVersion,
+      agentSentencesBefore: reading.sentencesBefore,
       userMessagesBefore: reading.messagesBefore,
     };
     if (values.end?.complete === true) {
-      const userMessagesBefore = this.gate.userMessages.length;
-      this.gate.readBack = { formVersion, agentSentencesBefore, userMessagesBefore };
-      this.confirmFrom = values;
       this.heardForm = form;
     }
   }
@@ -643,11 +627,13 @@ class ContactAgent implements CallAgent {
     requestedAt: number,
     outcome: "replied" | "failed" | "stopped",
   ): void {
+    const { retries, thinkingTokens } = request.effortSoFar();
     this.deps.log("model_request", {
       session: this.context.sessionId,
       outcome,
       ms: Date.now() - requestedAt,
-      ...request.effortSoFar(),
+      retries,
+      ...(thinkingTokens === undefined ? {} : { thinkingTokens }),
     });
   }
 
@@ -911,7 +897,7 @@ class ContactAgent implements CallAgent {
     if (unsaved && (this.askedAfter === undefined || userMessages.length > this.askedAfter)) {
       // The user sees the new values from now on, and may ask for the save at once. Unless the
       // question about the old ones is still open: their next words can be the answer to it.
-      this.gate.begun = {
+      this.gate.shown = {
         formVersion: this.gate.formVersion,
         userMessagesBefore: userMessages.length,
         agentSentencesBefore:
@@ -964,7 +950,6 @@ class ContactAgent implements CallAgent {
         // What the user heard was about the contact they leave.
         this.heardForm = undefined;
         this.knownSimilar.clear();
-        this.gate.knowsSimilar = false;
         this.lastReading = undefined;
       }
     }
@@ -1065,8 +1050,8 @@ class ContactAgent implements CallAgent {
   }
 
   /**
-   * Reads the form, speaks its values and, once they were heard, asks whether to save. The
-   * save check later asks whether both were heard, and whether anything was said after them.
+   * Reads the form, speaks its values and, once they were heard, asks whether to save. A form the
+   * user already knows is not read again, unless they ask for it: they only hear the question.
    */
   private async readBack(wholeAgain: boolean, signal: AbortSignal): Promise<ToolOutcome> {
     await this.previousSentenceEnded(signal);
@@ -1081,17 +1066,10 @@ class ContactAgent implements CallAgent {
       return failed(read);
     }
     const { form } = read;
-    const next = wholeAgain ? "values" : this.stillToSay();
-    if (next === "nothing") {
-      return describeForm(
-        `Nothing was read aloud: the user has already agreed to this form, and it has not changed since. Call save_contact now with these words of theirs: "${this.gate.userMessages.at(-1) ?? ""}". The form holds:`,
-        form,
-      );
-    }
-    if (next === "question") {
+    if (!wholeAgain && this.hasBeenRead()) {
       this.askAgain();
       return describeForm(
-        `The user has already heard this form or agreed over it, so they were only asked "${SAVE_QUESTION}" again. The form holds:`,
+        `The user already knows this form, so they were only asked "${SAVE_QUESTION}" again. The form holds:`,
         form,
       );
     }
@@ -1111,13 +1089,12 @@ class ContactAgent implements CallAgent {
       sentencesBefore,
       messagesBefore: this.gate.userMessages.length,
     };
-    this.readings.add(values);
     this.reading = values;
     await this.previousSentenceEnded(signal);
     this.reading = undefined;
     if (signal.aborted) {
       return describeForm(
-        "The user interrupted while the form was being read aloud, and was not asked whether to save. If their words ask you to create or save the contact, call save_contact now with those words. Otherwise deal with what they said first. The form holds:",
+        "The user interrupted while the form was being read aloud, and was not asked whether to save. If their words agree to the contact or ask for it, however they put it, call save_contact now with those words. Otherwise deal with what they said first. The form holds:",
         form,
       );
     }
@@ -1128,41 +1105,30 @@ class ContactAgent implements CallAgent {
     );
   }
 
-  /** What the user has to hear before a save of this form. */
-  private stillToSay(): "values" | "question" | "nothing" {
-    const last = this.lastReading;
-    const { begun, readBack, formVersion, userMessages } = this.gate;
-    const latest = userMessages.at(-1) ?? "";
-    // The model reads the form again after a correction it did not make: the user has to hear that.
-    const isDisputed = userMessages.slice(begun?.userMessagesBefore, -1).some(questionsValues);
-    if (this.consentStands && !isDisputed && checkSave(this.gate, latest).allowed) {
-      return "nothing";
-    }
-    if (last?.formVersion !== formVersion || heardNothingOf(last.values)) {
-      return "values";
-    }
-    const heard = readBack?.formVersion === formVersion;
-    const since = userMessages.slice(last.messagesBefore);
-    // A "yes" over the values: the user has seen enough of them.
-    const agreed = since.length > 0 && permits(latest);
-    return (heard || agreed) && !since.some(questionsValues) ? "question" : "values";
+  /**
+   * Whether the form was read to the user as it is now, also when they cut it off: they see it on
+   * the screen, and hearing it from the start each time they speak is what they stopped.
+   */
+  private hasBeenRead(): boolean {
+    const { formVersion, values } = this.lastReading ?? {};
+    return (
+      formVersion === this.gate.formVersion && values?.end !== undefined && !heardNothingOf(values)
+    );
   }
 
   private askToSave(): void {
     this.saveQuestion = this.say(SAVE_QUESTION);
     this.askedAfter = this.gate.userMessages.length;
-    this.readings.add(this.saveQuestion);
   }
 
   /** Asks about a form the user knows. What was said before that is no echo of the answer. */
   private askAgain(): void {
-    this.gate.readBack = {
+    this.gate.shown = {
       formVersion: this.gate.formVersion,
       userMessagesBefore: this.gate.userMessages.length,
       agentSentencesBefore: this.said.length,
     };
     this.askToSave();
-    this.confirmFrom = this.saveQuestion;
   }
 
   private async save(sentence: string, quote: string, signal: AbortSignal): Promise<ToolOutcome> {
@@ -1223,7 +1189,6 @@ class ContactAgent implements CallAgent {
     for (const { id } of existing) {
       this.knownSimilar.add(id);
     }
-    this.gate.knowsSimilar = true;
     if (signal.aborted) {
       return false;
     }

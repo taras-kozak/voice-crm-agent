@@ -9,7 +9,7 @@
 # environment of this repository on GitHub: the key, the machine's host key, the addresses,
 # and a new access code. The private key goes from a temporary folder straight into the
 # GitHub secret and is then deleted; the access code is printed once, inside the reviewers'
-# link. The Claude key is not set here: see the last line of the output.
+# link. The Gemini key is not set here: see the last line of the output.
 #
 # Needs gh (signed in, with access to this repository), ssh, ssh-keygen and openssl.
 set -euo pipefail
@@ -71,4 +71,3 @@ echo "Done. The reviewers' link, shown only here (it works after the next deploy
 echo "  https://$demo_host/#code=$access_code"
 echo "For calls on your own key, set one yourself (it asks for the value):"
 echo "  gh secret set GEMINI_API_KEY --env demo --repo $repo"
-echo "  gh secret set ANTHROPIC_API_KEY --env demo --repo $repo"
