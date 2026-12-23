@@ -252,6 +252,7 @@ class ContactAgent implements CallAgent {
     formVersion: 0,
     shown: undefined,
     userMessages: [],
+    latestTyped: false,
     agentSentences: [],
   };
   /** Every sentence of the call sent for speech, in order. */
@@ -304,11 +305,12 @@ class ContactAgent implements CallAgent {
     );
   }
 
-  userText(text: string): void {
+  userText(text: string, typed: boolean): void {
     if (this.phase === "ended") {
       return;
     }
     this.gate.userMessages.push(text);
+    this.gate.latestTyped = typed;
     this.gate.agentSentences = [...this.said];
     this.consentStands = true;
     this.turn = { startedAt: Date.now(), requestAt: undefined, firstSentenceAt: undefined };

@@ -158,6 +158,17 @@ describe("Given what the user says is written down from a recording", () => {
     expect(wordsAndStops()).toEqual(["Yes, save it.", "stop"]);
   });
 
+  it("tells the server which words were typed, and not said", () => {
+    userSays("create this contact");
+    vi.advanceTimersByTime(DONE_MS);
+    voice.sendTyped("Create this contact");
+
+    const typed = sent.flatMap((message) =>
+      message.type === "user_text" ? [message.typed === true] : [],
+    );
+    expect(typed).toEqual([false, true]);
+  });
+
   it("stops the agent for a correction after a typed permission", () => {
     voice.sendTyped("Yes, save it.");
     vi.advanceTimersByTime(60_000);

@@ -11,6 +11,7 @@ function afterReading(said: string[], agentSentences = [VALUES, SAVE_QUESTION]):
     formVersion: 3,
     shown: { formVersion: 3, userMessagesBefore: 1, agentSentencesBefore: 1 },
     userMessages: ["Create a contact called Anna Testenko", ...said],
+    latestTyped: false,
     agentSentences: ["Okay, who is the contact?", ...agentSentences],
   };
 }
@@ -38,6 +39,7 @@ describe("checkSave", () => {
     ["You can You can create create please create a contract.", "you can create a contact"],
     ["Yes — save it!", "yes save it"],
     ["O.K, it's fine", "OK, its fine"],
+    ["O.K.", "OK"],
   ])("takes for a quote of %j also %j, which tidies it up", (said, quote) => {
     expect(reasonFor(afterReading([said]), quote)).toBe("allowed");
   });
@@ -54,7 +56,7 @@ describe("checkSave", () => {
     expect(reasonFor(afterReading([]), "Create a contact")).toBe("said_before");
   });
 
-  it.each(["Yes, save it", "", "…"])(
+  it.each(["Yes, save it", "Yes, save the email now", "", "…"])(
     "refuses the quote %j when the user's latest message is another one",
     (quote) => {
       const state = afterReading(["Yes, save it", "Actually, what is the email?"]);
@@ -70,6 +72,19 @@ describe("checkSave", () => {
         expect(reasonFor(afterReading([echo]), echo)).toBe("own_words");
       },
     );
+
+    it("refuses the end of the values together with the question", () => {
+      const said = "Germany. Shall I create this contact?";
+      const state = afterReading([said], ["Country: Germany.", SAVE_QUESTION]);
+
+      expect(reasonFor(state, said)).toBe("own_words");
+    });
+
+    it("allows the words of the question when the user typed them", () => {
+      const state = { ...afterReading(["Create this contact"]), latestTyped: true };
+
+      expect(reasonFor(state, "Create this contact")).toBe("allowed");
+    });
 
     it.each([
       ["save it", "Description: Save it for May."],
