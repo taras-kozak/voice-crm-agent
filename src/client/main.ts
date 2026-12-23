@@ -144,8 +144,14 @@ function send(message: ClientMessage): void {
 
 /** Set while the call's server writes speech down and this browser can record it. */
 let transcription: Transcription | undefined;
-const recorder = new Recorder(() => {
-  listener?.sourceChanged();
+const recorder = new Recorder({
+  trackLost: () => {
+    listener?.sourceLost();
+    showMicrophone("opening");
+  },
+  trackChanged: () => {
+    listener?.sourceChanged();
+  },
 });
 
 const voice = new VoiceInput({

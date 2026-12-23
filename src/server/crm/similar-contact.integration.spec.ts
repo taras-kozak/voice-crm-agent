@@ -122,12 +122,12 @@ describe("Given a filled form, and a CRM that warns about a similar contact", ()
   });
 
   describe("when the dialog's button cannot be pressed", () => {
-    it("then the result says that nothing was saved, and the dialog is closed", async () => {
+    it("then the save has failed for another reason than the warning, and the dialog is closed", async () => {
       await tab.evaluate("window.cannotCreate = true");
 
       const outcome = await driver.save(new AbortController().signal, new Set([KNOWN]));
 
-      expect(outcome).toMatchObject({ ok: false, reason: "duplicate" });
+      expect(outcome).toMatchObject({ ok: false, reason: "error" });
       expect(await dialogs()).toBe(0);
     });
   });

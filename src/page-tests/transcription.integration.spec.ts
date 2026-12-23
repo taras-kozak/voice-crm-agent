@@ -390,6 +390,42 @@ describe("Given a call on a Gemini key in a desktop browser", () => {
     });
   });
 
+  describe("when another track takes a while to replace one that ended", () => {
+    it("then the page says so, and recognition waits for it", async () => {
+      const { page } = await callWith(async () => RECORDED);
+      const reason = page.locator(`#${ids.microphoneReason}`);
+      const starts = await page.evaluate("window.recognitionStandIn.state.starts");
+      await page.evaluate(`{
+        window.microphoneDelayMs = 600;
+        const [track] = window.microphoneTracks;
+        track.stop();
+        track.dispatchEvent(new Event("ended"));
+        window.recognitionStandIn.fail("audio-capture");
+      }`);
+      await wait(400);
+
+      expect(await reason.textContent()).toBe(MICROPHONE.opening);
+      expect(await page.evaluate("window.recognitionStandIn.state.starts")).toBe(starts);
+      await pageUntil(page, "window.recognitionStandIn.state.running");
+      expect(await reason.textContent()).toBe("");
+    });
+  });
+
+  describe("when recognition cannot capture the track again and again, each time after a while", () => {
+    it("then the microphone goes off, and the page says why", async () => {
+      const { page } = await callWith(async () => RECORDED);
+
+      for (let run = 1; run <= 3; run += 1) {
+        await pageUntil(page, "window.recognitionStandIn.state.running");
+        await wait(1100);
+        await page.evaluate('window.recognitionStandIn.fail("audio-capture")');
+      }
+
+      expect(await page.locator(`#${ids.microphone}`).getAttribute("aria-pressed")).toBe("false");
+      expect(await page.locator(`#${ids.microphoneReason}`).textContent()).toBe(MICROPHONE.failing);
+    }, 15_000);
+  });
+
   describe("when the microphone is on", () => {
     it("then the browser recognizes the sound without the computer's own", async () => {
       const { page } = await callWith(async () => RECORDED);

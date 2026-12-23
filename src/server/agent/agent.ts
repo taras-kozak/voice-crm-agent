@@ -1212,7 +1212,8 @@ class ContactAgent implements CallAgent {
       // What was heard of it is reported after the interruption: `learnSimilar` looks then.
       return false;
     }
-    this.knowSimilar(existing);
+    // Without a report of its end the user may not have heard it.
+    this.learnSimilar();
     // The name in it can come back as an answer: "Wright" as "right".
     this.askAgain(sentencesBefore);
     return true;

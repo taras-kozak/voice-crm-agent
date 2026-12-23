@@ -492,7 +492,20 @@ export class EspoDriver implements CrmDriver {
   ): Promise<SaveOutcome> {
     let outcome = await this.saveOutcome();
     if (outcome?.kind === "duplicate" && outcome.existing.every(({ id }) => known.has(id))) {
-      if (await this.saveAnyway(signal)) {
+      const pressed = await this.saveAnyway(signal);
+      if (pressed === "unusable") {
+        const dismissed = await this.dismissDuplicate(outcome.existing);
+        return dismissed.reason === "duplicate"
+          ? {
+              ok: false,
+              reason: "error",
+              error:
+                "Not saved: EspoCRM says a contact like this may already exist, and the button that " +
+                "creates it anyway cannot be pressed.",
+            }
+          : dismissed;
+      }
+      if (pressed === "pressed") {
         outcome = await this.saveOutcome();
       }
     }
@@ -884,23 +897,23 @@ export class EspoDriver implements CrmDriver {
   }
 
   /**
-   * Tells the duplicate dialog to create the contact beside the existing ones. False when it did
-   * not: the button cannot be pressed, or the user interrupted while the cursor moved to it.
+   * Tells the duplicate dialog to create the contact beside the existing ones, unless the user
+   * interrupted while the cursor moved to its button, or the button cannot be pressed.
    */
-  private async saveAnyway(signal: AbortSignal): Promise<boolean> {
+  private async saveAnyway(signal: AbortSignal): Promise<"pressed" | "interrupted" | "unusable"> {
     const create = this.page.locator('.modal-dialog button[data-name="save"]');
     try {
       await this.point(create);
       await create.click({ trial: true });
     } catch {
-      return false;
+      return signal.aborted ? "interrupted" : "unusable";
     }
     if (signal.aborted) {
-      return false;
+      return "interrupted";
     }
     await create.click();
     await create.waitFor({ state: "hidden" });
-    return true;
+    return "pressed";
   }
 
   /** The dialog stands before the record is created, so failing to close it is no `unknown`. */

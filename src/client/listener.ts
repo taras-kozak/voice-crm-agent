@@ -65,6 +65,8 @@ export class Listener {
   private session = 0;
   private recognition: Recognition | undefined;
   private wanted = false;
+  /** Another track is being opened: no run begins before it is there. */
+  private sourceOpening = false;
   private startedAt = 0;
   private failedRuns = 0;
   /** This run lost the recognition service, which can take longer than a quick end. */
@@ -108,21 +110,33 @@ export class Listener {
       .catch(() => undefined);
   }
 
-  /** Listens to the source as it is now, when the track it listened to has ended. */
+  /**
+   * The track has ended and another one is being opened. The run may still bring the words it heard;
+   * the next one waits for `sourceChanged`.
+   */
+  sourceLost(): void {
+    this.sourceOpening = true;
+    clearTimeout(this.retry);
+  }
+
+  /** Listens to the source as it is now, after `sourceLost`. */
   sourceChanged(): void {
-    if (this.recognition === undefined) {
-      // Not begun yet, or between two runs: the next one takes the new track.
+    this.sourceOpening = false;
+    if (!this.wanted) {
       return;
     }
-    this.recognition.abort();
-    this.recognition = undefined;
-    this.events.runEnded();
+    if (this.recognition !== undefined) {
+      this.recognition.abort();
+      this.recognition = undefined;
+      this.events.runEnded();
+    }
     this.run();
   }
 
   /** Stops listening and releases the microphone. */
   stop(): void {
     this.wanted = false;
+    this.sourceOpening = false;
     this.session += 1;
     clearTimeout(this.retry);
     const recognition = this.recognition;
@@ -149,7 +163,8 @@ export class Listener {
         this.fail("blocked");
       } else if (event.error === "audio-capture" && track === undefined) {
         this.fail("no_microphone");
-      } else if (event.error === "network") {
+      } else if (event.error === "network" || event.error === "audio-capture") {
+        // Without a sound from its track a run can also last longer than a quick end.
         this.lostService = true;
       }
       // Anything else ("no-speech", "aborted") ends the run; `onend` decides. So does the loss of a
@@ -181,7 +196,7 @@ export class Listener {
   private ended(): void {
     this.recognition = undefined;
     this.events.runEnded();
-    if (!this.wanted) {
+    if (!this.wanted || this.sourceOpening) {
       return;
     }
     if (!this.lostService && performance.now() - this.startedAt >= QUICK_END_MS) {

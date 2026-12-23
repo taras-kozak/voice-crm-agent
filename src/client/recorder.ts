@@ -42,9 +42,15 @@ export function canRecord(scope: Navigator): boolean {
   );
 }
 
-export class Recorder {
+export interface RecorderEvents {
+  /** The browser ended the track, and another one is being opened. */
+  trackLost(): void;
   /** Another track took the place of one that ended, or none could be opened any more. */
-  private readonly trackChanged: () => void;
+  trackChanged(): void;
+}
+
+export class Recorder {
+  private readonly events: RecorderEvents;
   private stream: MediaStream | undefined;
   private context: AudioContext | undefined;
   private pieces: Piece[] = [];
@@ -54,8 +60,8 @@ export class Recorder {
   /** Counts starts and stops: a start that a stop overtook releases what it opened. */
   private run = 0;
 
-  constructor(trackChanged: () => void) {
-    this.trackChanged = trackChanged;
+  constructor(events: RecorderEvents) {
+    this.events = events;
   }
 
   /** What the microphone hears without the computer's own sound; undefined when it is not open. */
@@ -111,9 +117,10 @@ export class Recorder {
   private async reopen(keepsSound: boolean, modes: readonly EchoCancellation[]): Promise<void> {
     const run = this.run;
     this.close();
+    this.events.trackLost();
     await this.open(keepsSound, modes);
     if (run === this.run) {
-      this.trackChanged();
+      this.events.trackChanged();
     }
   }
 
