@@ -132,6 +132,19 @@ it("gives only what was heard after the moment asked for, in order", async () =>
   expect([...(recorder.since(from) ?? [])]).toEqual([2, 3, 4]);
 });
 
+it("tells a silent microphone from one that is not recorded", async () => {
+  const recorder = givenRecorder();
+  await start(recorder);
+  const states = [recorder.recording];
+  hear(ports[0], [0, 0]);
+  states.push(recorder.recording);
+  recorder.stop();
+  states.push(recorder.recording);
+
+  expect(states).toEqual([false, true, false]);
+  expect(recorder.lastSound).toBeUndefined();
+});
+
 it("gives no recording of an utterance longer than it keeps", async () => {
   const recorder = givenRecorder();
   await start(recorder);

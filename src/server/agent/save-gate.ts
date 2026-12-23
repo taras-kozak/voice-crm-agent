@@ -53,6 +53,7 @@ const HEARD_AS: Partial<Record<string, string>> = {
   contacts: "contact",
   contract: "contact",
   contracts: "contact",
+  1: "one",
 };
 
 /**

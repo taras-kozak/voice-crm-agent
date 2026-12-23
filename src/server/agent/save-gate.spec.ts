@@ -97,6 +97,7 @@ describe("checkSave", () => {
       ["thats fine", "Description: That's fine."],
       // Offered beside a similar contact: the user has not asked for it.
       ["create a new one", "I can create a new one, or open the other one."],
+      ["and one more", "The CRM already has a contact named Anna Testenko, and 1 more."],
       // Names the recognizer writes as the word of consent they sound like.
       ["Right", "Last name: Cartwright."],
       ["Sure", "Street: 5 Shore Road."],

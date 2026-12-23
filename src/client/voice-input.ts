@@ -318,7 +318,11 @@ export class VoiceInput {
     turn.line.setText(wordsOfTurn(turn));
   }
 
-  final(result: string, heardAt: number | undefined): void {
+  final(
+    result: string,
+    heardAt: number | undefined,
+    isInSilence = this.isHeardInSilence(heardAt),
+  ): void {
     this.forgetLeftover(heardAt);
     // What follows words already sent was said after them, also when no interim result held it.
     const sentAt = (this.taken?.words ?? []).length === 0 ? undefined : this.taken?.at;
@@ -347,7 +351,7 @@ export class VoiceInput {
     const turn = this.turnWith(words, this.heardSince ?? sentAt);
     turn.holdsAgent ||= interrupted;
     turn.isUnsure = isUnsure || (turn.isUnsure && !interrupted);
-    turn.isInSilence &&= this.isHeardInSilence(heardAt);
+    turn.isInSilence &&= isInSilence;
     turn.final = join(turn.final, words);
     turn.interim = "";
     turn.changedAt = performance.now();
@@ -778,7 +782,9 @@ export class VoiceInput {
     } else if (next !== undefined) {
       putBefore(next, missed.join(" "), utterance.until);
     } else if (this.turn === undefined) {
-      this.final(missed.join(" "), utterance.until);
+      // They belong to its result, which can have begun as an echo.
+      const isInSilence = utterance.heardWithoutEcho > 0 && this.isHeardInSilence(utterance.until);
+      this.final(missed.join(" "), utterance.until, isInSilence);
     } else {
       this.turn.final = join(missed.join(" "), this.turn.final);
       this.turn.isInSilence = false;

@@ -267,6 +267,30 @@ describe("Given what the user says is written down from a recording", () => {
       expect(marks().map(([, notEcho]) => notEcho)).toEqual([false, false]);
     });
 
+    it("does not for the end of an echo that was final before the text of its start came", async () => {
+      agentSaid(LATER_QUESTION);
+      vi.advanceTimersByTime(400);
+      const heardAt = performance.now();
+      voice.interim("shall I", heardAt);
+      vi.advanceTimersByTime(750);
+      soundAt = performance.now();
+      vi.advanceTimersByTime(800);
+      voice.interim("shall I create this contact", heardAt);
+      voice.final("shall I create this contact", heardAt);
+      voice.interim("", performance.now());
+      recordings?.[0]?.answer("Shall I");
+      await vi.advanceTimersByTimeAsync(0);
+      soundAt = performance.now();
+      await vi.advanceTimersByTimeAsync(DONE_MS);
+      recordings?.[1]?.answer(undefined);
+      await vi.advanceTimersByTimeAsync(DONE_MS);
+
+      expect(marks()).toEqual([
+        ["Shall I", false],
+        [WORDS, false],
+      ]);
+    });
+
     it("does not when nothing tells when the words were heard", async () => {
       recordings = undefined;
       agentSaid(LATER_QUESTION);
