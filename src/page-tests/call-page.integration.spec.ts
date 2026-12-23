@@ -974,6 +974,10 @@ describe("Given a server without a key of its own", () => {
       expect(await $(page, ids.key).getAttribute("type")).toBe("password");
       expect(await $(page, ids.keyNotice).isVisible()).toBe(true);
       expect(await $(page, ids.geminiNotice).isVisible()).toBe(true);
+      const describedBy = await $(page, ids.key).getAttribute("aria-describedby");
+      expect(describedBy?.split(" ")).toEqual(
+        expect.arrayContaining([ids.geminiNotice, ids.keyNotice]),
+      );
       await pageUntil(page, `document.activeElement.id === ${JSON.stringify(ids.key)}`);
     });
   });

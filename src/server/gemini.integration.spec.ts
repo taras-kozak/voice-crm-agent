@@ -455,11 +455,19 @@ describe("Given a reply that does not end", () => {
     });
   });
 
-  describe("when the API closes the stream early", () => {
-    it("then the reply fails", async () => {
+  describe("when the API closes the stream early, and the agent then asks again", () => {
+    it("then the failed request still knows the tokens it used, and the next one starts from none", async () => {
       const { url } = await givenApi({ chunks: [started] });
+      const model = modelAt(url);
 
-      await expect(modelAt(url).request([QUESTION]).reply).rejects.toThrow();
+      const failed = model.request([QUESTION]);
+      await expect(failed.reply).rejects.toThrow();
+      const next = model.request([QUESTION]);
+      const tokensAtStart = next.tokensSoFar();
+      await expect(next.reply).rejects.toThrow();
+
+      expect(failed.tokensSoFar()).toBe(12);
+      expect(tokensAtStart).toBe(0);
     });
   });
 

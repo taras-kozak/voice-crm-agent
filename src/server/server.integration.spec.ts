@@ -935,8 +935,8 @@ describe("Given a server without a key of its own", () => {
   });
 
   describe("when a page starts a call with a key Google accepts", () => {
-    it("then the call runs on that key, which appears in no log line and no message", async () => {
-      const { connect, agents, keysChecked, logText } = await given({ hasServerKey: false });
+    it("then the call runs on that key, and the log says whose key it is but nothing shows it", async () => {
+      const { connect, agents, keysChecked, logs, logText } = await given({ hasServerKey: false });
       const page = await connect();
 
       page.send({ type: "start_call", key: VISITOR_KEY });
@@ -945,6 +945,9 @@ describe("Given a server without a key of its own", () => {
       await until(() => agents[0]?.started === true);
       expect(keysChecked).toEqual([VISITOR_KEY]);
       expect(agents[0]?.context).toMatchObject({ key: VISITOR_KEY, onVisitorKey: true });
+      expect(logs.find((line) => line.event === "call_started")?.fields["credential"]).toBe(
+        "visitor",
+      );
       expect(logText()).not.toContain(VISITOR_KEY);
       expect(JSON.stringify(page.messages)).not.toContain(VISITOR_KEY);
     });
@@ -1041,9 +1044,9 @@ describe("Given a server with a Gemini key of its own", () => {
   }
 
   describe("when a page starts a call without a key", () => {
-    it("then the call runs on the server's key, with speech written down on it, and nothing shows the key", async () => {
+    it("then the call runs on the server's key, with speech written down on it, and the log says whose key it is but nothing shows it", async () => {
       const asked: string[] = [];
-      const { page, agents, logText } = await startCall(
+      const { page, agents, logs, logText } = await startCall(
         {},
         {
           transcribe: async (key) => {
@@ -1061,6 +1064,9 @@ describe("Given a server with a Gemini key of its own", () => {
       expect(asked).toEqual([SERVER_KEY]);
       // The day's budget counts the call: it is not on a visitor's key.
       expect(agents[0]?.context).toMatchObject({ key: SERVER_KEY, onVisitorKey: false });
+      expect(logs.find((line) => line.event === "call_started")?.fields["credential"]).toBe(
+        "server",
+      );
       expect(logText()).not.toContain(SERVER_KEY);
       expect(JSON.stringify(page.messages)).not.toContain(SERVER_KEY);
     });

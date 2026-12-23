@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  SERVER_KEY,
   startTestServer,
   until,
   type TestServer,
@@ -3013,6 +3014,7 @@ describe("Given a call near its limits", () => {
       const ended = await page.next("call_ended");
 
       expect(ended.reason).toBe("budget");
+      expect(started.modelKeys).toEqual([SERVER_KEY]);
       expect(started.budget.spent()).toBe(true);
       expect(model.requests).toHaveLength(2);
     });
