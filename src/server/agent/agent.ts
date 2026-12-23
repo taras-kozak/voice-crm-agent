@@ -1186,7 +1186,7 @@ class ContactAgent implements CallAgent {
     signal: AbortSignal,
   ): Promise<boolean> {
     await this.previousSentenceEnded(signal);
-    // Naming one the user knows would hide the new one behind "1 more like it".
+    // Naming one the user knows would hide the new one behind "1 more".
     const existing = listed.filter(({ id }) => !this.knownSimilar.has(id));
     if (existing.length === 0 || signal.aborted) {
       return false;

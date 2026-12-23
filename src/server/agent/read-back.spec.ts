@@ -7,6 +7,7 @@ import {
   FILLED_ACTION,
   isEmptyForm,
   isFormOpenAfter,
+  isSimilarWarning,
   OPENED_FORM_ACTION,
   readBackSentence,
   SAVED_ACTION,
@@ -83,6 +84,19 @@ describe("similarSentence", () => {
     { what: "an email", contact: { ...anna, email: `${"buy.now.".repeat(100)}@example.com` } },
   ])("does not read out a long text a stranger wrote as $what", ({ contact }) => {
     expect(similarSentence([contact]).length).toBeLessThan(150);
+  });
+
+  it.each([
+    { contact: anna, knowsOthers: false },
+    { contact: anna, knowsOthers: true },
+    { contact: { ...anna, name: "" }, knowsOthers: false },
+    { contact: { ...anna, name: "" }, knowsOthers: true },
+  ])("is known for a warning: $contact.name, $knowsOthers", ({ contact, knowsOthers }) => {
+    expect(isSimilarWarning(similarSentence([contact], knowsOthers))).toBe(true);
+  });
+
+  it("is not taken for one when the agent speaks of an account", () => {
+    expect(isSimilarWarning("The CRM already has an account named Norwind.")).toBe(false);
   });
 
   it("tells a contact from the one with that name the user was told of before", () => {
