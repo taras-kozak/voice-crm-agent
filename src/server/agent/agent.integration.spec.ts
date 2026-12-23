@@ -167,7 +167,7 @@ describe("Given a call that has just opened", () => {
     });
 
     it("then a phone number the model made up opens nothing, and the model learns that it has to ask", async () => {
-      const made = { lastName: ANNA.lastName, phoneNumber: "+380501112233" };
+      const made = { ...ANNA, phoneNumber: "+380501112233" };
       const model = new ScriptedModel(
         calls(toolUse("start_new_contact", { say: SAY, fields: made })),
         replies("What is the phone number?"),
@@ -183,11 +183,80 @@ describe("Given a call that has just opened", () => {
     });
   });
 
+  describe("when the user has said only the last name", () => {
+    it("then only that is typed, and the first name is left alone", async () => {
+      const model = new ScriptedModel(
+        calls(
+          toolUse("start_new_contact", {
+            say: SAY,
+            fields: { firstName: "", lastName: ANNA.lastName },
+          }),
+        ),
+        replies("And the first name?"),
+      );
+      const { crm, say, requestNumber } = await openCall(model);
+
+      say("The contact is Kovalenko");
+      await requestNumber(2);
+
+      const [result] = resultsOf(lastMessage(model.requests[1]));
+      expect(crm.form.fields.lastName).toBe(ANNA.lastName);
+      expect(result?.["content"]).not.toContain("first name");
+    });
+  });
+
+  describe("when the user goes on speaking while the model answers their first words", () => {
+    const CORRECTED = "Olha";
+    const fillFirst = (firstName: string) =>
+      calls(toolUse("fill_form", { say: SAY, fields: { firstName } }));
+
+    /** The reply to the first words is there, and the page still reports that the user speaks. */
+    async function replyWhileSpeaking() {
+      const held = new HeldReply(fillFirst("Olivia"));
+      const model = new ScriptedModel(held, fillFirst(CORRECTED), replies("Anything else?"));
+      const call = await openCall(model, { agentTiming: { stillSpeakingMs: 150 } });
+      call.crm.page = "create";
+      call.say("The first name is Olivia");
+      await call.requestNumber(1);
+      call.page.send({ type: "activity" });
+      await wait(20);
+      held.release();
+      await wait(60);
+      return { ...call, model };
+    }
+
+    it("then the first reply does nothing, and the next request holds the correction", async () => {
+      const { crm, say, requestNumber, page, model } = await replyWhileSpeaking();
+      const whileSpeaking = { actions: [...crm.actions], sentences: page.said().length };
+
+      say(`No, ${CORRECTED}`);
+      await requestNumber(3);
+
+      expect(whileSpeaking).toEqual({ actions: [], sentences: 1 });
+      expect(crm.actions).toEqual(["fillForm"]);
+      expect(crm.form.fields.firstName).toBe(CORRECTED);
+      expect(JSON.stringify(model.requests[1])).toContain(`No, ${CORRECTED}`);
+    });
+
+    it("then the reply still runs when no words came of it", async () => {
+      const { crm, requestNumber } = await replyWhileSpeaking();
+
+      await requestNumber(2);
+
+      expect(crm.form.fields.firstName).toBe("Olivia");
+    });
+  });
+
   describe("when the model starts another contact over a form that is not saved", () => {
     it("then the form keeps its values, and the model learns that nothing was started", async () => {
       const model = new ScriptedModel(
-        calls(toolUse("start_new_contact", { say: SAY, fields: { lastName: ANNA.lastName } })),
-        calls(toolUse("start_new_contact", { say: SAY, fields: { lastName: "Testenko" } })),
+        calls(toolUse("start_new_contact", { say: SAY, fields: ANNA })),
+        calls(
+          toolUse("start_new_contact", {
+            say: SAY,
+            fields: { firstName: "", lastName: "Testenko" },
+          }),
+        ),
         replies("Shall I drop this one?"),
       );
       const { crm, say, requestNumber } = await openCall(model);

@@ -16,42 +16,49 @@ const say = z
 
 const text = z.string().trim().max(MAX_VALUE_LENGTH);
 
-const contactFields = z
-  .strictObject({
-    firstName: text.optional(),
-    lastName: text.optional(),
-    emailAddress: z
-      .string()
-      .trim()
-      .pipe(
-        z.union([
-          z.literal(""),
-          z
-            .email("is not a valid email address; write it in the form name@example.com")
-            .max(MAX_VALUE_LENGTH, `is longer than ${MAX_VALUE_LENGTH} characters`),
-        ]),
-      )
-      .optional()
-      .describe("An address like name@example.com, or an empty string to empty the field."),
-    phoneNumber: text.optional(),
-    addressStreet: text.optional(),
-    addressCity: text.optional(),
-    addressState: text.optional(),
-    addressPostalCode: text.optional(),
-    addressCountry: text.optional(),
-    description: text.optional(),
-  })
+const contactValues = z.strictObject({
+  firstName: text.optional(),
+  lastName: text.optional(),
+  emailAddress: z
+    .string()
+    .trim()
+    .pipe(
+      z.union([
+        z.literal(""),
+        z
+          .email("is not a valid email address; write it in the form name@example.com")
+          .max(MAX_VALUE_LENGTH, `is longer than ${MAX_VALUE_LENGTH} characters`),
+      ]),
+    )
+    .optional()
+    .describe("An address like name@example.com, or an empty string to empty the field."),
+  phoneNumber: text.optional(),
+  addressStreet: text.optional(),
+  addressCity: text.optional(),
+  addressState: text.optional(),
+  addressPostalCode: text.optional(),
+  addressCountry: text.optional(),
+  description: text.optional(),
+});
+
+const contactFields = contactValues
   .refine((fields) => Object.keys(fields).length > 0, "name at least one field to fill")
   .meta({ minProperties: 1 })
   .describe(
     "The fields to fill, at least one, each with its whole new value. A field named here is replaced; an empty string empties it. Fields left out keep their value.",
   );
 
+/** Both names are asked for: the model said "Anna Testenko" and passed on only the last name. */
+const newContactFields = contactValues.extend({
+  firstName: text.describe("The first name, or an empty string when the user has not said it."),
+  lastName: text.describe("The last name, or an empty string when the user has not said it."),
+});
+
 const toolSchemas = {
   open_contacts: z.strictObject({ say }),
   start_new_contact: z.strictObject({
     say,
-    fields: contactFields
+    fields: newContactFields
       .optional()
       .describe(
         "Every detail of the contact the user has given so far. Left out when there is none.",

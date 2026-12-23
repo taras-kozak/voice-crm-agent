@@ -4,6 +4,8 @@
 - **`open_contacts` stays.** Search needs it, and it is the way to drop a form that is not saved.
 - **An unsaved form is refused, not dropped.** The old order protected it: a new form could only be opened from the list.
 - **A made-up email or phone stops the whole step.** The model then calls it again without the detail. This costs one more request, only when the model invents something.
+- **Both names are required by the schema.** The read-back can now come in the same reply, so the model no longer sees that it left one out. The schema makes it think of both.
+- **A reply is held, not stopped, while the user speaks.** Sounds can turn out to be noise or the agent's own voice. A stopped request would then cost the user 5 seconds of silence, a held one at most 1.
 
 ## Risks
 

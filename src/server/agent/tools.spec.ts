@@ -43,6 +43,18 @@ describe("parseToolCall", () => {
     expect(errorOf(name, withoutSay)).toContain("say");
   });
 
+  it.each(["firstName", "lastName"])(
+    "refuses a new contact without its %s, naming the field",
+    (name) => {
+      const { [name]: _omitted, ...fields } = { firstName: "Anna", lastName: "Testenko" } as Record<
+        string,
+        string
+      >;
+
+      expect(errorOf("start_new_contact", { say: SAY, fields })).toContain(name);
+    },
+  );
+
   it("refuses a blank sentence to say, naming the field", () => {
     expect(errorOf("open_contacts", { say: "  " })).toContain("say");
   });

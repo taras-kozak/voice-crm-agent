@@ -3,6 +3,8 @@
 //
 // The history only grows. A reply the user did not hear to its end is never added to it; a
 // note in the next user message says what they heard instead.
+import { setTimeout as sleep } from "node:timers/promises";
+
 import type { AgentContext, CallAgent, CreateAgent } from "../call-agent.ts";
 import type { Config } from "../config.ts";
 import type { ContactSnapshot, ContactSummary, SaveOutcome } from "../crm/types.ts";
@@ -58,6 +60,8 @@ export interface AgentTiming {
   speechMsPerCharacter: number;
   /** After an interruption without words: how long until the agent asks whether to go on. */
   noWordsMs: number;
+  /** The user is still speaking for this long after the page last reported it (it does twice a second). */
+  stillSpeakingMs: number;
   /**
    * After an interruption: how long the agent waits for the interrupted action to report
    * before it goes on without that action's result.
@@ -73,6 +77,7 @@ const DEFAULT_TIMING: AgentTiming = {
   speechWaitMs: 6000,
   speechMsPerCharacter: 200,
   noWordsMs: 5000,
+  stillSpeakingMs: 1000,
   actionReportMs: 5000,
   goodbyeMs: 10_000,
   saveWaitMs: 5000,
@@ -264,6 +269,8 @@ class ContactAgent implements CallAgent {
    * interruption after it takes it back.
    */
   private consentStands = false;
+  /** When the page last reported that the user speaks, about words that are not here yet. */
+  private speakingAt = -Infinity;
   /** The form's values while they are read aloud. Cut off, they count as an interruption. */
   private reading: Sentence | undefined;
   /** The last time the form was read aloud. */
@@ -314,6 +321,7 @@ class ContactAgent implements CallAgent {
     this.gate.userMessages.push(text);
     this.gate.agentSentences = [...this.said];
     this.consentStands = true;
+    this.speakingAt = -Infinity;
     this.turn = { startedAt: Date.now(), requestAt: undefined, firstSentenceAt: undefined };
     if (this.phase === "tools") {
       // The action stops at its next safe point; the request follows its report.
@@ -366,6 +374,7 @@ class ContactAgent implements CallAgent {
   }
 
   activity(): void {
+    this.speakingAt = performance.now();
     if (this.interruption?.expired === false && this.interruption.words.length === 0) {
       this.armNoWordsTimer();
     }
@@ -621,8 +630,24 @@ class ContactAgent implements CallAgent {
     if (serial !== this.requestSerial) {
       return;
     }
+    await this.userDone(() => serial === this.requestSerial);
+    if (serial !== this.requestSerial) {
+      return;
+    }
     this.request = undefined;
     await this.handleReply(reply);
+  }
+
+  /**
+   * A reply that comes while the user goes on speaking waits for their words: they can take back
+   * what it answers. New words drop it; without any, it goes on once the page is quiet.
+   */
+  private async userDone(isAwaited: () => boolean): Promise<void> {
+    let leftMs = this.speakingAt + this.timing.stillSpeakingMs - performance.now();
+    while (leftMs > 0 && isAwaited()) {
+      await sleep(leftMs);
+      leftMs = this.speakingAt + this.timing.stillSpeakingMs - performance.now();
+    }
   }
 
   /** How long the user waited for the model, also when no reply came of it. */
@@ -988,11 +1013,13 @@ class ContactAgent implements CallAgent {
     this.formChanged(false);
     this.earlierUnconfirmed ||= this.saveUnconfirmed;
     this.saveUnconfirmed = false;
-    if (fields === undefined) {
+    // The names come as empty strings when the user has not said them.
+    const given = Object.fromEntries(Object.entries(fields ?? {}).filter(([, value]) => value));
+    if (Object.keys(given).length === 0) {
       return { text: "An empty form for a new contact is open.", action: OPENED_FORM_ACTION };
     }
     port.action(OPENED_FORM_ACTION);
-    return this.fill(fields, signal);
+    return this.fill(given, signal);
   }
 
   private async fill(fields: FieldValues, signal: AbortSignal): Promise<ToolOutcome> {
