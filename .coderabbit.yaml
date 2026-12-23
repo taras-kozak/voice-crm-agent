@@ -49,8 +49,7 @@ reviews:
         **Tool Calls:**
         - VERIFY: Every `tool_use` block gets exactly one `tool_result` in the next user message, including tools cancelled by an interruption (result text says it did not run).
         - VERIFY: Tool input is parsed with its zod schema before the tool runs. A failed parse returns an `is_error` result; the tool does not run.
-        - VERIFY: `stop_reason` is checked (`refusal`, `max_tokens`) before a turn's tools run.
-        - REJECT: Forced `tool_choice` (`any` / `tool`) or `thinking: {type: "disabled"}`: the model rejects both with a 400.
+        - VERIFY: `stopReason` is checked before a turn's tools run: a reply cut at the token limit or blocked by the API runs none.
 
         **Verification:**
         - REJECT: A tool result or agent reply that reports success before the CRM state was checked (saved record read back through the EspoCRM API, field value read from the form).

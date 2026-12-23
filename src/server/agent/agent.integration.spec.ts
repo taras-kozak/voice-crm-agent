@@ -20,7 +20,7 @@ type Action = readonly [name: string, input: unknown];
 /** Two account actions that leave a form without an account as it was. */
 const SELECT_NOTHING: Action = ["select_account", { say: SAY, name: "Nowhere" }];
 const CLEAR_ACCOUNT: Action = ["clear_account", { say: SAY }];
-const VISITOR_KEY = "sk-ant-visitor-key-for-this-test-only";
+const VISITOR_KEY = "AIza-visitor-key-for-this-test-only";
 
 let server: TestServer | undefined;
 
@@ -142,7 +142,7 @@ describe("Given a call that has just opened", () => {
     });
   });
 
-  describe.each(["refusal", "max_tokens"])("when a reply ends with %s", (stopReason) => {
+  describe.each(["safety", "max_tokens"])("when a reply ends with %s", (stopReason) => {
     it("then none of its actions runs, none of its sentences is spoken, and the model learns why", async () => {
       const unsaid = "I'm opening the Contacts list for you.";
       const cut = {

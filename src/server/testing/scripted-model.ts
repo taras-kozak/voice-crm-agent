@@ -14,7 +14,7 @@ let toolUseCount = 0;
 /** A `tool_use` block of a reply. */
 export function toolUse(name: string, input: unknown): ContentBlock {
   toolUseCount += 1;
-  return { type: "tool_use", id: `toolu_${toolUseCount}`, name, input };
+  return { type: "tool_use", id: `call_${toolUseCount}`, name, input };
 }
 
 /** A reply that asks for these tools. It opens with a thinking block, as real replies do. */
