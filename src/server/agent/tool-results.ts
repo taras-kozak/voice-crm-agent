@@ -137,6 +137,10 @@ export function describeContacts(contacts: ContactSummary[], total: number): Too
 }
 
 /** `askedAnyway`: the server told the user of the similar contact and asked its save question. */
+/** EspoCRM goes from the saved form to the new record by itself. */
+const RECORD_SHOWN =
+  "The browser already shows the saved record: do not offer to open it. Another contact starts with open_contacts.";
+
 export function describeSave(outcome: SaveOutcome, askedAnyway = false): ToolOutcome {
   if (outcome.ok) {
     const differs = outcome.differences.length > 0;
@@ -144,7 +148,7 @@ export function describeSave(outcome: SaveOutcome, askedAnyway = false): ToolOut
       ? "Some values were stored differently from the form: tell the user the stored values."
       : "The stored values match the form.";
     return {
-      text: withData(`Saved. ${note} The stored record:`, {
+      text: withData(`Saved. ${note} ${RECORD_SHOWN} The stored record:`, {
         id: outcome.id,
         stored: filledOf(outcome.stored),
         differences: outcome.differences,

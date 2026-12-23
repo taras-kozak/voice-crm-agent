@@ -1177,6 +1177,12 @@ describe("Given a form that was read back to the user", () => {
       expect(result?.["is_error"]).toBeUndefined();
       expect(String(result?.["content"])).toContain(crm.saved[0]?.id);
     });
+
+    it("then the model learns where the next contact starts, since the browser left the list", async () => {
+      const { result } = await answerAndSave("Yes, save it", "Yes, save it");
+
+      expect(toldBeforeData(String(result?.["content"]))).toContain("open_contacts");
+    });
   });
 
   describe("when the CRM stores the phone differently from the form", () => {
@@ -1606,7 +1612,7 @@ describe("Given a form that was read back to the user", () => {
       async (answer) => {
         const { crm, say, requestNumber } = await givenTold(
           saves(answer),
-          replies("Saved. Shall I open it?"),
+          replies("Saved. Another one?"),
         );
 
         say(answer);
