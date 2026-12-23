@@ -36,6 +36,16 @@ function nextRow(row: readonly number[], letter: string, others: readonly string
   return next;
 }
 
+/** How many letters differ between two words. */
+export function changesBetween(word: string, other: string): number {
+  const letters = Array.from(other);
+  let row = [0, ...letters].map((_, count) => count);
+  for (const letter of word) {
+    row = nextRow(row, letter, letters);
+  }
+  return row.at(-1) ?? 0;
+}
+
 /**
  * The fewest changed letters that turn the sent words into the result's first words, or the first
  * sent words into the whole result. Letters and not words: "testing co" becomes "Testenko". Of

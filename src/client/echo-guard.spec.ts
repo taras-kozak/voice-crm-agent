@@ -254,7 +254,7 @@ describe("when one result holds the agent's voice and the user's", () => {
     {
       result: "Here is what the Forum holds first name Anna last name chistenko no stop",
       agent: speaking(READ_BACK),
-      words: "chistenko no stop",
+      words: "no stop",
     },
     {
       result:
@@ -320,6 +320,7 @@ describe("when one result holds the agent's voice and the user's", () => {
       {
         formVersion: 1,
         readBack: { formVersion: 1, userMessagesBefore: 0, agentSentencesBefore: 0 },
+        begun: undefined,
         userMessages: [sent],
         answersSaveQuestion: true,
         agentSentences: [READ_BACK, SAVE_QUESTION],
@@ -604,4 +605,105 @@ describe("when a phone number is corrected over the agent's voice", () => {
 
     expect(userWords(`the phone is ${correction}`, readBack)).toBe(correction);
   });
+});
+
+// What the recognizer made of the agent's voice in a call on speakers; the names are changed.
+describe("when the recognizer misheard names in the agent's voice", () => {
+  const VALUES =
+    "Here is what the form holds. First name: Tetiana. Last name: Testenko. Email: tetiana.testenko@example.com.";
+  const afterQuestion: AgentSpeech = {
+    speaking: undefined,
+    ended: [
+      { text: VALUES, agoMs: 2000 },
+      { text: SAVE_QUESTION, agoMs: 0 },
+    ],
+  };
+  const cutOffAtEmail: AgentSpeech = {
+    speaking: undefined,
+    ended: [
+      {
+        text: "Here is what the form holds. First name: Tetiana. Last name: Testenko. Email:",
+        whole: VALUES,
+        agoMs: 0,
+      },
+    ],
+  };
+
+  it("keeps only the answer after a read-back heard from its middle on", () => {
+    const result =
+      "First name: Tishiana, Last name: Testenko, Email: tatiana.testenko@example.com. Shall I create this contact? Yes, please.";
+
+    expect(userWords(result, afterQuestion)).toBe("Yes, please.");
+  });
+
+  it("drops two sentences of the agent that hold the name", () => {
+    const agent: AgentSpeech = {
+      speaking: "I have opened Tetiana Testenko's record.",
+      ended: [{ text: "I'm opening Tetiana's record.", agoMs: 200 }],
+    };
+
+    expect(
+      userWords("I am opening Tishiana's record. I have opened Tishiana Testenka's record.", agent),
+    ).toBe("");
+  });
+
+  it("keeps only the yes after a value that was misheard", () => {
+    expect(userWords("tatyana.testenko at example yes please", cutOffAtEmail)).toBe("yes please");
+  });
+
+  it("does not stop the agent for its own name, misheard", () => {
+    expect(interruptsAgent("Tishiana Testenka", speaking(VALUES))).toBe(false);
+  });
+
+  it.each([
+    "first name Tatiana last name Testenko",
+    "the email is tatiana.testenko@example.com",
+    "Tatiana Testenko",
+    "Tatiana",
+    "no first name Tatiana",
+    "last name Testenka",
+  ])("keeps %j, which can correct a name", (correction) => {
+    expect(userWords(correction, cutOffAtEmail)).toBe(correction);
+  });
+
+  it.each([
+    "first name Tatiana last name Testenko yes create it",
+    "first name Tatiana last name Testenko yes",
+    "last name Testenko email tatiana.testenko@example.com yes create it",
+    "tatiana.testenko@example.com yes and add a phone",
+  ])("does not leave only the permission of %j after the question", (said) => {
+    expect(userWords(said, afterQuestion)).toBe(said);
+  });
+
+  it("keeps a corrected phone number", () => {
+    const said = "last name Testenko phone is 555 0199 yes";
+    const agent = speaking("Here is what the form holds. Last name: Testenko. Phone: 555 0100.");
+
+    expect(userWords(said, agent)).toContain("555 0199");
+  });
+});
+
+describe("when the user asks for the save over the agent's question", () => {
+  const agent: AgentSpeech = {
+    speaking: SAVE_QUESTION,
+    ended: [{ text: "Here is what the form holds. Last name: Testenko.", agoMs: 200 }],
+  };
+
+  it.each([
+    "please create this contact",
+    "please create the contact",
+    "you can create this contact",
+    "can you create the contact",
+  ])("stops the agent for %j and keeps it whole", (request) => {
+    expect(interruptsAgent(request, agent)).toBe(true);
+    expect(userWords(request, agent)).toBe(request);
+  });
+
+  it.each(["shall I create this contact", "create this contact", "create the contact"])(
+    "still takes %j for the question's echo",
+    (echo) => {
+      expect(interruptsAgent(echo, agent)).toBe(false);
+      expect(userWords(echo, agent)).toBe("");
+    },
+  );
 });

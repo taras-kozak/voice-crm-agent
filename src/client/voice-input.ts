@@ -1,6 +1,6 @@
 // What the page does with the words the recognizer hears: drop the agent's own echo, stop the
 // agent when the user talks over it, show the words and send the final ones to the server.
-import { permits } from "../server/agent/save-gate.ts";
+import { asksToSave, permits } from "../server/agent/save-gate.ts";
 import type { ClientMessage } from "../server/protocol.ts";
 import {
   ECHO_SPAN_MS,
@@ -45,6 +45,11 @@ const LONGEST_TURN_TEXT = 900;
 const PERMISSION_END_MS = 2000;
 /** A save on the user's permission can still be on its way this long: a slow model takes a minute. */
 const SAVE_MAY_RUN_MS = 90_000;
+
+/** Whether the server can save on these words. */
+function allowsSave(text: string): boolean {
+  return permits(text) || asksToSave(text);
+}
 
 /** The words that fit into one message, cut after a whole word. */
 function withinLimit(text: string): string {
@@ -165,6 +170,8 @@ export class VoiceInput {
    * later: what the agent said is compared with this moment, not with that one.
    */
   private heardSince: number | undefined;
+  /** When the words being recognized were last only the agent's. */
+  private echoAt = 0;
   /** When the last recording ended: the next one does not repeat it. */
   private utteranceEnd = 0;
   private turn: Turn | undefined;
@@ -221,6 +228,9 @@ export class VoiceInput {
     }
     const agent = this.agentSpeech();
     const words = userWords(text, agent);
+    if (text !== "" && words === "") {
+      this.echoAt = now;
+    }
     // What an earlier version of these words showed is not the user's, or out of date.
     if (words === "" || (this.deps.speaker.speaking && !interruptsAgent(words, agent))) {
       this.dropInterim();
@@ -312,7 +322,7 @@ export class VoiceInput {
 
   private sendText(text: string): void {
     // After any other message the server refuses to save on the permission before it.
-    this.permittedAt = permits(text) ? performance.now() : -Infinity;
+    this.permittedAt = allowsSave(text) ? performance.now() : -Infinity;
     this.deps.send({ type: "user_text", text });
   }
 
@@ -483,7 +493,7 @@ export class VoiceInput {
     if (utterance.words !== undefined) {
       return;
     }
-    if (!utterance.isInterim || !permits(utterance.heard)) {
+    if (!utterance.isInterim || !allowsSave(utterance.heard)) {
       utterance.words = utterance.heard;
       return;
     }
@@ -684,7 +694,9 @@ export class VoiceInput {
   private recordingStart(): number {
     const heardAt = this.heardSince ?? performance.now() - RECORDING_LEAD_MS;
     const agentEnd = this.ended.findLast((sentence) => sentence.at <= heardAt)?.at ?? 0;
-    return Math.max(heardAt - RECORDING_LEAD_MS, this.utteranceEnd - SILENCE_MS, agentEnd);
+    // One result can begin with seconds of the agent's voice: they are left out.
+    const heardOwn = Math.max(heardAt, this.echoAt);
+    return Math.max(heardOwn - RECORDING_LEAD_MS, this.utteranceEnd - SILENCE_MS, agentEnd);
   }
 
   /** The recognizer ended a run or was stopped: words that never became final are taken back. */
@@ -727,6 +739,7 @@ export class VoiceInput {
   reset(): void {
     this.dropAll();
     this.utteranceEnd = 0;
+    this.echoAt = 0;
     this.permittedAt = -Infinity;
     this.heardSince = undefined;
     this.ended = [];
