@@ -1369,11 +1369,11 @@ describe("one word over the agent's voice", () => {
     expect(stopped).toBe(0);
   });
 
-  it("does not stop it for a word the agent is saying", () => {
+  it.each(["form", "farm"])("does not stop it for its own word, heard as %s", (word) => {
     hearsOnlyUser = true;
     soundAt = performance.now();
 
-    voice.interim("form", performance.now());
+    voice.interim(word, performance.now());
 
     expect(stopped).toBe(0);
   });
