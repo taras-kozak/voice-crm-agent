@@ -177,6 +177,7 @@ const interactionSchema = z.object({
       content: z.array(z.looseObject({ text: z.string().optional() })).optional(),
     }),
   ),
+  usage: z.object({ total_tokens: z.number().optional() }).optional(),
 });
 
 const WAV_HEADER_BYTES = 44;
@@ -205,7 +206,7 @@ function wav(pcm: Buffer): Buffer {
  * Google not to keep the recording for later requests.
  */
 export function geminiTranscribe(model: string, apiUrl: string = GEMINI_API): Transcribe {
-  return async (key, pcm, signal) => {
+  return async (key, pcm, signal, onTokens) => {
     const response = await send(`${apiUrl}/interactions`, key, {
       method: "POST",
       body: JSON.stringify({
@@ -216,7 +217,10 @@ export function geminiTranscribe(model: string, apiUrl: string = GEMINI_API): Tr
       }),
       signal,
     });
-    const { steps } = interactionSchema.parse(await response.json());
+    const { steps, usage } = interactionSchema.parse(await response.json());
+    if (usage?.total_tokens !== undefined) {
+      onTokens(usage.total_tokens);
+    }
     return steps
       .filter((step) => step.type === undefined || step.type === "model_output")
       .flatMap((step) => step.content ?? [])
@@ -249,7 +253,7 @@ export function geminiKeyCheck(
         return "rejected";
       }
       if (!signal.aborted) {
-        log("visitor_key_unchecked", describeApiError(error));
+        log("gemini_key_unchecked", describeApiError(error));
       }
       return "unreachable";
     }
