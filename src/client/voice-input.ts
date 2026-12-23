@@ -5,6 +5,7 @@ import type { ClientMessage } from "../server/protocol.ts";
 import {
   ECHO_SPAN_MS,
   interruptsAgent,
+  isRequestOfUser,
   isShortAnswer,
   isSurelyEcho,
   RECORDING_LEAD_MS,
@@ -271,7 +272,10 @@ export class VoiceInput {
       return;
     }
     const isUnsure =
-      this.deps.speaker.speaking && this.canRecord() && !interruptsAgent(words, agent);
+      this.deps.speaker.speaking &&
+      this.canRecord() &&
+      !interruptsAgent(words, agent) &&
+      !isRequestOfUser(words, agent);
     const interrupted = !isUnsure && this.bargeIn();
     const turn = this.turnWith(words);
     turn.holdsAgent ||= interrupted;

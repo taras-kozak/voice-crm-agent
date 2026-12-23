@@ -561,6 +561,21 @@ describe("Given an API that refuses a request", () => {
     });
   });
 
+  describe("when the connection drops after an overload, and drops again", () => {
+    it("then one more try follows the first drop, and none the second", async () => {
+      const { url, requests } = await givenApi(
+        { status: 503, type: "UNAVAILABLE" },
+        { drops: true },
+        { drops: true },
+        { chunks: [piece([{ text: "Hi" }], "STOP")] },
+      );
+
+      await expect(modelAt(url).request([QUESTION]).reply).rejects.toThrow();
+
+      expect(requests).toHaveLength(3);
+    }, 15_000);
+  });
+
   describe("when the key's quota is spent", () => {
     it("then it is not asked again, and the error holds none of the API's text", async () => {
       const { url, requests } = await givenApi({ status: 429, type: "RESOURCE_EXHAUSTED" });

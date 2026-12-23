@@ -214,12 +214,13 @@ const NOT_YET = new RegExp(
     // "Is it ready to save", but not "this is the contact" or "that is all".
     "(?<!\\b(?:this|that|it) )\\bis (?:it|this|that|everything|all|the)\\b",
     "\\bi (?:(?:already|can|just|may|now) )*(?:create|save)\\b",
-    "\\b(?:please|to|you|me|lets|can|could|may) (?:correct|confirm)\\b",
+    "\\b(?:please|to|you|me|lets|can|could|may) (?:approve|correct|confirm)\\b",
     "\\bcorrect (?:it|this|that|the)\\b",
     // "Everything is correct and" agrees, "so correct and" asks.
     "^(?:(?:and|just|now|please|so|then) )*correct (?:please )?and\\b",
-    "(?<!\\b(?:all|is|its|thats) )\\bcorrect everything (?!is|looks|sounds)",
-    "\\bready to\\b",
+    "(?<!\\b(?:all|is|its|thats) )\\bcorrect everything (?!fine|good|great|is|looks|perfect|right|sounds)",
+    // Alone it can be a question: "so this is ready to save".
+    "^(?:(?:and|is|it|its|now|okay|so|that|thats|then|this) )*ready to (?:create|save)(?: (?:it|this|that|(?:a|the|this) contact))?$",
     "\\bwould it\\b",
     "\\bright (?:now )?(?:it|this|that|the)\\b",
     "\\b(?:create|save) (?:a|the) (?:correct|right)\\b",
@@ -468,7 +469,8 @@ export function checkSave(state: SaveGateState, saidByUser: string): SaveDecisio
   if (holders[latest] !== true || latest < readBack.userMessagesBefore) {
     return refuse("not_latest");
   }
-  const agentSentences = state.agentSentences.slice(readBack.agentSentencesBefore);
+  // Read the same way: the agent's "I can create a new one" is no permission when it comes back.
+  const agentSentences = state.agentSentences.slice(readBack.agentSentencesBefore).map(said);
   if (
     asksToSave(latestMessage) &&
     (asksToSave(quote) || permits(quote)) &&

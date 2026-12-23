@@ -52,6 +52,7 @@ export const KEY_OF_OTHER_PROVIDER: Record<ModelProvider, string> = {
 
 /** What the line next to the microphone says in each state where it is not simply on. */
 export const MICROPHONE = {
+  opening: "The microphone is opening. Wait a moment before you speak.",
   unsupported:
     "This browser has no speech recognition. Use Chrome or Edge to talk, or type instead.",
   blocked:

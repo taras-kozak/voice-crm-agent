@@ -1178,6 +1178,25 @@ describe("Given the agent's voice comes back through the microphone", () => {
       expect(userTexts()).toEqual([]);
     });
 
+    it("does not take a next sentence that has ended already for the user's either", async () => {
+      agentSaid("The first name is Tetiana.");
+      agentSaid(LATER_QUESTION);
+      speaker.speaking = false;
+      speaker.current = undefined;
+
+      recordings?.at(-1)?.answer("Tatiana. Shall I create this contact?");
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(userTexts()).toEqual(["Tatiana."]);
+    });
+
+    it("keeps words that repeat the beginning of the sentence the agent was saying", async () => {
+      recordings?.at(-1)?.answer("Olha Tatiana, the first name");
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(userTexts()).toEqual(["Olha Tatiana, the first name"]);
+    });
+
     it.each([
       ["Tatiana.", "Tatiana."],
       [undefined, "Titanic"],
@@ -1227,6 +1246,18 @@ describe("Given the agent's voice comes back through the microphone", () => {
     vi.advanceTimersByTime(DONE_MS);
     recordings.at(-1)?.answer("Tatiana, no wait.");
     await vi.advanceTimersByTimeAsync(0);
+
+    expect(stopped).toBe(1);
+  });
+
+  it("stops the agent at once for a change the user asks for", () => {
+    recordings = [];
+    soundAt = performance.now();
+    speaker.speaking = true;
+    speaker.current = "The first name is Tetiana.";
+    stopped = 0;
+
+    voice.final("change the name", performance.now());
 
     expect(stopped).toBe(1);
   });
