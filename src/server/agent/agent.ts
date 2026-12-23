@@ -162,7 +162,7 @@ interface Interruption {
   approximate: boolean;
   /** What the user said since, in order. */
   words: string[];
-  /** They went on after their own words, before any of the reply to those was spoken or done. */
+  /** They went on after their own words, before any of the reply to those was heard. */
   isGoingOn: boolean;
   /** True once the wait for words ran out. */
   expired: boolean;
@@ -171,6 +171,8 @@ interface Interruption {
 interface FinalReply {
   message: HistoryMessage;
   sentence: Sentence | undefined;
+  /** Nothing was said about the user's words before it. */
+  isAnswer: boolean;
 }
 
 /** A reading of the form, or of what changed in it. */
@@ -284,7 +286,7 @@ class ContactAgent implements CallAgent {
    * interruption after it takes it back.
    */
   private consentStands = false;
-  /** Whether the user's last words are being answered, with nothing done or said about them yet. */
+  /** Whether the user's last words are being answered, with nothing said about them yet. */
   private isAnswering = false;
   /** When the page last reported that the user speaks, about words that are not here yet. */
   private speakingAt = -Infinity;
@@ -376,6 +378,10 @@ class ContactAgent implements CallAgent {
       return;
     }
     const heard = spoken.trim();
+    if (heard === "" && this.finalReply?.isAnswer === true) {
+      // Stopped before its first word: the user's words are still not answered.
+      this.isAnswering = true;
+    }
     this.interrupted(heard === "" ? undefined : heard, approximate);
     // The page reports the interruption before the words that caused it, so a "yes" that is
     // already here is older than this stop. Words that follow set it again.
@@ -725,7 +731,7 @@ class ContactAgent implements CallAgent {
       return;
     }
     // The reply is added to the history only once the user heard it to its end.
-    const final: FinalReply = { message, sentence: undefined };
+    const final: FinalReply = { message, sentence: undefined, isAnswer: this.isAnswering };
     this.finalReply = final;
     this.phase = "speaking";
     await this.previousSentenceEnded();
@@ -763,7 +769,6 @@ class ContactAgent implements CallAgent {
 
   private async runTools(uses: ToolUse[]): Promise<void> {
     this.phase = "tools";
-    this.isAnswering = false;
     const askedBefore = this.saveQuestion;
     const abort = new AbortController();
     this.toolAbort = abort;
@@ -795,7 +800,8 @@ class ContactAgent implements CallAgent {
       return;
     }
     if (this.interruption.words.length > 0 || this.interruption.expired) {
-      this.isAnswering = this.interruption.words.length > 0;
+      // Words said meanwhile are the ones to answer now.
+      this.isAnswering ||= this.interruption.words.length > 0;
       this.flushInterruption();
       await this.sendRequest();
       return;
