@@ -7,13 +7,13 @@ import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 
 import { createContactAgent } from "../../src/server/agent/agent.ts";
-import { afterFallback, type Model, type ModelFor } from "../../src/server/agent/model.ts";
-import type { ClaudeAccess } from "../../src/server/claude.ts";
+import type { Model, ModelFor } from "../../src/server/agent/model.ts";
 import type { Config } from "../../src/server/config.ts";
 import type { CrmCall, OpenCrm } from "../../src/server/crm/call.ts";
 import type { ActionResult, ContactSnapshot, CrmDriver } from "../../src/server/crm/types.ts";
 import { CallSlots, DailyBudget } from "../../src/server/limits.ts";
 import type { Logger } from "../../src/server/log.ts";
+import type { CheckKey } from "../../src/server/model-api.ts";
 import { createCallServer } from "../../src/server/server.ts";
 import { InMemoryCrm } from "../../src/server/testing/in-memory-crm.ts";
 import { sleep, TypedCall, waitFor } from "./typed-call.ts";
@@ -41,7 +41,7 @@ export interface AgentCheckDeps {
   /** Opens the CRM for each call of the agent. */
   openCrm: OpenCrm;
   inspected: InspectedCrm;
-  claude: ClaudeAccess;
+  checkKey: CheckKey;
   modelFor: ModelFor;
   /** Leave the saved contact in the CRM and print its address. */
   keep: boolean;
@@ -139,7 +139,7 @@ class Usage {
           (reply) => {
             this.tokens += reply.tokens;
             if (reply.stopReason === "tool_use") {
-              this.saveAttempts += afterFallback(reply.content).filter(
+              this.saveAttempts += reply.content.filter(
                 (block) => block.type === "tool_use" && block["name"] === "save_contact",
               ).length;
             }
@@ -340,7 +340,7 @@ class AgentCheck {
     );
     const error = this.events.modelErrors[errorsBefore];
     if (error !== undefined) {
-      throw new Error(`The Claude API refused a request (${error}).`);
+      throw new Error(`The Gemini API refused a request (${error}).`);
     }
     await this.throwIfOver(call);
     const timing = this.events.timings[timingsBefore];
@@ -575,9 +575,7 @@ export async function runAgentCheck(given: AgentCheckDeps): Promise<boolean> {
     log: check.events.log,
     slots: new CallSlots(1),
     budget,
-    claude: deps.claude,
-    // The check runs on the server's credential: no call of it brings a key.
-    checkGeminiKey: async () => "rejected",
+    checkKey: deps.checkKey,
     transcribe: async () => "",
     openCrm: async () =>
       check.memory === undefined ? deps.openCrm() : { ok: true, call: memoryCall(check.memory) },
@@ -585,7 +583,7 @@ export async function runAgentCheck(given: AgentCheckDeps): Promise<boolean> {
       config,
       log: check.events.log,
       budget,
-      modelFor: (visitorKey) => check.usage.counted(deps.modelFor(visitorKey)),
+      modelFor: (key) => check.usage.counted(deps.modelFor(key)),
     }),
     publicDir: fileURLToPath(new URL("../../public/", import.meta.url)),
   });

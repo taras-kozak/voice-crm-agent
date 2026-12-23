@@ -1,7 +1,7 @@
 // The call page: one screen with the CRM view, the transcript and the controls.
 import { isFormOpenAfter } from "../server/agent/read-back.ts";
 import type { ClientMessage, EndReason, ServerMessage } from "../server/protocol.ts";
-import { isWellFormedKey, providerOfKey, type ModelProvider } from "../server/start-call-limits.ts";
+import { isWellFormedKey } from "../server/start-call-limits.ts";
 import { takeAccessCode } from "./access.ts";
 import { BrowserSpeaker } from "./browser-speaker.ts";
 import { CallConnection } from "./connection.ts";
@@ -13,7 +13,6 @@ import {
   CONNECTION_LOST,
   ENDINGS,
   KEY_MALFORMED,
-  KEY_OF_OTHER_PROVIDER,
   MICROPHONE,
   NO_ANSWER,
   NOT_SECURE,
@@ -43,10 +42,6 @@ const ui = {
   startCall: byId(pageLocators.startCall, HTMLButtonElement),
   ownKeyToggle: byId(pageLocators.ownKeyToggle, HTMLButtonElement),
   keyPanel: byId(pageLocators.keyPanel, HTMLElement),
-  providerClaude: byId(pageLocators.providerClaude, HTMLInputElement),
-  providerGemini: byId(pageLocators.providerGemini, HTMLInputElement),
-  claudeNotice: byId(pageLocators.claudeNotice, HTMLElement),
-  geminiNotice: byId(pageLocators.geminiNotice, HTMLElement),
   key: byId(pageLocators.key, HTMLInputElement),
   transcript: byId(pageLocators.transcript, HTMLElement),
   microphone: byId(pageLocators.microphone, HTMLButtonElement),
@@ -86,17 +81,7 @@ function markKeyInvalid(invalid: boolean): void {
   }
 }
 
-function chosenProvider(): ModelProvider {
-  return ui.providerGemini.checked ? "gemini" : "claude";
-}
-
-function showProviderNotice(): void {
-  const provider = chosenProvider();
-  ui.claudeNotice.hidden = provider !== "claude";
-  ui.geminiNotice.hidden = provider !== "gemini";
-}
-
-/** What the page said about a key does not hold for another key or another provider. */
+/** What the page said about a key does not hold for another key. */
 function forgetKeyRemark(): void {
   if (ui.key.getAttribute("aria-invalid") === "true") {
     markKeyInvalid(false);
@@ -320,7 +305,7 @@ function onServerMessage(message: ServerMessage): void {
       listening = true;
       setControls("listening");
       setStatus("In call.");
-      if (message.transcribes && canRecord(navigator)) {
+      if (canRecord(navigator)) {
         transcription = new Transcription({
           recorder,
           send,
@@ -395,7 +380,6 @@ function startCall(): void {
     return;
   }
   const key = keyPanelOpen ? ui.key.value.trim() : "";
-  const provider = chosenProvider();
   showVideo(undefined);
   // A call may carry a code or a key, so none starts over an unencrypted socket, not even one
   // without them: the server would only ask for one. Loopback counts as secure, for development.
@@ -405,10 +389,8 @@ function startCall(): void {
   }
   // The server closes on a start it cannot parse, without a reason the page could show, so a
   // key that cannot be right never leaves.
-  // Nor does one that shows it belongs to the other provider: it is not theirs to see.
-  const keyOwner = providerOfKey(key) ?? provider;
-  if (key !== "" && (!isWellFormedKey(key) || keyOwner !== provider)) {
-    showStartMessage(keyOwner === provider ? KEY_MALFORMED : KEY_OF_OTHER_PROVIDER[keyOwner]);
+  if (key !== "" && !isWellFormedKey(key)) {
+    showStartMessage(KEY_MALFORMED);
     markKeyInvalid(true);
     ui.key.focus();
     return;
@@ -424,7 +406,7 @@ function startCall(): void {
     {
       type: "start_call",
       ...(accessCode === undefined ? {} : { code: accessCode }),
-      ...(key === "" ? {} : { key, provider }),
+      ...(key === "" ? {} : { key }),
     },
     {
       message: (message) => {
@@ -500,12 +482,6 @@ window.addEventListener("hashchange", () => {
   }
 });
 ui.startCall.addEventListener("click", startCall);
-for (const choice of [ui.providerClaude, ui.providerGemini]) {
-  choice.addEventListener("change", () => {
-    showProviderNotice();
-    forgetKeyRemark();
-  });
-}
 ui.key.addEventListener("input", () => {
   forgetKeyRemark();
 });

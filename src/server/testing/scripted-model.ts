@@ -1,4 +1,4 @@
-// A model that answers each request from a list: the fake that stands where the Claude API
+// A model that answers each request from a list: the fake that stands where the Gemini API
 // is. It records every request as it was sent, so a test can read the conversation the agent
 // built.
 import type {
@@ -11,7 +11,7 @@ import type {
 
 let toolUseCount = 0;
 
-/** A `tool_use` block as the API returns it. */
+/** A `tool_use` block of a reply. */
 export function toolUse(name: string, input: unknown): ContentBlock {
   toolUseCount += 1;
   return { type: "tool_use", id: `toolu_${toolUseCount}`, name, input };
@@ -88,6 +88,7 @@ export class ScriptedModel implements Model {
         stop(new Error("aborted"));
       },
       tokensSoFar: () => (step instanceof HeldReply ? step.tokensSoFar : 0),
+      effortSoFar: () => ({ retries: 0, thinkingTokens: undefined }),
     };
   }
 }

@@ -12,14 +12,13 @@ import { describeApiError } from "../model-api.ts";
 import type { EndReason } from "../protocol.ts";
 import { crmDataBlock } from "./crm-text.ts";
 import { questionsValues, unheardDetails } from "./heard-details.ts";
-import {
-  afterFallback,
-  type ContentBlock,
-  type HistoryMessage,
-  type Model,
-  type ModelFor,
-  type ModelReply,
-  type ModelRequest,
+import type {
+  ContentBlock,
+  HistoryMessage,
+  Model,
+  ModelFor,
+  ModelReply,
+  ModelRequest,
 } from "./model.ts";
 import {
   changesSentence,
@@ -94,7 +93,7 @@ const QUOTA_SPENT =
   "Sorry, I can't answer: this API key has reached its usage limit. Please try again later, or call with another key.";
 /** The API turned the visitor's key or account down: no credit, a spend limit, a region. */
 const KEY_REFUSED =
-  "Sorry, I can't answer: the model's provider refused the request made with your API key. Please check the key's account, credit and limits, or call with another key.";
+  "Sorry, I can't answer: Google refused the request made with your API key. Please check the key's account, credit and limits, or call with another key.";
 const COULD_NOT_FINISH = "Sorry, I could not finish that step. Could you say that again?";
 /** For a reply without text: the actions before it may all have worked. */
 const WHAT_NEXT = "What would you like to do next?";
@@ -298,7 +297,7 @@ class ContactAgent implements CallAgent {
     this.deps = deps;
     this.context = context;
     this.timing = { ...DEFAULT_TIMING, ...deps.timing };
-    this.model = deps.modelFor(context.visitorKey);
+    this.model = deps.modelFor(context.key);
     this.speech = new SpeechTrack((id, text) => {
       context.port.say(id, text);
     });
@@ -550,9 +549,9 @@ class ContactAgent implements CallAgent {
     }
   }
 
-  /** Usage on the server's credential counts against the day's budget; a visitor's does not. */
+  /** Usage on the server's key counts against the day's budget; a visitor's does not. */
   private countTokens(tokens: number): void {
-    if (this.context.visitorKey === undefined) {
+    if (!this.context.onVisitorKey) {
       this.deps.budget.add(tokens);
     }
   }
@@ -585,7 +584,7 @@ class ContactAgent implements CallAgent {
     if (this.requests >= this.deps.config.maxTurns) {
       return "turns";
     }
-    if (this.context.visitorKey === undefined && this.deps.budget.spent()) {
+    if (!this.context.onVisitorKey && this.deps.budget.spent()) {
       return "budget";
     }
     return undefined;
@@ -648,7 +647,7 @@ class ContactAgent implements CallAgent {
       session: this.context.sessionId,
       outcome,
       ms: Date.now() - requestedAt,
-      ...request.effortSoFar?.(),
+      ...request.effortSoFar(),
     });
   }
 
@@ -663,7 +662,7 @@ class ContactAgent implements CallAgent {
 
   /** Trying again in a moment helps with a fault of the API, not with one of the visitor's key. */
   private failureSentence({ errorType, status }: { errorType: string; status: number }): string {
-    if (this.context.visitorKey === undefined || errorType === REQUEST_MALFORMED) {
+    if (!this.context.onVisitorKey || errorType === REQUEST_MALFORMED) {
       return CANNOT_ANSWER;
     }
     if (status === 429) {
@@ -673,18 +672,17 @@ class ContactAgent implements CallAgent {
   }
 
   private async handleReply(reply: ModelReply): Promise<void> {
-    const content = afterFallback(reply.content);
-    const message: HistoryMessage = { role: "assistant", content };
+    const message: HistoryMessage = { role: "assistant", content: reply.content };
     if (reply.stopReason === "tool_use") {
       this.history.push(message);
-      await this.runTools(toolUsesOf(content));
+      await this.runTools(toolUsesOf(reply.content));
       return;
     }
-    if (reply.stopReason !== "end_turn" && reply.stopReason !== "stop_sequence") {
+    if (reply.stopReason !== "end_turn") {
       this.discardReply(reply.stopReason);
       return;
     }
-    const text = textOf(content);
+    const text = textOf(reply.content);
     if (text === "") {
       // Kept out of the history: the API refuses an assistant message without content.
       this.discardReply("no text", WHAT_NEXT);
@@ -703,14 +701,14 @@ class ContactAgent implements CallAgent {
   }
 
   /** A refusal, a reply cut at the token limit or one without text: nothing of it is spoken or run. */
-  private discardReply(stopReason: string | null, sentence = COULD_NOT_FINISH): void {
+  private discardReply(stopReason: string, sentence = COULD_NOT_FINISH): void {
     this.deps.log("reply_discarded", {
       session: this.context.sessionId,
-      stopReason: stopReason ?? "none",
+      stopReason,
     });
     this.pending.push(
       textBlock(
-        `[Your last reply ended with "${stopReason ?? "no stop reason"}" and was discarded: none of it was spoken and none of its actions ran.]`,
+        `[Your last reply ended with "${stopReason}" and was discarded: none of it was spoken and none of its actions ran.]`,
       ),
     );
     this.phase = "idle";

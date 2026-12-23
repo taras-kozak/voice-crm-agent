@@ -1,4 +1,3 @@
-import { APIError } from "@anthropic-ai/sdk";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -276,9 +275,9 @@ describe("Given a call that has just opened", () => {
     });
   });
 
-  describe("when the Claude API answers with an error that quotes the request", () => {
+  describe("when the model fails with an error that quotes the request", () => {
     it("then the user hears a short sentence and the details reach neither the page nor the log's text", async () => {
-      const secret = "x-api-key: sk-ant-secret-from-the-error-text";
+      const secret = "x-goog-api-key: AIza-secret-from-the-error-text";
       const model = new ScriptedModel(new Error(`401 ${secret}`), replies("Who is the contact?"));
       const { page, say, requestNumber, server: started } = await openCall(model);
 
@@ -292,42 +291,27 @@ describe("Given a call that has just opened", () => {
       expect(started.logs.some((line) => line.event === "model_error")).toBe(true);
     });
 
-    it("then on a visitor's key the log holds the error's type and status, and neither the key nor the text", async () => {
-      const secret = "the request quoted back: sk-ant-secret-from-the-error-text";
-      const error = new APIError(
-        400,
-        { type: "error", error: { type: "invalid_request_error", message: secret } },
-        `400 ${secret}`,
-        new Headers({ "x-api-key": VISITOR_KEY }),
-      );
-      const model = new ScriptedModel(error, replies("Who is the contact?"));
-      const {
-        page,
-        say,
-        requestNumber,
-        server: started,
-      } = await openCall(model, { hasServerCredential: false, key: VISITOR_KEY });
+    it("then on a visitor's key the log holds the error's type and status, and not the key", async () => {
+      const error = new GeminiApiError(400, "FAILED_PRECONDITION");
+      const { page, say, server: started } = await openCall(new ScriptedModel(error), {
+        hasServerKey: false,
+        key: VISITOR_KEY,
+      });
 
       say("Create a contact");
       await page.sentence(2);
-      say("Are you there?");
-      await requestNumber(2);
 
       const logged = started.logs.find((line) => line.event === "model_error")?.fields;
-      expect(logged).toMatchObject({ errorType: "invalid_request_error", status: 400 });
-      expect(started.logText()).not.toContain(secret);
+      expect(logged).toMatchObject({ errorType: "FAILED_PRECONDITION", status: 400 });
       expect(started.logText()).not.toContain(VISITOR_KEY);
-      expect(JSON.stringify(page.messages)).not.toContain(secret);
     });
   });
 
   describe("when the API answers a request with an error", () => {
-    /** What the user hears after this error, or after a Claude API error with this status. */
+    /** What the user hears after this error, or after an API error with this status. */
     async function heardAfter(answer: number | Error, key?: string): Promise<string | undefined> {
       const error =
-        typeof answer === "number"
-          ? new APIError(answer, undefined, "refused", new Headers())
-          : answer;
+        typeof answer === "number" ? new GeminiApiError(answer, "refused") : answer;
       const { page, say } = await openCall(new ScriptedModel(error), { key });
       say("Create a contact");
       const { text } = await page.sentence(2);
@@ -365,47 +349,6 @@ describe("Given a call that has just opened", () => {
       // The narrower reason of an INVALID_ARGUMENT: a key revoked during the call.
       const revoked = new GeminiApiError(400, "API_KEY_INVALID");
       expect(await heardAfter(revoked, VISITOR_KEY)).toBe(refused);
-    });
-  });
-
-  describe("when another model took over partway through a reply that asks for tools", () => {
-    it("then only the tools after the switch run, and the reply is sent back without the first model's thinking and tool calls", async () => {
-      const declined = toolUse("open_contacts", { say: SAY });
-      const continued = toolUse("start_new_contact", { say: SAY });
-      const switched = {
-        stopReason: "tool_use",
-        content: [
-          { type: "thinking", thinking: "", signature: "first-model" },
-          { type: "text", text: "Let me open the list." },
-          declined,
-          {
-            type: "fallback",
-            from: { model: "claude-opus-5-5" },
-            to: { model: "claude-opus-4-8" },
-            trigger: { type: "refusal" },
-          },
-          { type: "thinking", thinking: "", signature: "second-model" },
-          continued,
-        ],
-        tokens: 100,
-      };
-      const model = new ScriptedModel(switched, replies("Who is the contact?"));
-      const { crm, say, requestNumber } = await openCall(model);
-
-      say("Create a contact");
-      await requestNumber(2);
-
-      const assistant = model.requests[1]?.find((message) => message.role === "assistant");
-      expect(crm.actions).toEqual(["startNewContact"]);
-      expect(assistant?.content.map((block) => block.type)).toEqual([
-        "text",
-        "fallback",
-        "thinking",
-        "tool_use",
-      ]);
-      expect(resultsOf(lastMessage(model.requests[1])).map((r) => r["tool_use_id"])).toEqual([
-        continued["id"],
-      ]);
     });
   });
 
@@ -785,7 +728,7 @@ describe("Given a request to the model is still open", () => {
     });
   });
 
-  describe("when the user's words stop it on the server's credential", () => {
+  describe("when the user's words stop it on the server's key", () => {
     it("then the tokens it used before it stopped count against the day's budget", async () => {
       const held = new HeldReply(replies("Never spoken."), 200);
       const model = new ScriptedModel(held, replies("Of course."));
@@ -3176,7 +3119,7 @@ describe("Given a call near its limits", () => {
     });
   });
 
-  describe("when the replies use up the day's token budget on the server's credential", () => {
+  describe("when the replies use up the day's token budget on the server's key", () => {
     it("then the usage is counted and the call ends before the next request", async () => {
       const model = new ScriptedModel(replies("First."), replies("Second."), replies("Third."));
       const {
@@ -3213,7 +3156,7 @@ describe("Given a call near its limits", () => {
         server: started,
       } = await openCall(model, {
         environment: { DAILY_TOKEN_BUDGET: "150" },
-        hasServerCredential: false,
+        hasServerKey: false,
         key: VISITOR_KEY,
       });
       say("One");
@@ -3226,7 +3169,7 @@ describe("Given a call near its limits", () => {
       await page.sentence(4);
 
       expect(started.budget.spent()).toBe(false);
-      expect(started.modelKeys).toEqual([{ provider: "claude", key: VISITOR_KEY }]);
+      expect(started.modelKeys).toEqual([VISITOR_KEY]);
       expect(page.messages.some((message) => message.type === "call_ended")).toBe(false);
     });
   });
@@ -3257,7 +3200,7 @@ describe("Given a call on a visitor's key", () => {
     it("then the server asks for a key again", async () => {
       const started = await startTestServer({
         model: new ScriptedModel(),
-        hasServerCredential: false,
+        hasServerKey: false,
       });
       server = started;
       const first = await started.connect();
@@ -3271,7 +3214,7 @@ describe("Given a call on a visitor's key", () => {
       second.send({ type: "start_call" });
 
       await second.next("key_required");
-      expect(started.modelKeys).toEqual([{ provider: "claude", key: VISITOR_KEY }]);
+      expect(started.modelKeys).toEqual([VISITOR_KEY]);
     });
   });
 });

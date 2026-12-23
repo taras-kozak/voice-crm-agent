@@ -5,7 +5,6 @@ import { text } from "node:stream/consumers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { geminiModel } from "./agent/gemini-model.ts";
-import { modelForCall } from "./agent/model-for.ts";
 import type { HistoryMessage } from "./agent/model.ts";
 import { SYSTEM_PROMPT } from "./agent/prompt.ts";
 import { TOOL_DEFINITIONS, TOOL_NAMES } from "./agent/tools.ts";
@@ -220,44 +219,6 @@ describe("Given the tools as Gemini gets them", () => {
         TOOL_DEFINITIONS.map((tool) => tool.description),
       );
       expect(JSON.stringify(tools)).not.toMatch(/"(pattern|format|const|minLength|maxLength)":/);
-    });
-  });
-});
-
-describe("Given one API address for each provider", () => {
-  describe.each([
-    {
-      provider: "gemini",
-      path: "/gemini/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse",
-    },
-    { provider: "claude", path: "/claude/v1/messages" },
-  ] as const)("when a call runs on a visitor's key for $provider", ({ provider, path }) => {
-    it("then its request goes there and nowhere else", async () => {
-      const { url, requests } = await givenApi({ status: 400, type: "INVALID_ARGUMENT" });
-      vi.stubEnv("ANTHROPIC_BASE_URL", `${url}/claude`);
-      const model = modelForCall(loadConfig({}), `${url}/gemini`)({ provider, key: KEY });
-
-      await outcomeOf(model.request([QUESTION]).reply);
-
-      expect(requests.map((request) => request.url)).toEqual([path]);
-    });
-  });
-});
-
-describe("Given a server with a Gemini key of its own", () => {
-  const SERVER_KEY = "AIza-server-key-for-this-test-only";
-
-  describe.each([
-    { title: "no key", visitor: undefined, used: SERVER_KEY },
-    { title: "a Gemini key", visitor: { provider: "gemini", key: KEY } as const, used: KEY },
-  ])("when a visitor brings $title", ({ visitor, used }) => {
-    it("then the call's requests carry the right key", async () => {
-      const { url, requests } = await givenApi({ chunks: [piece([{ text: "Hi" }], "STOP")] });
-      const modelFor = modelForCall(loadConfig({ GEMINI_API_KEY: SERVER_KEY }), url);
-
-      await modelFor(visitor).request([QUESTION]).reply;
-
-      expect(requests[0]?.headers["x-goog-api-key"]).toBe(used);
     });
   });
 });

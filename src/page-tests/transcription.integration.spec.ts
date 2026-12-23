@@ -38,7 +38,7 @@ interface Asked {
   loudest: number;
 }
 
-/** A call on a Gemini key, with a microphone that is quiet until the test makes a sound. */
+/** A call on a visitor's key, with a microphone that is quiet until the test makes a sound. */
 async function callWith(
   transcribe: Transcribe,
   { microphone = true, phone = false } = {},
@@ -75,7 +75,6 @@ async function callWith(
   const page = await context.newPage();
   await page.goto(`${started.address}/`);
   await page.locator(`#${ids.ownKeyToggle}`).click();
-  await page.locator(`#${ids.providerGemini}`).check();
   await page.locator(`#${ids.key}`).fill(GEMINI_KEY);
   await page.locator(`#${ids.startCall}`).click();
   await page.locator(`#${ids.interrupt}:enabled`).waitFor();
@@ -149,7 +148,7 @@ afterEach(async () => {
   server = undefined;
 });
 
-describe("Given a call on a Gemini key in a desktop browser", () => {
+describe("Given a call in a desktop browser", () => {
   describe("when the browser mishears what the user says", () => {
     it("then the agent gets the text of the recording, and the transcript shows it", async () => {
       const { page, asked, texts } = await callWith(async () => RECORDED);
@@ -435,7 +434,7 @@ describe("Given a call on a Gemini key in a desktop browser", () => {
 describe.each([
   { title: "a browser that gives no recording", options: { microphone: false } },
   { title: "a phone", options: { phone: true } },
-])("Given a call on a Gemini key in $title", ({ options }) => {
+])("Given a call in $title", ({ options }) => {
   describe("when the user speaks", () => {
     it("then the agent gets what the browser heard, and no recording is sent", async () => {
       const { page, asked, texts } = await callWith(async () => RECORDED, options);

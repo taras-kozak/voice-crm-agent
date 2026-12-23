@@ -5,15 +5,13 @@ import { randomUUID } from "node:crypto";
 
 import type { RawData, WebSocket } from "ws";
 
-import type { CallAgent, CreateAgent, VisitorKey } from "./call-agent.ts";
-import { keyForCall } from "./call-key.ts";
-import type { ClaudeAccess } from "./claude.ts";
+import type { CallAgent, CreateAgent } from "./call-agent.ts";
 import type { Config } from "./config.ts";
 import type { CrmCall, OpenCrm } from "./crm/call.ts";
 import { codeMatches, type CallSlots, type DailyBudget } from "./limits.ts";
 import type { Logger } from "./log.ts";
 import { messageBytes, messageText } from "./message-text.ts";
-import type { CheckKey, KeyCheck } from "./model-api.ts";
+import type { CheckKey } from "./model-api.ts";
 import {
   parseClientMessage,
   type ClientMessage,
@@ -21,7 +19,6 @@ import {
   type ServerMessage,
 } from "./protocol.ts";
 import type { ScreenStream } from "./screencast.ts";
-import { providerOfKey } from "./start-call-limits.ts";
 import { Transcriber, type Transcribe } from "./transcriber.ts";
 
 /** A connection that has not started a call after this long is closed. */
@@ -52,9 +49,8 @@ export interface SessionDeps {
   log: Logger;
   slots: CallSlots;
   budget: DailyBudget;
-  claude: ClaudeAccess;
-  checkGeminiKey: CheckKey;
-  /** Writes speech down on a visitor's Gemini key. */
+  checkKey: CheckKey;
+  /** Writes speech down on the key the call runs on. */
   transcribe: Transcribe;
   openCrm: OpenCrm;
   createAgent: CreateAgent;
@@ -96,7 +92,6 @@ export class CallSession {
   /** The page confirmed a frame before the stream that sent it was handed to the session. */
   private frameAckedEarly = false;
   private agent: CallAgent | undefined;
-  /** Only on a Gemini key: Claude does not take audio. */
   private transcriber: Transcriber | undefined;
   private startTimer: NodeJS.Timeout | undefined;
   private idleTimer: NodeJS.Timeout | undefined;
@@ -151,8 +146,8 @@ export class CallSession {
     if (this.socket.readyState !== this.socket.OPEN) {
       return;
     }
-    if (isBinary && this.state === "open" && this.transcriber !== undefined) {
-      this.transcriber.audio(messageBytes(data));
+    if (isBinary && this.state === "open") {
+      this.transcriber?.audio(messageBytes(data));
       return;
     }
     const parsed = isBinary
@@ -240,19 +235,11 @@ export class CallSession {
         break;
       case "transcribe":
         this.armIdleTimer();
-        this.transcribe(message.id);
+        this.transcriber?.finish(message.id);
         break;
       case "speech_done":
         agent.speechDone(message.id, message.complete, message.spoken, message.approximate);
         break;
-    }
-  }
-
-  private transcribe(id: string): void {
-    if (this.transcriber === undefined) {
-      this.send({ type: "transcribed", id });
-    } else {
-      this.transcriber.finish(id);
     }
   }
 
@@ -280,11 +267,13 @@ export class CallSession {
       this.refuse("busy");
       return;
     }
-    const visitorKey: VisitorKey | undefined =
-      message.key === undefined
-        ? undefined
-        : { provider: message.provider ?? "claude", key: message.key };
-    const refusal = await this.credentialRefusal(visitorKey);
+    const onVisitorKey = message.key !== undefined;
+    const key = message.key ?? config.geminiKey;
+    if (key === undefined) {
+      this.refuse("key_required");
+      return;
+    }
+    const refusal = await this.keyRefusal(key, onVisitorKey);
     if (this.stopped()) {
       // The page left while its key was being checked: start no browser for it.
       return;
@@ -296,17 +285,16 @@ export class CallSession {
     this.send({ type: "call_started" });
     log("call_started", {
       session: this.id,
-      credential: visitorKey === undefined ? "server" : "visitor",
-      provider: keyForCall(config, visitorKey)?.provider ?? "claude",
+      credential: onVisitorKey ? "visitor" : "server",
     });
-    await this.openCall(visitorKey);
+    await this.openCall(key, onVisitorKey);
   }
 
   /**
    * Opens the browser, the screen and the agent. Whatever is opened is kept on the session
    * before the next step, so a page that leaves in between gets it closed by `onClose`.
    */
-  private async openCall(visitorKey: VisitorKey | undefined): Promise<void> {
+  private async openCall(key: string, onVisitorKey: boolean): Promise<void> {
     const opened = await this.deps.openCrm();
     if (!opened.ok) {
       this.deps.log("crm_unreachable", { session: this.id, error: opened.error });
@@ -333,7 +321,8 @@ export class CallSession {
     const agent = this.deps.createAgent({
       sessionId: this.id,
       driver: crm.driver,
-      visitorKey,
+      key,
+      onVisitorKey,
       port: {
         say: (id, text) => {
           this.send({ type: "say", id, text });
@@ -351,22 +340,19 @@ export class CallSession {
       // The agent asked for the end while it was being created.
       return;
     }
-    const key = keyForCall(this.deps.config, visitorKey);
-    if (key?.provider === "gemini") {
-      this.transcriber = new Transcriber({
-        transcribe: this.deps.transcribe,
-        key: key.key,
-        log: this.deps.log,
-        sessionId: this.id,
-        answer: (id, text) => {
-          this.send(
-            text === undefined ? { type: "transcribed", id } : { type: "transcribed", id, text },
-          );
-        },
-      });
-    }
+    this.transcriber = new Transcriber({
+      transcribe: this.deps.transcribe,
+      key,
+      log: this.deps.log,
+      sessionId: this.id,
+      answer: (id, text) => {
+        this.send(
+          text === undefined ? { type: "transcribed", id } : { type: "transcribed", id, text },
+        );
+      },
+    });
     this.state = "open";
-    this.send({ type: "call_open", transcribes: this.transcriber !== undefined });
+    this.send({ type: "call_open" });
     this.armIdleTimer();
     this.durationTimer = setTimeout(() => {
       this.finish("duration");
@@ -382,42 +368,24 @@ export class CallSession {
   }
 
   /**
-   * Which credential pays, or why the call cannot start. A visitor's key is checked with a
-   * free request before the browser starts, so a mistyped key fails in a second.
+   * Why the call cannot start on this key. The key is checked with a free request before the
+   * browser starts, so a mistyped one fails in a second. The server's own key can be revoked
+   * while it runs: a visitor may then still bring theirs.
    */
-  private async credentialRefusal(
-    visitorKey: VisitorKey | undefined,
-  ): Promise<Refusal | undefined> {
-    const { budget } = this.deps;
-    if (visitorKey !== undefined) {
-      const { provider, key } = visitorKey;
-      if ((providerOfKey(key) ?? provider) !== provider) {
-        // The other provider's key: it is not sent to this one, not even to be refused.
-        return "key_rejected";
-      }
-      const check = await this.checkKey({ provider, key });
-      return check === "ok" ? undefined : check === "rejected" ? "key_rejected" : "error";
+  private async keyRefusal(key: string, onVisitorKey: boolean): Promise<Refusal | undefined> {
+    const { checkKey, budget, log } = this.deps;
+    const check = await checkKey(key, this.closing.signal);
+    if (check === "unreachable") {
+      return "error";
     }
-    return (await this.serverRefusal()) ?? (budget.spent() ? "budget_spent" : undefined);
-  }
-
-  private checkKey({ provider, key }: VisitorKey): Promise<KeyCheck> {
-    const { claude, checkGeminiKey } = this.deps;
-    return (provider === "gemini" ? checkGeminiKey : claude.checkKey)(key, this.closing.signal);
-  }
-
-  /** Why the server's own credential cannot be used. A visitor may then still bring a key. */
-  private async serverRefusal(): Promise<Refusal | undefined> {
-    const key = keyForCall(this.deps.config, undefined);
-    if (key === undefined) {
-      return (await this.deps.claude.hasServerCredential()) ? undefined : "key_required";
+    if (onVisitorKey) {
+      return check === "rejected" ? "key_rejected" : undefined;
     }
-    const check = await this.checkKey(key);
     if (check === "rejected") {
-      this.deps.log("server_key_rejected", { session: this.id, provider: key.provider });
+      log("server_key_rejected", { session: this.id });
       return "key_required";
     }
-    return check === "ok" ? undefined : "error";
+    return budget.spent() ? "budget_spent" : undefined;
   }
 
   private refuse(type: Refusal): void {

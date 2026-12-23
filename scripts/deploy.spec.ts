@@ -108,21 +108,19 @@ describe("Given the machine's deploy program", () => {
     it("then the server starts with every value as it was set", async () => {
       const values = {
         ...SETTINGS,
-        ANTHROPIC_API_KEY: 'k$HOME "x"',
-        GEMINI_API_KEY: "a-gemini-key",
+        GEMINI_API_KEY: 'k$HOME "x"',
         DAILY_TOKEN_BUDGET: "0",
       };
 
       expect(deploy(FIRST, values).status).toBe(0);
 
       const env = (await fileInHome("started.env")) ?? "";
-      expect(env).toContain(`ANTHROPIC_API_KEY='k$HOME "x"'\n`);
-      expect(env).toContain("GEMINI_API_KEY='a-gemini-key'\n");
+      expect(env).toContain(`GEMINI_API_KEY='k$HOME "x"'\n`);
       expect(env).toContain("DAILY_TOKEN_BUDGET='0'\n");
       expect(env).toContain(`DEMO_HOST='${SETTINGS.DEMO_HOST}'\n`);
       expect(env).not.toContain("VIDEO_URL");
       expect(await fileInHome("voice-crm-agent/DEPLOYED_COMMIT")).toBe(`${FIRST}\n`);
-      // They hold the access code and the Claude key: no other user of the machine may read them.
+      // They hold the access code and the Gemini key: no other user of the machine may read them.
       expect((await stat(join(home, "voice-crm-agent/.env"))).mode & 0o777).toBe(0o600);
     });
   });
@@ -241,7 +239,7 @@ describe("Given the machine's deploy program", () => {
 
   describe("when a second version replaces the first", () => {
     it("then the first is kept without its secrets", async () => {
-      deploy(FIRST, { ...SETTINGS, ANTHROPIC_API_KEY: "a-key" });
+      deploy(FIRST, { ...SETTINGS, GEMINI_API_KEY: "a-key" });
       deploy(SECOND, SETTINGS);
 
       expect(await fileInHome("voice-crm-agent/DEPLOYED_COMMIT")).toBe(`${SECOND}\n`);

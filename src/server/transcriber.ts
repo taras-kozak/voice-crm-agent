@@ -11,7 +11,7 @@ const MAX_UTTERANCE_BYTES = (MAX_UTTERANCE_MS / 1000 + 1) * BYTES_PER_SECOND;
 /** Requests at the same time: a page that asks faster than a person speaks gets no text. */
 const MAX_RUNNING = 3;
 
-/** Writes down one utterance on the visitor's key. */
+/** Writes down one utterance on the call's key. */
 export type Transcribe = (key: string, pcm: Buffer, signal: AbortSignal) => Promise<string>;
 
 export interface TranscriberDeps {

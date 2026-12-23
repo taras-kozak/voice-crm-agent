@@ -3,11 +3,11 @@
 // twice, and an account named like an instruction. Prints every turn's timings against the
 // 2-second target and the tokens used. Costs tokens, so it runs by hand only.
 // Usage: pnpm check:agent [--keep]
-import { claudeModel } from "../src/server/agent/model.ts";
-import { claudeClient, connectClaude } from "../src/server/claude.ts";
+import { geminiModel } from "../src/server/agent/gemini-model.ts";
 import { ConfigError, loadConfig } from "../src/server/config.ts";
 import { crmOpener } from "../src/server/crm/call.ts";
 import { EspoDriver } from "../src/server/crm/driver.ts";
+import { geminiKeyCheck } from "../src/server/gemini.ts";
 import { runAgentCheck } from "./agent-check/run.ts";
 
 /**
@@ -35,21 +35,25 @@ function stopOnSignal(): AbortSignal {
 
 async function main(): Promise<number> {
   const config = loadConfig(process.env);
-  const logged = new Set<string>();
-  const claude = await connectClaude((event) => {
-    logged.add(event);
-  });
-  if (!(await claude.hasServerCredential())) {
+  const key = config.geminiKey;
+  if (key === undefined) {
+    console.error("No Gemini key found. Put GEMINI_API_KEY in .env and run the check again.");
+    return 1;
+  }
+  const checkKey = geminiKeyCheck(() => undefined);
+  const answer = await checkKey(key, new AbortController().signal);
+  if (answer !== "ok") {
     console.error(
-      logged.has("server_credential_unchecked")
-        ? "The Claude API could not be reached, so the credential was not checked. Run the " +
-            "check again when the network is back."
-        : "No working Claude credential found. Put ANTHROPIC_API_KEY in .env, or sign in " +
-            "with `ant auth login`, and run the check again.",
+      answer === "rejected"
+        ? "Google refused the key in GEMINI_API_KEY. Set a working one and run the check again."
+        : "The Gemini API could not be reached, so the key was not checked. Run the check again " +
+            "when the network is back.",
     );
     return 1;
   }
-  console.log(`Model ${config.model}, effort ${config.effort}. CRM: ${config.espoUrl}`);
+  console.log(
+    `Model ${config.geminiModel}, thinking ${config.geminiThinkingLevel}. CRM: ${config.espoUrl}`,
+  );
   // The browser outlives a signal: the clean-up needs it.
   const crm = crmOpener(config, { closeOnSignals: false });
   const signal = stopOnSignal();
@@ -64,10 +68,10 @@ async function main(): Promise<number> {
     }
     passed = await runAgentCheck({
       config,
-      claude,
+      checkKey,
       openCrm: crm.open,
       inspected: login.call.driver,
-      modelFor: (visitorKey) => claudeModel(claudeClient(visitorKey?.key), config),
+      modelFor: (callKey) => geminiModel(callKey, config),
       keep: process.argv.includes("--keep"),
       signal,
       print: (line) => {

@@ -1,11 +1,10 @@
-// What the model APIs (Claude and Gemini) have in common for the rest of the server: the
-// answer of a key check, and what may be logged about an error.
-import { APIError } from "@anthropic-ai/sdk";
+// What the rest of the server knows of the model's API: the answer of a key check, and what may
+// be logged about an error.
 
 export type KeyCheck = "ok" | "rejected" | "unreachable";
 
 /**
- * Asks an API whether it accepts a visitor's key, with a request that costs nothing. An
+ * Asks the API whether it accepts a key, with a request that costs nothing. An
  * aborted check answers `unreachable`.
  */
 export type CheckKey = (key: string, signal: AbortSignal) => Promise<KeyCheck>;
@@ -28,9 +27,6 @@ export class GeminiApiError extends Error {
 
 /** What may be logged about an API error: its kind and status, never its text or headers. */
 export function describeApiError(error: unknown): { errorType: string; status: number } {
-  if (error instanceof APIError) {
-    return { errorType: error.type ?? error.name, status: error.status ?? 0 };
-  }
   if (error instanceof GeminiApiError) {
     return { errorType: error.type, status: error.status };
   }

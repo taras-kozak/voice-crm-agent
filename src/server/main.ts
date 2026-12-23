@@ -2,8 +2,7 @@
 import { fileURLToPath } from "node:url";
 
 import { createContactAgent } from "./agent/agent.ts";
-import { modelForCall } from "./agent/model-for.ts";
-import { connectClaude } from "./claude.ts";
+import { geminiModel } from "./agent/gemini-model.ts";
 import { ConfigError, loadConfig } from "./config.ts";
 import { crmOpener } from "./crm/call.ts";
 import { geminiKeyCheck, geminiTranscribe } from "./gemini.ts";
@@ -14,6 +13,11 @@ import { createCallServer } from "./server.ts";
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
   const log = consoleLogger();
+  if (config.geminiKey === undefined) {
+    log("server_key_missing", {
+      hint: "Every call needs the visitor's own Gemini key. To give the server one, set GEMINI_API_KEY and restart the server.",
+    });
+  }
   const crm = crmOpener(config);
   const budget = new DailyBudget(config.dailyTokenBudget);
   const server = createCallServer({
@@ -21,15 +25,14 @@ async function main(): Promise<void> {
     log,
     slots: new CallSlots(config.maxConcurrentCalls),
     budget,
-    claude: await connectClaude(log),
-    checkGeminiKey: geminiKeyCheck(log),
+    checkKey: geminiKeyCheck(log),
     transcribe: geminiTranscribe(config.geminiTranscribeModel),
     openCrm: crm.open,
     createAgent: createContactAgent({
       config,
       log,
       budget,
-      modelFor: modelForCall(config),
+      modelFor: (key) => geminiModel(key, config),
     }),
     publicDir: fileURLToPath(new URL("../../public/", import.meta.url)),
   });

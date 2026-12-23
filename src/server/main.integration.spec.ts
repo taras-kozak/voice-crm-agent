@@ -3,7 +3,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer as createHttpServer } from "node:http";
 import { createServer, type AddressInfo, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -16,7 +15,7 @@ import { messageText } from "./message-text.ts";
 import { until } from "./testing/harness.ts";
 
 const MAIN = fileURLToPath(new URL("main.ts", import.meta.url));
-/** Nothing listens there: a request to the Claude API or the CRM fails at once, on this machine. */
+/** Nothing listens there: a request to the CRM fails at once, on this machine. */
 const NOWHERE = "http://127.0.0.1:1";
 
 interface Program {
@@ -54,7 +53,7 @@ afterEach(async () => {
 function start(environment: Record<string, string>): Program {
   const child = spawn(process.execPath, [MAIN], {
     cwd: home,
-    env: { HOME: home, ANTHROPIC_BASE_URL: NOWHERE, ESPOCRM_URL: NOWHERE, ...environment },
+    env: { HOME: home, ESPOCRM_URL: NOWHERE, ...environment },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
@@ -105,9 +104,9 @@ function events(output: string): string[] {
     .map((line) => (JSON.parse(line) as { event: string }).event);
 }
 
-describe("Given a machine without a Claude credential", () => {
+describe("Given a machine without a Gemini key", () => {
   describe("when the server starts and a page starts a call without a key", () => {
-    it("then the log says the credential is missing, the page is asked for a key, and SIGTERM ends the server cleanly", async () => {
+    it("then the log says the key is missing, the page is asked for a key, and SIGTERM ends the server cleanly", async () => {
       const port = await freePort();
       const server = start({ PORT: String(port) });
       await until(() => events(server.output()).includes("listening"));
@@ -117,27 +116,7 @@ describe("Given a machine without a Claude credential", () => {
 
       expect(await server.ended).toEqual({ code: 0, signal: null });
       expect(answers).toEqual(["key_required"]);
-      expect(events(server.output())).toContain("server_credential_missing");
-    });
-  });
-});
-
-describe("Given a working Claude credential and a daily budget of nothing", () => {
-  describe("when a page starts a call without a key", () => {
-    it("then it is told the budget is spent", async () => {
-      listener = createHttpServer((_, response) => {
-        response.writeHead(200, { "content-type": "application/json" }).end('{"data":[]}');
-      });
-      const port = await freePort();
-      const server = start({
-        PORT: String(port),
-        ANTHROPIC_BASE_URL: `http://127.0.0.1:${await listen(listener)}`,
-        ANTHROPIC_API_KEY: "sk-ant-server-key-for-this-test-only",
-        DAILY_TOKEN_BUDGET: "0",
-      });
-      await until(() => events(server.output()).includes("listening"));
-
-      expect(await startCall(port)).toEqual(["budget_spent"]);
+      expect(events(server.output())).toContain("server_key_missing");
     });
   });
 });
