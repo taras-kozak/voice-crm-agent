@@ -114,10 +114,15 @@ async function givenApi(...answers: Answer[]): Promise<{ url: string; requests: 
   return { url: `http://127.0.0.1:${(api.address() as AddressInfo).port}`, requests };
 }
 
-function piece(parts: object[], finishReason?: string, totalTokenCount = 10): object {
+function piece(
+  parts: object[],
+  finishReason?: string,
+  totalTokenCount = 10,
+  thoughtsTokenCount?: number,
+): object {
   return {
     candidates: [{ content: { role: "model", parts }, finishReason }],
-    usageMetadata: { totalTokenCount },
+    usageMetadata: { totalTokenCount, thoughtsTokenCount },
   };
 }
 
@@ -298,10 +303,7 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
 
   describe("when it was overloaded twice before it replied", () => {
     it("then the log holds the time, both new tries and the thinking", async () => {
-      const answer = {
-        ...piece([{ text: "Hi" }], "STOP"),
-        usageMetadata: { totalTokenCount: 30, thoughtsTokenCount: 12 },
-      };
+      const answer = piece([{ text: "Hi" }], "STOP", 30, 12);
       const { url } = await givenApi(overloaded, overloaded, { chunks: [answer] });
 
       const { logged } = await firstRequest(url);
@@ -328,13 +330,18 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
     it("then the same request goes out once more, and the user hears the reply to that one once", async () => {
       const { url, requests } = await givenApi(
         { silent: true },
-        { chunks: [piece([{ text: "Hi" }], "STOP", 30)] },
+        { chunks: [piece([{ text: "Hi" }], "STOP", 30, 12)] },
       );
 
       const { logged, page } = await firstRequest(url);
       await page.sentence(2);
 
-      expect(logged).toMatchObject({ outcome: "replied", retries: 0, copy: "answered" });
+      expect(logged).toMatchObject({
+        outcome: "replied",
+        retries: 0,
+        copy: "answered",
+        thinkingTokens: 12,
+      });
       expect(requests).toHaveLength(2);
       expect(requests[1]?.body).toEqual(requests[0]?.body);
       await vi.waitFor(() => {
@@ -403,6 +410,7 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
     it.each([
       ["cut at the token limit", piece([{ text: "H" }], "MAX_TOKENS", 5)],
       ["empty", piece([], "STOP", 5)],
+      ["blank", piece([{ text: " \n" }], "STOP", 5)],
     ])(
       "then the reply to the first request is used (%s), and both are counted",
       async (_, unusable) => {
@@ -421,6 +429,20 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
     );
   });
 
+  describe("when neither a slow request nor its copy ends with a reply that can be used", () => {
+    it("then the agent learns how the first one ended, and both are counted", async () => {
+      const { url } = await givenApi(
+        { chunks: [piece([{ text: "H" }], "MAX_TOKENS", 30)], afterMs: 2600 },
+        { chunks: [piece([], "STOP", 5)] },
+      );
+
+      const reply = await modelAt(url).request([QUESTION]).reply;
+
+      expect(reply.stopReason).toBe("max_tokens");
+      expect(reply.tokens).toBe(35);
+    }, 15_000);
+  });
+
   describe("when a slow request and its copy both fail", () => {
     it("then the error of the first one is reported", async () => {
       const { url, requests } = await givenApi(
@@ -432,6 +454,71 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
 
       expect(requests).toHaveLength(2);
       expect(outcome).toMatchObject({ status: 429 });
+    }, 15_000);
+  });
+
+  describe("when a slow request is refused after its copy went out, and the copy calls a tool", () => {
+    it("then that call is the reply, and only the copy's tokens count", async () => {
+      const args = { say: "Opening." };
+      const { url, requests } = await givenApi(
+        { status: 429, type: "RESOURCE_EXHAUSTED", afterMs: 2500 },
+        {
+          chunks: [
+            piece([{ functionCall: { id: "call-1", name: "open_contacts", args } }], "STOP", 30),
+          ],
+          // The refusal comes first.
+          afterMs: 1200,
+        },
+      );
+
+      const reply = await modelAt(url).request([QUESTION]).reply;
+
+      expect(requests).toHaveLength(2);
+      expect(reply.stopReason).toBe("tool_use");
+      expect(reply.content).toContainEqual({
+        type: "tool_use",
+        id: "call-1",
+        name: "open_contacts",
+        input: args,
+      });
+      expect(reply.tokens).toBe(30);
+    }, 15_000);
+  });
+
+  describe("when the agent stops a slow request while its copy is open", () => {
+    it("then the tokens both used so far are known, and what the copy thought", async () => {
+      const { url } = await givenApi(
+        // Begins well after the copy did.
+        { chunks: [piece([{ text: "Who" }], undefined, 7)], staysOpen: true, afterMs: 2600 },
+        { chunks: [piece([{ text: "Who" }], undefined, 12, 5)], staysOpen: true },
+      );
+      const open = modelAt(url).request([QUESTION]);
+      const outcome = outcomeOf(open.reply);
+      await until(() => open.tokensSoFar() > 0);
+      const { thinkingTokens } = open.effortSoFar();
+      await until(() => open.tokensSoFar() === 19);
+
+      open.abort();
+
+      expect(await outcome).not.toBe("replied");
+      expect(open.tokensSoFar()).toBe(19);
+      expect(thinkingTokens).toBe(5);
+    }, 15_000);
+
+    it("then a reply that ended before that and cannot be used is not given to it", async () => {
+      const { url, requests } = await givenApi(
+        { chunks: [piece([{ text: "H" }], "MAX_TOKENS", 30)], afterMs: 2300 },
+        { silent: true },
+      );
+      const open = modelAt(url).request([QUESTION]);
+      const outcome = outcomeOf(open.reply);
+      await until(() => open.tokensSoFar() > 0 && requests[0]?.closed === true);
+      // The end of the reply has left the API; let the model read it.
+      await sleep(50);
+
+      open.abort();
+
+      expect(await outcome).not.toBe("replied");
     }, 15_000);
   });
 
