@@ -1157,6 +1157,35 @@ describe("Given a form that was read back to the user", () => {
     });
   });
 
+  describe("when the save reports only after the call went on, and a new form was opened since", () => {
+    it("then its late result tells of the save, and does not send the model back to the list", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes, save it" })),
+        calls(toolUse("open_contacts", { say: SAY }), toolUse("start_new_contact", { say: SAY })),
+        replies("Who is next?"),
+      );
+      const { page, crm, say, requestNumber } = await openCall(model, {
+        agentTiming: { actionReportMs: 50 },
+      });
+      withAnnaOnTheForm(crm);
+      crm.storeMs = 300;
+      say("That's everything");
+      await page.sentence(3);
+      await wait(10);
+      say("Yes, save it");
+      await until(() => crm.actions.includes("save"));
+
+      say("And add another contact");
+      await requestNumber(4);
+
+      const late = textOf(lastMessage(model.requests[3]));
+      expect(crm.page).toBe("create");
+      expect(late).toContain(crm.saved[0]?.id);
+      expect(late).not.toContain("open_contacts");
+    });
+  });
+
   describe("when the CRM stores the phone differently from the form", () => {
     it("then the model gets both values, and is told something else than after a save that matches", async () => {
       const typed = "050 123 45 67";

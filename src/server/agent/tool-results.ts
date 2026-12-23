@@ -140,15 +140,25 @@ export function describeContacts(contacts: ContactSummary[], total: number): Too
 const RECORD_SHOWN =
   "The save took the browser to the saved record, so it needs no open_record: do not offer to open it. From there another contact starts with open_contacts.";
 
-/** `askedAnyway`: the server told the user of the similar contact and asked its save question. */
-export function describeSave(outcome: SaveOutcome, askedAnyway = false): ToolOutcome {
+interface SaveContext {
+  /** The server told the user of the similar contact and asked its save question. */
+  askedAnyway?: boolean;
+  /** The result reaches the model after later actions, which may have moved the browser on. */
+  late?: boolean;
+}
+
+export function describeSave(
+  outcome: SaveOutcome,
+  { askedAnyway = false, late = false }: SaveContext = {},
+): ToolOutcome {
   if (outcome.ok) {
     const differs = outcome.differences.length > 0;
     const note = differs
       ? "Some values were stored differently from the form: tell the user the stored values."
       : "The stored values match the form.";
+    const told = late ? note : `${note} ${RECORD_SHOWN}`;
     return {
-      text: withData(`Saved. ${note} ${RECORD_SHOWN} The stored record:`, {
+      text: withData(`Saved. ${told} The stored record:`, {
         id: outcome.id,
         stored: filledOf(outcome.stored),
         differences: outcome.differences,
