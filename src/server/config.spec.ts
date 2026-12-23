@@ -25,6 +25,7 @@ describe("loadConfig", () => {
     expect(config.port).toBe(3000);
     expect(config.model).toBe("claude-opus-5-5");
     expect(config.geminiModel).toBe("gemini-3.5-flash-lite");
+    expect(config.geminiThinkingLevel).toBe("minimal");
     expect(config.geminiTranscribeModel).toBe("gemini-transcribe-1");
     expect(config.effort).toBe("low");
     expect(config.maxTokens).toBe(16_000);
@@ -98,6 +99,7 @@ describe("loadConfig", () => {
   it("names the variable that does not parse", () => {
     expect(refused({ PORT: "eighty" })).toEqual(["PORT"]);
     expect(refused({ CLAUDE_EFFORT: "extreme" })).toEqual(["CLAUDE_EFFORT"]);
+    expect(refused({ GEMINI_THINKING_LEVEL: "MINIMAL" })).toEqual(["GEMINI_THINKING_LEVEL"]);
   });
 
   it("adds the closing slash the driver's addresses rely on", () => {

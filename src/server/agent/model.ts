@@ -33,6 +33,12 @@ export interface ModelRequest {
    * failed after it started is billed for them, though it never returns a reply.
    */
   tokensSoFar(): number;
+  /**
+   * What made the user wait, for the log: new tries after a failed one, and thinking. Known for a
+   * request that was stopped or failed too. Only Gemini tells. The thinking is `undefined` until
+   * the API reported it, which it does only with a piece of the reply.
+   */
+  effortSoFar?(): { retries: number; thinkingTokens: number | undefined };
 }
 
 export interface Model {

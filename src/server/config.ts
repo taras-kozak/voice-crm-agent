@@ -21,6 +21,7 @@ const environmentSchema = z.object({
   // Adaptive thinking shares this limit with the reply; a turn that thinks past it is discarded.
   CLAUDE_MAX_TOKENS: integer(16_000, 1024, 64_000),
   GEMINI_MODEL: z.string().default("gemini-3.5-flash-lite"),
+  GEMINI_THINKING_LEVEL: z.enum(["minimal", "low", "medium", "high"]).default("minimal"),
   GEMINI_TRANSCRIBE_MODEL: z.string().default("gemini-transcribe-1"),
   ALLOWED_ORIGINS: z.string().optional(),
   ACCESS_CODE: z
@@ -47,6 +48,7 @@ export interface Config {
   effort: "low" | "medium" | "high" | "xhigh" | "max";
   maxTokens: number;
   geminiModel: string;
+  geminiThinkingLevel: "minimal" | "low" | "medium" | "high";
   geminiTranscribeModel: string;
   allowedOrigins: string[];
   accessCode: string | undefined;
@@ -134,6 +136,7 @@ export function loadConfig(environment: Record<string, string | undefined>): Con
     effort: values.CLAUDE_EFFORT,
     maxTokens: values.CLAUDE_MAX_TOKENS,
     geminiModel: values.GEMINI_MODEL,
+    geminiThinkingLevel: values.GEMINI_THINKING_LEVEL,
     geminiTranscribeModel: values.GEMINI_TRANSCRIBE_MODEL,
     allowedOrigins: parseOrigins(values.ALLOWED_ORIGINS, values.PORT),
     accessCode: values.ACCESS_CODE,

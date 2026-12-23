@@ -46,7 +46,12 @@ const chunkSchema = z.object({
     )
     .optional(),
   promptFeedback: z.object({ blockReason: z.string().optional() }).optional(),
-  usageMetadata: z.object({ totalTokenCount: z.number().optional() }).optional(),
+  usageMetadata: z
+    .object({
+      totalTokenCount: z.number().optional(),
+      thoughtsTokenCount: z.number().optional(),
+    })
+    .optional(),
 });
 
 export type GeminiChunk = z.infer<typeof chunkSchema>;
@@ -88,7 +93,13 @@ async function send(url: string, key: string, init: RequestInit): Promise<Respon
 }
 
 /** Tries again while the API is overloaded, and once when the connection failed before an answer. */
-async function sendPatiently(url: string, key: string, init: RequestInit, signal: AbortSignal) {
+async function sendPatiently(
+  url: string,
+  key: string,
+  init: RequestInit,
+  signal: AbortSignal,
+  onRetry: () => void,
+) {
   let lostConnection = false;
   for (const pause of RETRY_PAUSES_MS) {
     try {
@@ -102,6 +113,7 @@ async function sendPatiently(url: string, key: string, init: RequestInit, signal
       lostConnection ||= !answered;
     }
     await sleep(pause, undefined, { signal });
+    onRetry();
   }
   return send(url, key, { ...init, signal });
 }
@@ -136,6 +148,7 @@ async function* events(body: ReadableStream<Uint8Array>): AsyncGenerator<string>
 export async function* streamGemini(
   request: { apiUrl: string; key: string; model: string; body: object },
   signal: AbortSignal,
+  onRetry: () => void,
 ): AsyncGenerator<GeminiChunk> {
   const { apiUrl, key, model, body } = request;
   const response = await sendPatiently(
@@ -143,6 +156,7 @@ export async function* streamGemini(
     key,
     { method: "POST", body: JSON.stringify(body) },
     signal,
+    onRetry,
   );
   if (response.body === null) {
     return;
