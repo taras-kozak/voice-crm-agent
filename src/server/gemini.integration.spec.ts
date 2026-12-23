@@ -333,7 +333,8 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
 
       const logged = await loggedRequest(url);
 
-      expect(logged).toMatchObject({ outcome: "failed", retries: 3, thinkingTokens: 0 });
+      expect(logged).toMatchObject({ outcome: "failed", retries: 3 });
+      expect(logged?.["thinkingTokens"]).toBeUndefined();
       expect(logged?.["ms"]).toBeGreaterThanOrEqual(4900);
     }, 15_000);
   });
@@ -345,6 +346,9 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       const logged = await loggedRequest(url, () => requests.length === 2);
 
       expect(logged).toMatchObject({ outcome: "stopped", retries: 1 });
+      // One pause, less what a timer may be early.
+      expect(logged?.["ms"]).toBeGreaterThanOrEqual(400);
+      expect(logged?.["thinkingTokens"]).toBeUndefined();
     });
   });
 });
