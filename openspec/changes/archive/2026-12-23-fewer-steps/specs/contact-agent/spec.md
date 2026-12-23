@@ -75,7 +75,7 @@ Neither `fill_form` nor `start_new_contact` SHALL type an email address when no 
 
 ### Requirement: Interruption before and after Save
 
-The agent SHALL cancel a save when the interruption arrives before the driver clicks Save, and SHALL let a save finish once Save was clicked. When Save was clicked and the CRM did not confirm the save, the `tool_result` SHALL say that the contact may be saved and must not be saved again, and nothing SHALL tell the user it was not saved. As soon as the CRM confirmed a save, the server SHALL tell the user itself that the contact is saved, by the stored name, without waiting for the model, and the `tool_result` SHALL say that they were told. After a save the agent SHALL NOT claim it can change the saved record; this change has no edit action. The CRM shows the new record by itself after a save: the `tool_result` SHALL say so and that another contact starts with `start_new_contact`, and the agent SHALL ask whether to add another contact, and offer neither to open that record nor to edit it.
+The agent SHALL cancel a save when the interruption arrives before the driver clicks Save, and SHALL let a save finish once Save was clicked. When Save was clicked and the CRM did not confirm the save, the `tool_result` SHALL say that the contact may be saved and must not be saved again, and nothing SHALL tell the user it was not saved. As soon as the CRM confirmed a save, the server SHALL tell the user itself that the contact is saved, by the stored name, without waiting for the model, and the `tool_result` SHALL say that they were told. When that sentence was cut off, the next request SHALL tell the model that the user may not know of the save yet. The page SHALL show the save before that sentence. When the user interrupted before that sentence began, the server SHALL NOT speak it: the `tool_result`, or the later note of a save that did not report in time, SHALL NOT say that they were told, and the agent tells them. After a save the agent SHALL NOT claim it can change the saved record; this change has no edit action. The CRM shows the new record by itself after a save: the `tool_result` SHALL say so and that another contact starts with `start_new_contact`, unless it arrives late, as a note, since later actions may have moved the browser on, and the agent SHALL ask whether to add another contact, and offer neither to open that record nor to edit it.
 
 #### Scenario: Interrupted before the click
 
@@ -91,6 +91,21 @@ The agent SHALL cancel a save when the interruption arrives before the driver cl
 
 - **WHEN** the CRM confirmed the save and the model takes seconds to reply
 - **THEN** the user has already heard that the contact is saved, and the model's reply does not have to say it
+
+#### Scenario: News of the save cut off
+
+- **WHEN** the user interrupts the sentence that the contact is saved before its end
+- **THEN** the next request says that they may not know it, so the agent tells them
+
+#### Scenario: The question after a save
+
+- **WHEN** a contact was saved
+- **THEN** the `tool_result` says the browser is at the saved record, and the agent asks whether to add another contact without offering to open or edit that record
+
+#### Scenario: A save that reports late
+
+- **WHEN** the user interrupts after Save was clicked, the save does not report in time, and its result arrives after a new form was opened
+- **THEN** the note tells of the save and the stored values, and does not say where the next contact starts
 
 #### Scenario: Another contact after a save
 

@@ -180,7 +180,7 @@ When an access code is configured, the server MUST start a call only for a `star
 
 ### Requirement: Limits on sessions and cost
 
-The server SHALL cap concurrent calls, end a call after an idle period and after a maximum duration, cap the number of agent turns per call, and stop starting agent turns on the server's credential once the day's token budget is spent. When a limit ends a call, the agent SHALL say so and say whether the contact was saved, after waiting up to 5 seconds for a save that was already clicked; a save still running after that wait is told as one whose outcome could not be confirmed. The budget SHALL count every request made with the server's credential: one stopped by an interruption or failed counts with the tokens it used before it stopped, and one the server-side fallback served counts every model that ran. The server SHALL keep passing the page's speech reports and frame confirmations while the goodbye is spoken, and SHALL close the session once the goodbye was spoken or after 12 seconds.
+The server SHALL cap concurrent calls, end a call after an idle period and after a maximum duration, cap the number of agent turns per call, and stop starting agent turns on the server's credential once the day's token budget is spent. When a limit ends a call, the agent SHALL say so and say whether the contact was saved, after waiting up to 5 seconds for a save that was already clicked; a save still running after that wait is told as one whose outcome could not be confirmed. The budget SHALL count every request made with the server's credential: one stopped by an interruption or failed counts with the tokens it used before it stopped. The server SHALL keep passing the page's speech reports and frame confirmations while the goodbye is spoken, and SHALL close the session once the goodbye was spoken or after 12 seconds.
 
 #### Scenario: Capacity reached
 
@@ -310,7 +310,7 @@ The server SHALL accept in `start_call` an optional Gemini API key, and SHALL us
 
 ### Requirement: Calls on the server's Gemini key
 
-When `GEMINI_API_KEY` is set, a call that carries no key SHALL run on that key, for the agent and for writing speech down. Its tokens SHALL count against the daily token budget, those for writing speech down included: as many as the API reports, or 32 for each second of audio when it reports none. A request to write speech down that the API refused counts nothing. A spent budget SHALL refuse such a call before the key is checked, and SHALL stop writing speech down in a call that is open. The server SHALL check the key before it starts the browser, as it checks a visitor's: when Google refuses it, the server SHALL log so and answer `key_required`; when Google cannot be reached, it SHALL answer `error`. A visitor's key SHALL be used instead of the server's when `start_call` carries one. The server MUST NOT send its key to the page or write it to a log. The deploy SHALL pass the key from the `demo` environment's secret of the same name.
+When `GEMINI_API_KEY` is set, a call that carries no key SHALL run on that key, for the agent and for writing speech down. Its tokens SHALL count against the daily token budget, those for writing speech down included: as many as the API reports, or 32 for each second of audio when it reports none. A request to write speech down that the API refused counts nothing. A spent budget SHALL refuse such a call before the key is checked, and SHALL stop writing speech down in a call that is open. The server SHALL check the key before it starts the browser, as it checks a visitor's: when Google refuses it, the server SHALL log so and answer `key_required`; when Google cannot be reached, it SHALL answer `error`. A visitor's key SHALL be used instead of the server's when `start_call` carries one. The server MUST NOT send its key to the page, write it to a log, or pass it to the browser it starts. The deploy SHALL pass the key from the `demo` environment's secret of the same name.
 
 #### Scenario: Call without a key
 
@@ -326,6 +326,11 @@ When `GEMINI_API_KEY` is set, a call that carries no key SHALL run on that key, 
 
 - **WHEN** Google refuses the server's key
 - **THEN** the page receives `key_required`, no browser is started, and the log holds the refusal without the key
+
+#### Scenario: Browser without the key
+
+- **WHEN** the server starts Chromium
+- **THEN** Chromium's environment holds neither the server's model credentials nor the access code
 
 #### Scenario: Budget spent by speech
 

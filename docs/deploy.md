@@ -92,6 +92,10 @@ reviewers' link talks on it. A secret reaches the server with the next deploy: a
 `gh workflow run deploy.yml`. On Gemini's free tier Google may read what is sent, and its terms ask
 for a paid key when people in the EEA, Switzerland or the UK use the demo.
 
+A demo that ran on `ANTHROPIC_API_KEY` needs `GEMINI_API_KEY` set before it deploys this version. The
+old secret is no longer read: without the new one the deploy still succeeds, and a call opens only on the
+visitor's own key. The old secret can be deleted.
+
 Because the environment accepts deploys from `main` only, a workflow on another branch cannot
 read its secrets.
 
