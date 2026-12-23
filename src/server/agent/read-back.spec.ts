@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import { CONTACT_FIELDS, type ContactField, type ContactSnapshot } from "../crm/types.ts";
-import { isEmptyForm, readBackSentence } from "./read-back.ts";
+import {
+  changesSentence,
+  CLOSED_FORM_ACTION,
+  FILLED_ACTION,
+  isEmptyForm,
+  isFormOpenAfter,
+  OPENED_FORM_ACTION,
+  readBackSentence,
+  SAVED_ACTION,
+} from "./read-back.ts";
 
 function form(fields: Partial<Record<ContactField, string>>, accounts: string[] = []) {
   const empty = Object.fromEntries(CONTACT_FIELDS.map((field) => [field, ""])) as Record<
@@ -18,6 +27,41 @@ describe("isEmptyForm", () => {
     { holds: "only an account", snapshot: form({}, ["Stratabiz"]), empty: false },
   ])("is $empty for a form that holds $holds", ({ snapshot, empty }) => {
     expect(isEmptyForm(snapshot)).toBe(empty);
+  });
+});
+
+describe("changesSentence", () => {
+  const heard = form({ firstName: "Anna", lastName: "Kovalenko", addressCity: "Lviv" }, ["Acme"]);
+
+  it("says only the values that differ from the form the user heard", () => {
+    const now = form({ firstName: "Hanna", lastName: "Kovalenko", addressCity: "Lviv" }, [
+      "Norwind",
+    ]);
+
+    const sentence = changesSentence(now, heard);
+
+    expect(sentence).toContain("Hanna");
+    expect(sentence).toContain("Norwind");
+    expect(sentence).not.toContain("Kovalenko");
+    expect(sentence).not.toContain("Lviv");
+  });
+
+  it("names a field that was emptied", () => {
+    const now = form({ firstName: "Anna", lastName: "Kovalenko" }, ["Acme"]);
+
+    expect(changesSentence(now, heard)).toContain("City");
+  });
+
+  it("says nothing when nothing changed", () => {
+    expect(changesSentence(heard, heard)).toBeUndefined();
+  });
+
+  it("leaves a form in which every value is new to the whole read-back", () => {
+    const now = form({ firstName: "Olha", lastName: "Testenko" });
+
+    expect(changesSentence(now, form({ firstName: "Anna", lastName: "Kovalenko" }))).toBe(
+      undefined,
+    );
   });
 });
 
@@ -104,5 +148,18 @@ describe("readBackSentence", () => {
 
     expect(sentence).toMatch(/\w.*\.$/u);
     expect(sentence).not.toBe(readBackSentence(form({ lastName: "Kovalenko" })));
+  });
+});
+
+describe("isFormOpenAfter", () => {
+  it.each([
+    [OPENED_FORM_ACTION, false, true],
+    [`${FILLED_ACTION} first name`, false, true],
+    [SAVED_ACTION, true, false],
+    [CLOSED_FORM_ACTION, true, false],
+    ["Opened the record", false, false],
+    ["Linked the account Testenko Ltd", true, true],
+  ])("after %j with an open form: %j, tells %j", (action, isOpen, expected) => {
+    expect(isFormOpenAfter(action, isOpen)).toBe(expected);
   });
 });

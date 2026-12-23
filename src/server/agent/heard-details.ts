@@ -48,16 +48,22 @@ function holdsAddress(said: string): boolean {
   return WHOLE_ADDRESS.test(said) || (ADDRESS_SIGN.test(said) && !UNFINISHED_ADDRESS.test(said));
 }
 
-/** Words that say nothing about a value. Any other can be a value, or name one. */
-const SMALL_TALK = new Set(
-  (
-    "a absolutely agree agreed ahead all alright and can confirm confirmed contact continue cool " +
-    "correct could course create definitely do everything fine for go good great her him hmm hold " +
-    "i is it its just later let lets like looks may me moment nice now of oh ok okay on one open " +
-    "perfect please proceed record right save sec second shall should show so sounds sure thank " +
-    "thanks that thats the then this to uh um very want well would yeah yep yes yet you yup"
+/** Words of agreement, courtesy and a request to save: none is a value, or names one. */
+export const AGREEING_WORDS: readonly string[] = (
+  "a absolutely agree agreed ahead all already alright and can checked confirm confirmed contact " +
+  "correct could course create definitely done everything filled fine for go good great i id is it " +
+  "its ive just let lets like looks may me nice now of okay on perfect please proceed ready record " +
+  "right save seen so sounds sure thank thanks that thats the then this to very want well would " +
+  "yeah yep yes you yup"
+).split(" ");
+/** These say nothing about a value either, but can hold up a save. */
+const SMALL_TALK = new Set([
+  ...AGREEING_WORDS,
+  ...(
+    "continue cool do her him hmm hold later moment oh ok one open sec second shall should show " +
+    "uh um yet"
   ).split(" "),
-);
+]);
 /** "Correct it", "please correct": the user asks for a change. "That's correct" does not. */
 const ASKS_TO_CORRECT =
   /\b(?:please|to|you|we|i|me|us|lets|can|could|should|shall|may) correct\b|\bcorrect (?:it|this|that|the)\b/u;

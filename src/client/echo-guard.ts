@@ -1,7 +1,9 @@
 // Decides whether a recognition result is the agent's own voice coming back through the
 // microphone. Browser speech recognition has no echo cancellation, so on speakers the
 // recognizer hears the agent too.
-import { permits } from "../server/agent/save-gate.ts";
+import { SAVE_QUESTION } from "../server/agent/read-back.ts";
+import { asksToSave, permits, SOUNDS_LIKE_SHALL_I } from "../server/agent/save-gate.ts";
+import { changesBetween } from "./taken-words.ts";
 
 /** "Mostly": at least this share of the words. */
 const MOSTLY = 0.7;
@@ -36,6 +38,9 @@ const ANSWER_WORDS = new Set([
   "forget",
   "later",
 ]);
+
+/** Those of them that agree. */
+const YES_WORDS = new Set(["yes", "yeah", "yep", "sure", "okay", "ok"]);
 
 /** Those of them that take a permission back. */
 const REFUSALS = new Set([
@@ -75,6 +80,14 @@ const IS_NUMBER = /^(?:[+(]?\d[\d()./-]*[.,;:!?]*|-)$/;
 const ECHO_START_WORDS = 3;
 /** The recognizer can miss or invent this many words before the echo it hears. */
 const MISHEARD_AT_START = 1;
+/** At most this share of the letters differs when a name of the agent's comes back misheard. */
+const MISHEARD = 0.45;
+/** Shorter words are too much alike. */
+const MISHEARD_LETTERS = 4;
+/** Before a "yes" this many words as the agent said them are enough: who agrees corrects nothing. */
+const MISHEARD_BEFORE_YES = 2;
+/** With one of these among them it takes more: "last name Testenka, yes" corrects and agrees. */
+const LABELS = new Set(["name", "email", "phone", "city", "account"]);
 /** Fewer words than this beside the agent's own can be its voice, misheard. */
 const USER_WORDS = 2;
 const SHORT_ANSWER_WORDS = 2;
@@ -105,21 +118,185 @@ export interface AgentSpeech {
 }
 
 function wordsOf(text: string): string[] {
-  return text
-    .toLowerCase()
-    .replaceAll("’", "'")
-    .replaceAll(/[^\p{L}\p{N}\s']/gu, " ")
-    .split(/\s+/)
-    .filter((word) => word !== "")
-    .flatMap((word) => SHORT_FORMS.get(word) ?? [word]);
+  return (
+    text
+      .toLowerCase()
+      .replaceAll("’", "'")
+      .replaceAll(/[^\p{L}\p{N}\s']/gu, " ")
+      .split(/\s+/)
+      // "anna at example dot com" is how the voice says an address that is written with signs.
+      .filter((word) => word !== "" && word !== "at" && word !== "dot")
+      .flatMap((word) => SHORT_FORMS.get(word) ?? [word])
+  );
 }
 
 /** The sentence as far as the voice can have got with it. */
 function wholeWordsOf(sentence: EndedSentence): string[] {
-  const spoken = wordsOf(sentence.text);
-  return sentence.whole === undefined
-    ? spoken
-    : wordsOf(sentence.whole).slice(0, spoken.length + UNREPORTED_WORDS);
+  if (sentence.whole === undefined) {
+    return wordsOf(sentence.text);
+  }
+  // Counted as the voice does: an address is one word.
+  const spoken = tokensOf(sentence.text).length;
+  return wordsOf(
+    tokensOf(sentence.whole)
+      .slice(0, spoken + UNREPORTED_WORDS)
+      .join(" "),
+  );
+}
+
+/** Whether the last thing the agent said is a question: a "yes" to it can save. */
+function isAsking(agent: AgentSpeech): boolean {
+  const last = agent.speaking ?? agent.ended.at(-1)?.whole ?? agent.ended.at(-1)?.text;
+  return last?.trimEnd().endsWith("?") === true;
+}
+
+/** Whether the recognizer can have written the agent's word as this one. */
+function isMisheard(word: string, said: string): boolean {
+  const letters = Math.max(word.length, said.length);
+  return (
+    Math.min(word.length, said.length) >= MISHEARD_LETTERS &&
+    !/\d/.test(word + said) &&
+    !ANSWER_WORDS.has(word) &&
+    !ANSWER_WORDS.has(said) &&
+    changesBetween(word, said) <= letters * MISHEARD
+  );
+}
+
+/**
+ * The words with the agent's own put back as it said them: "first name Tishiana last name Testenko
+ * email" after "First name: Tetiana. Last name: Testenko. Email". Only in a piece of what the agent
+ * said that holds several words in a row as it said them: a name alone, or each after its label, can
+ * be the user's correction.
+ */
+function asSaid(words: string[], agent: AgentSpeech): string[] {
+  const said = sentencesOf(agent).flat();
+  const result = openingAsSaid(words, agent);
+  const agrees = (index: number, other: string | undefined) => {
+    const word = words[index];
+    return word !== undefined && other !== undefined && (word === other || isMisheard(word, other));
+  };
+  for (let shift = 1 - words.length; shift < said.length; shift += 1) {
+    let start = Math.max(0, -shift);
+    for (let end = start; end <= words.length; end += 1) {
+      if (agrees(end, said[end + shift])) {
+        continue;
+      }
+      const piece = said.slice(start + shift, end + shift);
+      if (isPieceOfAgent(words.slice(start, end), piece, words[end], agent)) {
+        result.splice(start, piece.length, ...piece);
+      }
+      start = end + 1;
+    }
+  }
+  return result;
+}
+
+function isPieceOfAgent(
+  heard: string[],
+  said: string[],
+  next: string | undefined,
+  agent: AgentSpeech,
+): boolean {
+  if (repeatsPieceOf(said, heard)) {
+    return true;
+  }
+  const exact = heard.filter((word, index) => word === said[index]).length;
+  const enough = said.some((word) => LABELS.has(word)) ? ECHO_RUN_WORDS : MISHEARD_BEFORE_YES;
+  return next !== undefined && YES_WORDS.has(next) && !isAsking(agent) && exact >= enough;
+}
+
+/** How the agent opens a sentence about its own work. No correction of the user begins like that. */
+const AGENT_OPENING = /^(?:i (?:am|have|will|can)|here is) /;
+const OPENING_WORDS = 3;
+const REQUEST_OPENINGS = new Set(["add", "hold", "call"]);
+/** The user can begin a request or a correction where the name would come: these are no names. */
+const NEVER_A_NAME = new Set([
+  ...ANSWER_WORDS,
+  ...LABELS,
+  ...REQUEST_OPENINGS,
+  ..."please create save change correct can could you i it".split(" "),
+]);
+
+/**
+ * The names, addresses and numbers in the agent's sentences: words the recognizer can write as any
+ * others ("cherry cossack" for "Yaroslav Kozlenko").
+ */
+function valuesIn(agent: AgentSpeech): Set<string> {
+  const texts = [
+    ...agent.ended.map(({ text, whole }) => whole ?? text),
+    ...(agent.speaking === undefined ? [] : [agent.speaking]),
+  ];
+  return new Set(texts.flatMap(valuesOf));
+}
+
+function valuesOf(text: string): string[] {
+  const tokens = text.split(/\s+/).filter((token) => token !== "");
+  const isCapital = (token = "") => /^\p{Lu}/u.test(token) && !/^I\b/.test(token);
+  const isInside = (index: number) => !/[.?!]$/.test(tokens[index - 1] ?? ".");
+  return tokens
+    .filter(
+      (token, index) =>
+        /[@\d]/.test(token) ||
+        // "Last name: de Witt": what follows a label is a value, also without a capital.
+        tokens[index - 1]?.endsWith(":") === true ||
+        // A sentence begins with a capital too: its first word is a name when another one follows.
+        (isCapital(token) &&
+          (isInside(index) || (isCapital(tokens[index + 1]) && isInside(index + 1)))),
+    )
+    .flatMap(wordsOf);
+}
+
+/** The same for a sentence about the agent's work: whatever stands in a name's place is the name. */
+function openingAsSaid(words: string[], agent: AgentSpeech): string[] {
+  const result = [...words];
+  const values = valuesIn(agent);
+  const agrees = (word = "", other = "") => word === other || isMisheard(word, other);
+  const openings = sentencesOf(agent).filter((said) => AGENT_OPENING.test(`${said.join(" ")} `));
+  for (const said of openings) {
+    const start = words.findIndex((_, index) =>
+      said.slice(0, OPENING_WORDS).every((word, offset) => agrees(words[index + offset], word)),
+    );
+    if (start === -1) {
+      continue;
+    }
+    for (const [offset, word] of said.entries()) {
+      const heard = words[start + offset];
+      if (
+        heard === undefined ||
+        (!agrees(heard, word) && (!values.has(word) || NEVER_A_NAME.has(heard)))
+      ) {
+        break;
+      }
+      result[start + offset] = word;
+    }
+  }
+  return result;
+}
+
+/**
+ * How many words the agent cannot have said. A word in the place of a name does not count: it
+ * follows the agent's words as the name does, or opens the sentence.
+ */
+function countUnfamiliar(words: string[], agent: AgentSpeech): number {
+  const values = valuesIn(agent);
+  const sentences = sentencesOf(agent);
+  const said = sentences.flat();
+  let count = 0;
+  /** Where the next word would stand in what the agent said. */
+  let next = sentences.map((_, index) => sentences.slice(0, index).flat().length);
+  for (const word of words) {
+    let places = [...said.keys()].filter(
+      (index) => word === said[index] || isMisheard(word, said[index] ?? ""),
+    );
+    if (places.length === 0) {
+      places = next.filter((index) => values.has(said[index] ?? ""));
+    }
+    if (places.length === 0) {
+      count += 1;
+    }
+    next = places.map((index) => index + 1);
+  }
+  return count;
 }
 
 /** Whether no voice of the agent could be heard when the words were: they are the user's. */
@@ -286,29 +463,69 @@ export function userWords(result: string, agent: AgentSpeech): string {
   const sentences = sentencesOf(agent);
   const tokens = result.split(/\s+/).filter((token) => token !== "");
   const heard = tokens.flatMap((token, index) => wordsOf(token).map((word) => ({ word, index })));
-  const words = heard.map(({ word }) => word);
+  const written = heard.map(({ word }) => word);
+  const words = asSaid(written, agent);
   // The user's own answer ends the echo: "no, shall I create this contact" begins with their "no".
   const answer = ownAnswerAt(words, agent);
   const before = answer === -1 ? words : words.slice(0, answer);
+  const said = sentences.flat();
+  const agreesAfterEcho =
+    YES_WORDS.has(words[answer] ?? "") &&
+    endsInPieceOf(said, before) &&
+    // After a question, a word the agent did not say can be a correction.
+    (isAsking(agent) && !holdsFrame(before) ? standsIn(before, said) : mostlyIn(before, said));
   const start = longestEchoStart(before, sentences);
-  const cut = start?.length ?? 0;
+  const cut = agreesAfterEcho ? answer : (start?.length ?? 0);
   const lastCut = heard[cut - 1];
   if (start === undefined || lastCut === undefined || cut === words.length) {
     return whole;
   }
   const echo = words.slice(0, cut);
-  if (agent.speaking === undefined && last !== undefined && !mostlyIn(wordsOf(last.text), echo)) {
+  if (
+    !agreesAfterEcho &&
+    agent.speaking === undefined &&
+    last !== undefined &&
+    !mostlyIn(wordsOf(last.text), echo)
+  ) {
     return whole;
   }
   // The rest can be made of the agent's words too ("create a contact" after "I can create a
   // contact for you"). It is the user's when the sentence was heard to its last word before it.
   const heardToTheEnd = agent.speaking === undefined && lastCut.word === sentences.at(-1)?.at(-1);
-  if (whole === "" && !heardToTheEnd) {
+  const rest = tokens.slice(restStart(tokens, lastCut.index, heard[cut]?.index, start)).join(" ");
+  if (whole === "" && !heardToTheEnd && !beginsOwnRequest(rest, echo, agent)) {
     return "";
   }
-  const said = sentences.flat();
-  const rest = tokens.slice(restStart(tokens, lastCut.index, heard[cut]?.index, start)).join(" ");
-  return permits(rest) && !standsIn(echo, said) ? result : rest;
+  if (!permits(rest) && !asksToSave(rest)) {
+    return rest;
+  }
+  // A name that was only close to the agent's can be a correction the save must not overtake.
+  const isMisspelled = echo.some((word, index) => word !== written[index]);
+  const canSave = asksToSave(rest) || isAsking(agent);
+  const isSure = standsIn(echo, said) && (!isMisspelled || !canSave || holdsFrame(echo));
+  return isSure ? rest : result;
+}
+
+/** Whether the last words before a "yes" are the agent's, wherever in its sentence they began. */
+function endsInPieceOf(said: string[], words: string[]): boolean {
+  return words.length >= ECHO_START_WORDS && standsIn(words.slice(-ECHO_START_WORDS), said);
+}
+
+/** Whether these words hold a part of a read-back that no user says: its opening or its question. */
+function holdsFrame(words: string[]): boolean {
+  return (
+    standsIn(["here", "is", "what"], words) ||
+    standsIn(wordsOf(SAVE_QUESTION).slice(-ECHO_RUN_WORDS), words)
+  );
+}
+
+/** Whether no word of the user's can be among these: a name close to the agent's can be theirs. */
+export function isSurelyEcho(text: string, agent: AgentSpeech): boolean {
+  const words = wordsOf(text);
+  return (
+    holdsFrame(words) ||
+    (words.length >= ECHO_RUN_WORDS && standsIn(words, sentencesOf(agent).flat()))
+  );
 }
 
 /** Whether these words stand together in the agent's. */
@@ -358,9 +575,14 @@ export function userWordsBegunInSilence(text: string, known: number, agent: Agen
   if (!beginsAsEcho(rest, agent)) {
     return text;
   }
-  const words = [...tokens.slice(0, known), ...tokensOf(userWords(rest, agent))].join(" ");
-  // The Save check has to see what came with the permission: it can be a correction.
-  return permits(words) ? text : words;
+  const own = tokensOf(userWords(rest, agent));
+  const words = [...tokens.slice(0, known), ...own].join(" ");
+  const echo = wordsOf(tokens.slice(known, tokens.length - own.length).join(" "));
+  // The Save check has to see what came with the permission: it can be a correction. A request to
+  // create is often what the agent repeats, so there its exact words are cut.
+  const canCorrect =
+    permits(words) || (asksToSave(words) && !standsIn(echo, sentencesOf(agent).flat()));
+  return canCorrect ? text : words;
 }
 
 /**
@@ -368,7 +590,7 @@ export function userWordsBegunInSilence(text: string, known: number, agent: Agen
  * the browser heard, so it can open with the end of the agent's sentence, which `userWords` keeps
  * as a correction. The browser's own version tells the two apart: it did not hear those words.
  * The browser's version is used when only it holds a refusal, or when only permission to save is
- * left and the recording lost words or a question mark: "don't save it" must not become "save it".
+ * left, or a request to save, and the recording lost words or a question mark: "don't save it" must not become "save it".
  * `known` is how many of the first words the browser heard before the agent's voice: the recording
  * begins with them too, though it can hold a few words more for them.
  */
@@ -383,10 +605,27 @@ export function userWordsRecorded(
       ? withoutLeadIn(userWords(recorded, agent), browserHeard, agent)
       : withoutEchoAfter(recorded, browserHeard, agent, known);
   const refusalLost = refuses(browserHeard) && !refuses(text);
-  const wordsLost = wordsOf(text).length < wordsOf(browserHeard).length;
+  const wordsLost =
+    wordsOf(text).length < wordsOf(withoutOpening(browserHeard, agent, known)).length;
   const doubtLost = wordsLost || browserHeard.includes("?");
-  const onlyPermissionLeft = doubtLost && permits(text) && !permits(browserHeard);
+  const onlyPermissionLeft = doubtLost && canSave(text) && !canSave(browserHeard);
   return refusalLost || onlyPermissionLeft ? browserHeard : text;
+}
+
+/**
+ * The browser's words without the first one or two of a sentence of the agent after the known ones:
+ * they are too few to be cut as an echo, and the recording did not lose them.
+ */
+function withoutOpening(browserHeard: string, agent: AgentSpeech, known: number): string {
+  const tokens = tokensOf(browserHeard);
+  const rest = wordsOf(tokens.slice(known).join(" "));
+  // What the agent had said before the known words cannot follow them.
+  const since = { ...agent, ended: agent.ended.filter(({ agoMs }) => agoMs === 0) };
+  const isOpening =
+    known > 0 &&
+    rest.length < ECHO_START_WORDS &&
+    sentencesOf(since).some((said) => rest.every((word, index) => word === said[index]));
+  return isOpening ? tokens.slice(0, known).join(" ") : browserHeard;
 }
 
 /**
@@ -420,6 +659,11 @@ function echoAfter(recorded: string, known: number, agent: AgentSpeech): number 
   return tokens.length;
 }
 
+/** Whether these words alone can save. */
+function canSave(text: string): boolean {
+  return permits(text) || asksToSave(text);
+}
+
 /** Whether the words hold a "no" of any kind. */
 export function refuses(text: string): boolean {
   return wordsOf(text).some((word) => REFUSALS.has(word) || word.endsWith("n't"));
@@ -431,7 +675,10 @@ function withoutLeadIn(text: string, browserHeard: string, agent: AgentSpeech): 
   const said = [...recordedToo.flatMap(wholeWordsOf), ...wordsOf(agent.speaking ?? "")];
   const tokens = tokensOf(text);
   let cut = 0;
-  while (cut < tokens.length && standsIn(wordsOf(tokens.slice(0, cut + 1).join(" ")), said)) {
+  while (
+    cut < tokens.length &&
+    standsIn(asSaid(wordsOf(tokens.slice(0, cut + 1).join(" ")), agent), said)
+  ) {
     cut += 1;
   }
   const leadIn = wordsOf(tokens.slice(0, cut).join(" "));
@@ -443,6 +690,71 @@ function withoutLeadIn(text: string, browserHeard: string, agent: AgentSpeech): 
     return text;
   }
   return tokens.slice(cut).join(" ");
+}
+
+/**
+ * The text without the start of what the agent went on to say: a recording made while the agent
+ * speaks on can end with its next sentence.
+ */
+export function withoutNextSentences(text: string, next: readonly string[]): string {
+  const tokens = text.split(/\s+/).filter((token) => token !== "");
+  const said = next.flatMap(wordsOf);
+  const cut = tokens.findIndex((_, start) => {
+    const rest = wordsOf(tokens.slice(start).join(" "));
+    return (
+      rest.length >= USER_WORDS &&
+      rest.every((word, index) => word === said[index] || isMisheard(word, said[index] ?? ""))
+    );
+  });
+  return cut === -1 ? text : tokens.slice(0, cut).join(" ");
+}
+
+/**
+ * Whether the user asks for something in words close to the agent's question: "please create this
+ * contact" over "Shall I create this contact?", or "change the last name" over that name. The word
+ * the agent did not say tells them apart.
+ */
+function isOwnRequest(result: string, words: string[], agent: AgentSpeech): boolean {
+  const said = new Set(sentencesOf(agent).flat());
+  return (
+    ["please", "change"].some((word) => words.includes(word) && !said.has(word)) ||
+    (asksToSave(result) &&
+      words.some(
+        (word) => !said.has(word) && !(said.has("shall") && SOUNDS_LIKE_SHALL_I.has(word)),
+      ))
+  );
+}
+
+/** Whether words that no longer change hold a request that only the user can have made. */
+export function isRequestOfUser(result: string, agent: AgentSpeech): boolean {
+  return isOwnRequest(result, wordsOf(result), agent);
+}
+
+/**
+ * Whether the user began to ask for something right after the agent's words, in the same result:
+ * "create the contact", or "hold on" and "add a phone" in words the agent did not say.
+ */
+function beginsOwnRequest(rest: string, echo: string[], agent: AgentSpeech): boolean {
+  const words = wordsOf(rest);
+  const spoken = sentencesOf(agent).flat();
+  const said = new Set(spoken);
+  const values = valuesIn(agent);
+  // Where the agent's next word is a name, "save it" or "call is Nick" can be that name, misheard.
+  const [previous, before] = echo.slice(-2);
+  const places = [...spoken.keys()].filter((index) => spoken[index] === before);
+  // "Tetiana" stands in "tetiana@example.com" too: the word before it tells the two apart.
+  const exact = places.filter((index) => spoken[index - 1] === previous);
+  const isNamePlace = (exact.length > 0 ? exact : places).some((index) =>
+    values.has(spoken[index + 1] ?? ""),
+  );
+  if (isNamePlace && !(asksToSave(rest) && words.includes("contact"))) {
+    return false;
+  }
+  return (
+    (asksToSave(rest) && isOwnRequest(rest, words, agent)) ||
+    (REQUEST_OPENINGS.has(words[0] ?? "") &&
+      words.filter((word) => !said.has(word)).length >= USER_WORDS)
+  );
 }
 
 /** An answer too short to gain from a better recognizer: it goes to the agent at once. */
@@ -460,11 +772,11 @@ export function isShortAnswer(words: string): boolean {
  * the agent's own, misheard; an answer such as "no" or "stop" is never too short.
  */
 export function interruptsAgent(words: string, agent: AgentSpeech): boolean {
-  const sentences = sentencesOf(agent);
-  const said = new Set(sentences.flat());
   const own = wordsOf(words);
   return (
-    ownAnswerAt(own, agent) !== -1 || own.filter((word) => !said.has(word)).length >= USER_WORDS
+    ownAnswerAt(own, agent) !== -1 ||
+    (asksToSave(words) && isOwnRequest(words, own, agent)) ||
+    countUnfamiliar(own, agent) >= USER_WORDS
   );
 }
 
@@ -478,11 +790,11 @@ export function interruptsAgent(words: string, agent: AgentSpeech): boolean {
  * earlier one. A piece is enough: the recognizer can split a long read-back anywhere. A piece
  * of the sentence that has just ended is not: it can be the answer to a question with options.
  * It is one again when a later sentence was only shown: that one is what the user answers.
- * A result with an answer of the user's own in it (see `ownAnswerAt`) is never an echo: "yes
- * create this contact" over that very question.
+ * A result with an answer or a request of the user's own in it is never an echo: "yes create this
+ * contact" or "please create this contact" over that very question.
  */
 export function isEcho(result: string, agent: AgentSpeech): boolean {
-  const words = wordsOf(result);
+  const words = asSaid(wordsOf(result), agent);
   const spanned = agent.ended
     .filter((sentence) => sentence.agoMs <= ECHO_SPAN_MS)
     .map((sentence) => wordsOf(sentence.text));
@@ -490,7 +802,7 @@ export function isEcho(result: string, agent: AgentSpeech): boolean {
   const fresh = last !== undefined && last.agoMs <= ECHO_TAIL_MS ? last : undefined;
   const recent = fresh === undefined ? undefined : wordsOf(fresh.text);
   const recentWhole = fresh === undefined ? [] : wholeWordsOf(fresh);
-  if (ownAnswerAt(words, agent) !== -1) {
+  if (ownAnswerAt(words, agent) !== -1 || isOwnRequest(result, words, agent)) {
     return false;
   }
   if (agent.speaking !== undefined) {

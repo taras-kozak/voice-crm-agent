@@ -8,9 +8,22 @@ function afterReadBack(...said: string[]): SaveGateState {
   return {
     formVersion: 3,
     readBack: { formVersion: 3, userMessagesBefore: 1, agentSentencesBefore: 1 },
+    begun: undefined,
     userMessages: ["Create a contact called Anna Kovalenko", ...said],
     answersSaveQuestion: true,
-    agentSentences: [],
+    agentSentences: ["Hi!", "Here is what the form holds. Last name: Testenko.", SAVE_QUESTION],
+  };
+}
+
+/** A call in which the user said these things over the values, before any question. */
+function overValues(...said: string[]): SaveGateState {
+  const state = afterReadBack(...said);
+  return {
+    ...state,
+    begun: state.readBack,
+    readBack: undefined,
+    answersSaveQuestion: false,
+    agentSentences: state.agentSentences.slice(0, 2),
   };
 }
 
@@ -93,6 +106,7 @@ describe("checkSave", () => {
     const state: SaveGateState = {
       formVersion: 3,
       readBack: { formVersion: 3, userMessagesBefore: 2, agentSentencesBefore: 1 },
+      begun: undefined,
       userMessages: ["Create a contact", "Save it"],
       answersSaveQuestion: false,
       agentSentences: [],
@@ -150,7 +164,6 @@ describe("checkSave", () => {
 
   it.each([
     "Let's create a new contact",
-    "I want you to create a contact",
     "Okay, create a new contact",
     "Yes, make it",
     "Yes, add her",
@@ -185,7 +198,6 @@ describe("checkSave", () => {
     "Yes, what’s next",
     "Is the email correct",
     "Are you sure",
-    "Can you save it",
     "Should I save it",
     "Is that correct",
     "Is it all good",
@@ -216,12 +228,9 @@ describe("checkSave", () => {
     "Yes 👎",
     "Create this contact",
     "Create the contact",
-    "Create it",
-    "Create it now",
     "Create",
     "Add it",
     "Continue",
-    "Please create it",
     "Right, the contact",
     "Так, зберігай",
   ])("refuses %j, which is not a whole consent the check knows", (said) => {
@@ -328,6 +337,143 @@ describe("checkSave", () => {
     expect(reasonFor(afterReadBack(said), said)).toBe("allowed");
   });
 
+  describe("when the user asks for the save in their own words", () => {
+    it.each([
+      "Okay, you can create you please create the contact.",
+      "I already checked it. This is correct. Please create a contact.",
+      "Yes, and you can please create please create the contact.",
+      "Please create the contact. Please create the contact.",
+      "Please create it",
+      "Create it now",
+      "Can you save it",
+      "Can you please create the contact?",
+      "I want you to create a contact",
+      "Save it",
+    ])("allows %j over the values as well as after the question", (said) => {
+      expect(reasonFor(overValues(said), said)).toBe("allowed");
+      expect(reasonFor(afterReadBack(said), said)).toBe("allowed");
+      expect(reasonFor({ ...afterReadBack(said), answersSaveQuestion: false }, said)).toBe(
+        "allowed",
+      );
+    });
+
+    it.each([
+      "Please create the contact for Hanna",
+      "Please create the contact but change the email",
+      "Create a new contact",
+      "Please create the contact later",
+      "Do not create the contact",
+      "Should I save it",
+      "Can I save it",
+      "Is it all ready to save",
+      "So is this all right to save",
+      "Let me save it",
+      "Please correct it and save it",
+      "Please confirm it then save it",
+      "Correct the contact then save it",
+      "Do I create it?",
+      "Create it?",
+      "Please create it 👎",
+      "Can you create the contact 👎",
+      "Okay, correct everything and save it",
+      "So correct and save it",
+      "Correct, please, and save it",
+      "So this is ready to save",
+      "The contact is ready to save",
+      "Everything is ready to save",
+      "It looks ready to create",
+      "Would it save",
+    ])("refuses %j, which is not only a request to save", (said) => {
+      expect(reasonFor(overValues(said), said)).toBe("not_a_confirmation");
+      expect(reasonFor(afterReadBack(said), said)).toBe("not_a_confirmation");
+    });
+
+    it.each([
+      "Well, is it ready to save",
+      "Correct everything and save it",
+      "Save the right contact",
+      "I can save it",
+      "I already create it",
+      "Do it right then save it",
+      "Please create a contact for her",
+      "Create",
+    ])("refuses %j, which asks for something else or for nothing", (said) => {
+      expect(reasonFor(overValues(said), said)).toBe("not_a_confirmation");
+    });
+
+    it.each([
+      "Everything is correct, create the contact",
+      "Yes, that is all, save it",
+      "This is the contact, please create it",
+      "I want to create the contact",
+      "Correct, everything looks good, save it",
+      "Everything is correct and you can save it",
+      "Yes, it is ready to save. Please save it.",
+      "Yes, ready to save it, please",
+      "Yes, correct. Everything good, create it.",
+    ])("allows %j", (said) => {
+      expect(reasonFor(overValues(said), said)).toBe("allowed");
+    });
+
+    it.each(["So create this contact", "Just create this contact", "I'd create this contact"])(
+      "refuses %j after the question, which can be the question itself",
+      (said) => {
+        expect(reasonFor(afterReadBack(said), said)).not.toBe("allowed");
+      },
+    );
+
+    it("allows a yes after a request that was not acted on", () => {
+      const state = afterReadBack("I already checked it, please create the contact", "Yes");
+
+      expect(reasonFor(state, "Yes")).toBe("allowed");
+    });
+
+    it("refuses a request longer than anyone says", () => {
+      const said = "please create the contact ".repeat(11);
+
+      expect(reasonFor(overValues(said), said)).toBe("not_a_confirmation");
+    });
+
+    it.each(["Yes", "Yes, please", "That's correct"])(
+      "refuses %j over the values, which can be about one of them",
+      (said) => {
+        expect(reasonFor(overValues(said), said)).toBe("no_read_back");
+      },
+    );
+
+    it("refuses a request from before the form held its current values", () => {
+      const said = "Please create the contact";
+      const state = overValues(said);
+
+      expect(reasonFor({ ...state, formVersion: 4 }, said)).not.toBe("allowed");
+      expect(
+        reasonFor(
+          {
+            ...state,
+            begun: { formVersion: 3, userMessagesBefore: 2, agentSentencesBefore: 1 },
+          },
+          said,
+        ),
+      ).toBe("no_read_back");
+    });
+
+    it("refuses the end of a question that was asked again, as the recognizer may write it", () => {
+      const said = "create the contact";
+      const state = afterReadBack(said);
+      const readBack = { formVersion: 3, userMessagesBefore: 1, agentSentencesBefore: 2 };
+
+      expect(reasonFor({ ...state, readBack }, said)).not.toBe("allowed");
+    });
+
+    it("refuses a request the agent itself has just said", () => {
+      const said = "Please create the contact";
+      const state = overValues(said);
+      const agentSentences = [...state.agentSentences, "Description: Please create the contact."];
+
+      expect(reasonFor({ ...state, agentSentences }, said)).not.toBe("allowed");
+    });
+  });
+
   describe("when the agent said something else after the save question", () => {
     it.each(["Yes", "Okay, thanks", "Go ahead", "Do it", "That's correct"])(
       "refuses %j, which may answer that instead",
@@ -423,7 +569,6 @@ describe("checkSave", () => {
       ["Okay", "Description: OK."],
       ["Okay", "Description: O.K."],
       ["O.K.", "Description: Okay."],
-      ["Yes, create it", "Description: Yes."],
       // Names and words the recognizer writes as the word of consent they sound like.
       ["Right", "Last name: Wright."],
       ["That's right", "Last name: Cartwright."],

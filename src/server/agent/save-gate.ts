@@ -2,18 +2,22 @@
 // prompt, decides. It errs towards refusing: a refused save costs one more sentence, a wrong
 // save cannot be undone in this demo.
 
+import { AGREEING_WORDS } from "./heard-details.ts";
 import { SAVE_QUESTION } from "./read-back.ts";
 
 export interface SaveGateState {
   /** Grows with every change to the form. */
   formVersion: number;
-  /** The last read-back the user heard to its end. */
+  /** The last read-back whose values the user heard to their end. */
   readBack: HeardReadBack | undefined;
+  /** Since when the user can see the form as it is: it was filled, or began to be read aloud. */
+  begun: HeardReadBack | undefined;
   /** Every user message of the call, in the order received. */
   userMessages: string[];
   /**
-   * True when the agent said nothing between the save question that ends the heard read-back
-   * and the latest user message. The user may still have answered it in an earlier message.
+   * True when the agent said nothing but the same values between the save question that ends the
+   * heard read-back and the latest user message. The user may still have answered it in an earlier
+   * message.
    */
   answersSaveQuestion: boolean;
   /** Every sentence the agent sent for speech before the latest user message, in order. */
@@ -23,7 +27,7 @@ export interface SaveGateState {
 interface HeardReadBack {
   /** The form's version the read-back described. */
   formVersion: number;
-  /** How many user messages had arrived when the read-back ended. */
+  /** How many user messages had arrived when its values were heard, or began to be read. */
   userMessagesBefore: number;
   /** How many sentences the agent had sent for speech when the read-back began. */
   agentSentencesBefore: number;
@@ -192,6 +196,41 @@ const SOUND_ALIKES: readonly [RegExp, string][] = [
 const MAX_PERMISSION_WORDS = 40;
 /** The word that asks for the save itself, whatever the agent said last. */
 const SAVE_WORD = "save";
+/**
+ * All the words of a clear request to create or save, however it is put: "I already checked it. This
+ * is correct. Please create a contact." Any other word can be about a value, or turn it around.
+ */
+const REQUEST_WORDS = new Set(AGREEING_WORDS);
+const ASKS_FOR_SAVE = /\b(?:create|save)\b/;
+/** "Should I save it", "let me", "correct it": a question, or something to do before the save. */
+const NOT_YET = new RegExp(
+  [
+    "\\b(?:can|could|let|may|would) (?:i|me)\\b",
+    // "Is it ready to save", but not "this is the contact" or "that is all".
+    "(?<!\\b(?:this|that|it) )\\bis (?:it|this|that|everything|all|the)\\b",
+    "\\bi (?:(?:already|can|just|may|now) )*(?:create|save)\\b",
+    "\\b(?:please|to|you|me|lets|can|could|may) (?:correct|confirm)\\b",
+    "\\bcorrect (?:it|this|that|the)\\b",
+    // "Everything is correct and" agrees, "so correct and" asks.
+    "^(?:(?:and|just|now|please|so|then) )*correct (?:please )?and\\b",
+    "(?<!\\b(?:all|is|its|thats) )\\bcorrect everything (?!fine|good|great|is|looks|perfect|sounds)",
+    // "The contact is ready to save" can be a question. "It is ready to save, please save it" asks.
+    "^(?!.*\\b(?:please|sure|yeah|yep|yes|yup)\\b)(?!.*(?<!\\bready to )\\b(?:create|save)\\b).*\\bready to (?:create|save)\\b",
+    "\\bwould it\\b",
+    "\\bright (?:now )?(?:it|this|that|the)\\b",
+    "\\b(?:create|save) (?:a|the) (?:correct|right)\\b",
+    // One word is what the recognizer can make of a name: "Crete".
+    "^create$",
+  ].join("|"),
+);
+/** The user may put a request as a question to the agent. */
+const ASKS_THE_AGENT = /\b(?:can|could) you (?:please )?(?:just )?(?:create|save)\b/;
+/** What "Shall I" can come back as: beside the rest of the question none of these is the user's. */
+export const SOUNDS_LIKE_SHALL_I = new Set(
+  "a all can could i id i'd its ive just may now so sure that thats the then to well would".split(
+    " ",
+  ),
+);
 
 const anyOf = (phrases: string[]) => `(?:${phrases.join("|")})`;
 
@@ -254,6 +293,23 @@ function plainWords(text: string): string[] {
     .filter((word) => !FILLER.test(word))
     .filter((word, index, all) => !EXCLAMATION.test(word) || !PLAIN_YES.test(all[index + 1] ?? ""))
     .map((word) => (word === "ok" ? "okay" : word.replaceAll("'", "")));
+}
+
+/**
+ * A clear request to create or save the contact, and nothing beside it that can be about a value.
+ * Unlike a "yes" it needs no question before it.
+ */
+export function asksToSave(text: string): boolean {
+  const plain = plainWords(text);
+  const words = plain.join(" ");
+  const isQuestion = QUESTION_OR_SYMBOL.test(text);
+  return (
+    plain.length <= MAX_PERMISSION_WORDS &&
+    ASKS_FOR_SAVE.test(words) &&
+    plain.every((word) => REQUEST_WORDS.has(word)) &&
+    !NOT_YET.test(words) &&
+    (!isQuestion || (ASKS_THE_AGENT.test(words) && !/\p{S}/u.test(text)))
+  );
 }
 
 /** A sentence of the agent as its own words, and as the recognizer may write them. */
@@ -321,14 +377,41 @@ function isPieceOfQuestion(message: string): boolean {
   return containsSequence(plainWords(SAVE_QUESTION), plainWords(message));
 }
 
+/**
+ * Whether a request is the user's and not the agent's voice. Once the agent asked its question,
+ * which ends in "create this contact", the message needs a word beside that end.
+ */
+function isOwnRequest(message: string, agentSentences: readonly string[]): boolean {
+  const words = plainWords(message);
+  const others = agentSentences.filter((sentence) => sentence !== SAVE_QUESTION).flatMap(heardAs);
+  const asked = agentSentences.includes(SAVE_QUESTION);
+  const spoken = asked ? [...others, plainWords(SAVE_QUESTION)] : others;
+  const saidByAgent = [...REQUESTS, ...WEAK_REQUESTS]
+    .map(plainWords)
+    .filter((phrase) => containsSequence(words, phrase))
+    .some((phrase) => others.some((sentence) => containsSequence(sentence, phrase)));
+  return (
+    !saidByAgent &&
+    words.some(
+      (word) =>
+        !(asked && SOUNDS_LIKE_SHALL_I.has(word)) &&
+        !spoken.some((sentence) => sentence.includes(word)),
+    )
+  );
+}
+
 function refuse(reason: RefusalReason): SaveDecision {
   return { allowed: false, reason, message: MESSAGES[reason] };
 }
 
 /**
- * The save runs only when all of these hold:
- * 1. a read-back was heard to its end after the last change to the form;
- * 2. the quote appears in a user message received after that read-back ended;
+ * A clear request to create or save the contact is enough once the form holds its current values:
+ * the user sees them. It must be the latest message, come after the last change, hold the quote, and
+ * be the user's own.
+ *
+ * Any other permission, such as "yes", saves only when all of these hold:
+ * 1. the values were heard to their end after the last change to the form;
+ * 2. the quote appears in a user message received after that;
  * 3. that message is the latest user message;
  * 4. it holds no question mark and no symbol such as an emoji;
  * 5. it is plain permission: answers, requests and courtesy from the lists, in that order, and
@@ -341,12 +424,13 @@ function refuse(reason: RefusalReason): SaveDecision {
  *    A bare "yes" to another question, or an "okay" after a "no", is not permission to save.
  */
 export function checkSave(state: SaveGateState, quote: string): SaveDecision {
-  const { readBack, userMessages } = state;
+  const { userMessages } = state;
+  const isCurrent = (readBack: HeardReadBack | undefined) =>
+    readBack?.formVersion === state.formVersion;
+  const heard = isCurrent(state.readBack) ? state.readBack : undefined;
+  const readBack = heard ?? (isCurrent(state.begun) ? state.begun : undefined);
   if (readBack === undefined) {
-    return refuse("no_read_back");
-  }
-  if (readBack.formVersion !== state.formVersion) {
-    return refuse("form_changed");
+    return refuse(state.readBack === undefined ? "no_read_back" : "form_changed");
   }
   const quoted = plainWords(quote);
   const holders = userMessages.map((message) => containsSequence(plainWords(message), quoted));
@@ -355,16 +439,28 @@ export function checkSave(state: SaveGateState, quote: string): SaveDecision {
   }
   const latest = userMessages.length - 1;
   const latestMessage = userMessages[latest] ?? "";
+  if (heard === undefined && latest < readBack.userMessagesBefore) {
+    // Said before the form held what it holds now.
+    return refuse("no_read_back");
+  }
   if (holders[latest] !== true || latest < readBack.userMessagesBefore) {
     return refuse("not_latest");
+  }
+  const agentSentences = state.agentSentences.slice(readBack.agentSentencesBefore);
+  if (
+    asksToSave(latestMessage) &&
+    (asksToSave(quote) || permits(quote)) &&
+    isOwnRequest(latestMessage, agentSentences)
+  ) {
+    return { allowed: true };
   }
   if (!permits(latestMessage) || !permits(quote)) {
     return refuse("not_a_confirmation");
   }
-  const consent = ownConsent(
-    latestMessage,
-    state.agentSentences.slice(readBack.agentSentencesBefore),
-  );
+  if (heard === undefined) {
+    return refuse("no_read_back");
+  }
+  const consent = ownConsent(latestMessage, agentSentences);
   if (consent.length === 0) {
     return refuse("own_words");
   }
@@ -377,7 +473,7 @@ export function checkSave(state: SaveGateState, quote: string): SaveDecision {
   const answers = userMessages
     .slice(readBack.userMessagesBefore)
     .filter((message) => !isPieceOfQuestion(message));
-  if (!answers.every(permits)) {
+  if (!answers.every((message) => permits(message) || asksToSave(message))) {
     return refuse("mixed_answers");
   }
   return { allowed: true };
