@@ -22,6 +22,8 @@ export interface ModelReply {
   content: ContentBlock[];
   /** Tokens this request used, input and output, cached or not, over every model that ran. */
   tokens: number;
+  /** Where the time went, for the log: new tries after an overloaded API, and thinking. */
+  effort?: { retries: number; thinkingTokens: number };
 }
 
 export interface ModelRequest {

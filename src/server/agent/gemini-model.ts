@@ -159,19 +159,25 @@ export function geminiModel(
         tools: [{ functionDeclarations: FUNCTION_DECLARATIONS }],
         generationConfig: {
           maxOutputTokens: MAX_OUTPUT_TOKENS,
-          thinkingConfig: { thinkingLevel: "LOW" },
+          thinkingConfig: { thinkingLevel: config.geminiThinkingLevel.toUpperCase() },
         },
       };
       let tokens = 0;
+      let thinkingTokens = 0;
+      let retries = 0;
 
       async function read(): Promise<ModelReply> {
         const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(timeoutMs)]);
         const parts: GeminiPart[] = [];
         let finishReason: string | undefined;
         const request = { apiUrl, key, model: config.geminiModel, body };
-        for await (const chunk of streamGemini(request, signal)) {
+        const chunks = streamGemini(request, signal, () => {
+          retries += 1;
+        });
+        for await (const chunk of chunks) {
           // Each piece reports the total so far.
           tokens = chunk.usageMetadata?.totalTokenCount ?? tokens;
+          thinkingTokens = chunk.usageMetadata?.thoughtsTokenCount ?? thinkingTokens;
           const candidate = chunk.candidates?.[0];
           parts.push(...(candidate?.content?.parts ?? []));
           finishReason =
@@ -184,7 +190,8 @@ export function geminiModel(
         const content = toBlocks(
           parts.filter((part) => part.text !== "" || part.thoughtSignature !== undefined),
         );
-        return { stopReason: stopReasonOf(finishReason, content), content, tokens };
+        const effort = { retries, thinkingTokens };
+        return { stopReason: stopReasonOf(finishReason, content), content, tokens, effort };
       }
 
       return {

@@ -613,6 +613,7 @@ class ContactAgent implements CallAgent {
     if (this.turn !== undefined) {
       this.turn.requestAt ??= Date.now();
     }
+    const requestedAt = Date.now();
     const request = this.model.request(this.history);
     this.request = request;
     let reply: ModelReply;
@@ -628,6 +629,11 @@ class ContactAgent implements CallAgent {
       return;
     }
     this.countTokens(reply.tokens);
+    this.deps.log("model_reply", {
+      session: this.context.sessionId,
+      ms: Date.now() - requestedAt,
+      ...reply.effort,
+    });
     if (serial !== this.requestSerial) {
       return;
     }

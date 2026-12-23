@@ -25,6 +25,7 @@ describe("loadConfig", () => {
     expect(config.port).toBe(3000);
     expect(config.model).toBe("claude-opus-5-5");
     expect(config.geminiModel).toBe("gemini-3.5-flash-lite");
+    expect(config.geminiThinkingLevel).toBe("minimal");
     expect(config.geminiTranscribeModel).toBe("gemini-transcribe-1");
     expect(config.effort).toBe("low");
     expect(config.maxTokens).toBe(16_000);

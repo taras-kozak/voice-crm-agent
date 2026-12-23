@@ -157,12 +157,31 @@ describe("Given a server set up with a Gemini model", () => {
       expect(requests[0]?.body).toMatchObject({
         systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
         contents: [{ role: "user", parts: [{ text: "Create a contact" }] }],
-        generationConfig: { maxOutputTokens: 16_000, thinkingConfig: { thinkingLevel: "LOW" } },
+        generationConfig: { maxOutputTokens: 16_000, thinkingConfig: { thinkingLevel: "MINIMAL" } },
       });
       const tools = requests[0]?.body["tools"] as
         | { functionDeclarations: { name: string }[] }[]
         | undefined;
       expect(tools?.[0]?.functionDeclarations.map((tool) => tool.name)).toEqual(TOOL_NAMES);
+    });
+  });
+});
+
+describe("Given another thinking level in the environment", () => {
+  describe("when the agent requests a reply", () => {
+    it("then the API gets that level, and the reply tells what the thinking took", async () => {
+      const answer = {
+        ...piece([{ text: "Hi" }], "STOP"),
+        usageMetadata: { totalTokenCount: 30, thoughtsTokenCount: 12 },
+      };
+      const { url, requests } = await givenApi({ chunks: [answer] });
+
+      const reply = await modelAt(url, { GEMINI_THINKING_LEVEL: "high" }).request([QUESTION]).reply;
+
+      expect(requests[0]?.body).toMatchObject({
+        generationConfig: { thinkingConfig: { thinkingLevel: "HIGH" } },
+      });
+      expect(reply.effort).toEqual({ retries: 0, thinkingTokens: 12 });
     });
   });
 });
@@ -452,7 +471,7 @@ describe("Given an API that refuses a request", () => {
   });
 
   describe("when it stays overloaded for three tries", () => {
-    it("then the fourth gets the reply", async () => {
+    it("then the fourth gets the reply, which tells of the three", async () => {
       const overloaded = { status: 503, type: "UNAVAILABLE" };
       const { url, requests } = await givenApi(overloaded, overloaded, overloaded, {
         chunks: [piece([{ text: "Hi" }], "STOP")],
@@ -462,6 +481,7 @@ describe("Given an API that refuses a request", () => {
 
       expect(reply.stopReason).toBe("end_turn");
       expect(requests).toHaveLength(4);
+      expect(reply.effort?.retries).toBe(3);
     }, 15_000);
   });
 
