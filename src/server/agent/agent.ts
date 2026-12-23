@@ -1200,9 +1200,11 @@ class ContactAgent implements CallAgent {
         ...(outcome.id === undefined ? {} : { id: outcome.id }),
       });
     } else if (outcome.reason === "duplicate") {
-      return describeSave(outcome, await this.askAboutSimilar(outcome.existing ?? [], signal));
+      const askedAnyway = await this.askAboutSimilar(outcome.existing ?? [], signal);
+      return describeSave(outcome, { askedAnyway });
     }
-    return describeSave(outcome);
+    // Set only while an action runs on after the call went on without its result.
+    return describeSave(outcome, { late: this.stalledTools !== undefined });
   }
 
   /** Whether the user was told that the CRM has contacts like this one, and asked what to do. */

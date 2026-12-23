@@ -1148,10 +1148,41 @@ describe("Given a form that was read back to the user", () => {
       expect(String(result?.["content"])).toContain(crm.saved[0]?.id);
     });
 
-    it("then the model learns where the next contact starts, since the browser left the list", async () => {
+    it("then the model learns that the record needs no opening, and where the next contact starts", async () => {
       const { result } = await answerAndSave("Yes, save it", "Yes, save it");
 
-      expect(toldBeforeData(String(result?.["content"]))).toContain("open_contacts");
+      const told = toldBeforeData(String(result?.["content"]));
+      expect(told).toContain("open_record");
+      expect(told).toContain("open_contacts");
+    });
+  });
+
+  describe("when the save reports only after the call went on, and a new form was opened since", () => {
+    it("then its late result tells of the save, and does not send the model back to the list", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes, save it" })),
+        calls(toolUse("open_contacts", { say: SAY }), toolUse("start_new_contact", { say: SAY })),
+        replies("Who is next?"),
+      );
+      const { page, crm, say, requestNumber } = await openCall(model, {
+        agentTiming: { actionReportMs: 50 },
+      });
+      withAnnaOnTheForm(crm);
+      crm.storeMs = 300;
+      say("That's everything");
+      await page.sentence(3);
+      await wait(10);
+      say("Yes, save it");
+      await until(() => crm.saveClicked);
+
+      say("And add another contact");
+      await requestNumber(4);
+
+      const late = textOf(lastMessage(model.requests[3]));
+      expect(crm.page).toBe("create");
+      expect(late).toContain(crm.saved[0]?.id);
+      expect(late).not.toContain("open_contacts");
     });
   });
 
@@ -1175,6 +1206,18 @@ describe("Given a form that was read back to the user", () => {
       expect(different).toContain(typed);
       expect(different).toContain(stored);
       expect(toldBeforeData(different)).not.toBe(toldBeforeData(matching));
+    });
+
+    it("then the model still learns where the next contact starts", async () => {
+      const { result } = await answerAndSave("Yes", "Yes", (crm) => {
+        crm.form.fields.phoneNumber = "050 123 45 67";
+        crm.storeAs = (form) => ({
+          ...form,
+          fields: { ...form.fields, phoneNumber: "+380501234567" },
+        });
+      });
+
+      expect(toldBeforeData(String(result?.["content"]))).toContain("open_contacts");
     });
   });
 

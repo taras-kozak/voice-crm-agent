@@ -55,6 +55,8 @@ export class InMemoryCrm implements CrmDriver {
   fillBreaks: "fails" | "throws" | undefined = undefined;
   /** How long the CRM takes to store a record after the Save click, in milliseconds. */
   storeMs = 0;
+  /** Save was clicked: an interruption from here on no longer stops it. */
+  saveClicked = false;
   /** Lets a test make the save stall after the click, so that nothing confirms it. */
   storeFails = false;
   /** Lets a test make the save throw after the click. */
@@ -158,6 +160,7 @@ export class InMemoryCrm implements CrmDriver {
       return { ok: false, reason: "interrupted", error: "Not saved: the user interrupted." };
     }
     // Clicked: from here on the save goes through, whatever the signal says.
+    this.saveClicked = true;
     await sleep(this.storeMs);
     if (this.storeThrows) {
       throw new Error("The browser went away.");
