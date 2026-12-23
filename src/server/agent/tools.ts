@@ -49,7 +49,14 @@ const contactFields = z
 
 const toolSchemas = {
   open_contacts: z.strictObject({ say }),
-  start_new_contact: z.strictObject({ say }),
+  start_new_contact: z.strictObject({
+    say,
+    fields: contactFields
+      .optional()
+      .describe(
+        "Every detail of the contact the user has given so far. Left out when there is none.",
+      ),
+  }),
   fill_form: z.strictObject({ say, fields: contactFields }),
   select_account: z.strictObject({
     say,
@@ -90,9 +97,9 @@ const toolSchemas = {
 export type ToolName = keyof typeof toolSchemas;
 
 const DESCRIPTIONS: Record<ToolName, string> = {
-  open_contacts: "Open the Contacts list in the CRM.",
+  open_contacts: "Open the Contacts list in the CRM. Needed before find_contacts only.",
   start_new_contact:
-    "Open an empty form for a new contact. The Contacts list must be open. Any unsaved form is discarded.",
+    "Open a form for a new contact and type the given fields into it, all in one go, from wherever the browser is. Refused while another form holds values that are not saved: open_contacts discards that one.",
   fill_form:
     "Type values into the new contact form. The result says what each field holds afterwards.",
   select_account:

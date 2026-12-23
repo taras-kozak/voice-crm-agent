@@ -1,0 +1,60 @@
+## ADDED Requirements
+
+### Requirement: New contact in one step
+
+`start_new_contact` SHALL take the contact's details the user has given so far, and SHALL open the Contacts list, open an empty form and type those details, without a request to the model in between, since the user waits in silence for each. The page SHALL get the opened form and the filled fields as two actions. When the form on the screen holds values that are not saved, it SHALL open nothing and SHALL leave them as they are: `open_contacts` discards them. The model SHALL be told to ask for every action it can already decide on in one reply.
+
+#### Scenario: Name in the first words
+
+- **WHEN** the user's first words are "The contact is Anna Kovalenko"
+- **THEN** one reply of the model is enough to open the form and type both names
+
+#### Scenario: Form that is not saved
+
+- **WHEN** a form holds "Kovalenko", not saved, and the model calls `start_new_contact` for "Testenko"
+- **THEN** the form still holds "Kovalenko", and the `tool_result` has `is_error: true`
+
+## MODIFIED Requirements
+
+### Requirement: Contact details come from the user
+
+Neither `fill_form` nor `start_new_contact` SHALL type an email address when no message of the user in this call holds anything like one: an "@", two words joined by a dot, or a word people say in an address ("dot", "com", "gmail"), or "point" or "period" after "at" and a word. A message that ends in "@" or "at" holds none, since the rest of the address is missing, unless a whole address stands before the "at" or the "at" follows a dot ("firma.at", "firma dot at"). After one that ends in a name and "@", only the messages that follow it count. Neither SHALL type a phone number when no message holds three digits or number words in a row, those of an email address left out. In both cases no form is opened and nothing is typed, and the `tool_result` SHALL tell the model to ask for the detail. The value itself is not compared, because speech arrives misheard and the model repairs it. Emptying a field is always allowed.
+
+#### Scenario: Address the user did not say
+
+- **WHEN** the user said "Anna Kovalenko. Add also please a mail." and the model calls `fill_form` with `anna.kovalenko@example.com`
+- **THEN** no field is typed, and the model learns that it has to ask for the address
+
+#### Scenario: Address cut off after the "@"
+
+- **WHEN** the user's words arrived as "a.kovalenko@" and the model fills `a.kovalenko@example.com`
+- **THEN** no field is typed, and the model learns that it has to ask for the address
+
+#### Scenario: Misheard address
+
+- **WHEN** the user's words arrived as "Then dog and example.com" and the model fills an address
+- **THEN** the address is typed, and the read-back lets the user check it
+
+### Requirement: Interruption before and after Save
+
+The agent SHALL cancel a save when the interruption arrives before the driver clicks Save, and SHALL let a save finish once Save was clicked. When Save was clicked and the CRM did not confirm the save, the `tool_result` SHALL say that the contact may be saved and must not be saved again, and nothing SHALL tell the user it was not saved. As soon as the CRM confirmed a save, the server SHALL tell the user itself that the contact is saved, by the stored name, without waiting for the model, and the `tool_result` SHALL say that they were told. After a save the agent SHALL NOT claim it can change the saved record; this change has no edit action. The CRM shows the new record by itself after a save: the `tool_result` SHALL say so and that another contact starts with `start_new_contact`, and the agent SHALL ask whether to add another contact, and offer neither to open that record nor to edit it.
+
+#### Scenario: Interrupted before the click
+
+- **WHEN** the cursor is moving to the Save button and the user says "Wait"
+- **THEN** Save is not clicked, and the `tool_result` says "Not saved: the user interrupted"
+
+#### Scenario: Save not confirmed
+
+- **WHEN** Save was clicked and reading the stored record back fails
+- **THEN** the `tool_result` says the contact may be saved and is not to be saved again, and a closing sentence at a limit says the save could not be confirmed
+
+#### Scenario: Model slow after a save
+
+- **WHEN** the CRM confirmed the save and the model takes seconds to reply
+- **THEN** the user has already heard that the contact is saved, and the model's reply does not have to say it
+
+#### Scenario: Another contact after a save
+
+- **WHEN** a contact was saved and the user asks for another one
+- **THEN** `start_new_contact` opens the Contacts list and a new form, without `open_contacts` before it

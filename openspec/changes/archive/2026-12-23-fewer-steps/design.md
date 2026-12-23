@@ -1,0 +1,10 @@
+## Decisions
+
+- **One tool does the three steps, instead of asking the model to call three tools at once.** The model called them one by one although the prompt already described the order. A single tool leaves it no choice.
+- **`open_contacts` stays.** Search needs it, and it is the way to drop a form that is not saved.
+- **An unsaved form is refused, not dropped.** The old order protected it: a new form could only be opened from the list.
+- **A made-up email or phone stops the whole step.** The model then calls it again without the detail. This costs one more request, only when the model invents something.
+
+## Risks
+
+- The model may still split the work over several replies. Only a call on a real key shows it.

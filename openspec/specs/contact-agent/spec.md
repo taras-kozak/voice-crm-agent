@@ -32,7 +32,7 @@ Every tool input SHALL be described by one schema, from which both the definitio
 
 ### Requirement: Contact details come from the user
 
-`fill_form` SHALL NOT type an email address when no message of the user in this call holds anything like one: an "@", two words joined by a dot, or a word people say in an address ("dot", "com", "gmail"), or "point" or "period" after "at" and a word. A message that ends in "@" or "at" holds none, since the rest of the address is missing, unless a whole address stands before the "at" or the "at" follows a dot ("firma.at", "firma dot at"). After one that ends in a name and "@", only the messages that follow it count. It SHALL NOT type a phone number when no message holds three digits or number words in a row, those of an email address left out. In both cases nothing is typed, and the `tool_result` SHALL tell the model to ask for the detail. The value itself is not compared, because speech arrives misheard and the model repairs it. Emptying a field is always allowed.
+Neither `fill_form` nor `start_new_contact` SHALL type an email address when no message of the user in this call holds anything like one: an "@", two words joined by a dot, or a word people say in an address ("dot", "com", "gmail"), or "point" or "period" after "at" and a word. A message that ends in "@" or "at" holds none, since the rest of the address is missing, unless a whole address stands before the "at" or the "at" follows a dot ("firma.at", "firma dot at"). After one that ends in a name and "@", only the messages that follow it count. Neither SHALL type a phone number when no message holds three digits or number words in a row, those of an email address left out. In both cases no form is opened and nothing is typed, and the `tool_result` SHALL tell the model to ask for the detail. The value itself is not compared, because speech arrives misheard and the model repairs it. Emptying a field is always allowed.
 
 #### Scenario: Address the user did not say
 
@@ -259,6 +259,20 @@ The agent SHALL call the model with streaming and a tool definition for each dri
 - **WHEN** a response ends its turn with no text and no tool
 - **THEN** the agent asks the user what to do next, and the empty reply is not added to the history
 
+### Requirement: New contact in one step
+
+`start_new_contact` SHALL take the contact's details the user has given so far, and SHALL open the Contacts list, open an empty form and type those details, without a request to the model in between, since the user waits in silence for each. The page SHALL get the opened form and the filled fields as two actions. When the form on the screen holds values that are not saved, it SHALL open nothing and SHALL leave them as they are: `open_contacts` discards them. The model SHALL be told to ask for every action it can already decide on in one reply.
+
+#### Scenario: Name in the first words
+
+- **WHEN** the user's first words are "The contact is Anna Kovalenko"
+- **THEN** one reply of the model is enough to open the form and type both names
+
+#### Scenario: Form that is not saved
+
+- **WHEN** a form holds "Kovalenko", not saved, and the model calls `start_new_contact` for "Testenko"
+- **THEN** the form still holds "Kovalenko", and the `tool_result` has `is_error: true`
+
 ### Requirement: Narrated actions
 
 Every tool that changes the screen SHALL require a `say` field: one short sentence the agent speaks while the action runs. The sentence SHALL be sent for speech at the moment its action starts, and never earlier. The agent SHALL start the next screen-changing action only after the page reported the previous action's sentence as finished or cut off, or after a timeout without that report: 6 seconds plus 200 milliseconds per character, which is longer than the page itself waits for its voice (`voice-interface`, "Speech progress is reported").
@@ -370,7 +384,7 @@ After an interruption the agent SHALL send the next request as soon as both the 
 
 ### Requirement: Interruption before and after Save
 
-The agent SHALL cancel a save when the interruption arrives before the driver clicks Save, and SHALL let a save finish once Save was clicked. When Save was clicked and the CRM did not confirm the save, the `tool_result` SHALL say that the contact may be saved and must not be saved again, and nothing SHALL tell the user it was not saved. As soon as the CRM confirmed a save, the server SHALL tell the user itself that the contact is saved, by the stored name, without waiting for the model, and the `tool_result` SHALL say that they were told. After a save the agent SHALL NOT claim it can change the saved record; this change has no edit action. The CRM shows the new record by itself after a save: the `tool_result` SHALL say so and that another contact starts from the Contacts list, and the agent SHALL ask whether to add another contact, and offer neither to open that record nor to edit it.
+The agent SHALL cancel a save when the interruption arrives before the driver clicks Save, and SHALL let a save finish once Save was clicked. When Save was clicked and the CRM did not confirm the save, the `tool_result` SHALL say that the contact may be saved and must not be saved again, and nothing SHALL tell the user it was not saved. As soon as the CRM confirmed a save, the server SHALL tell the user itself that the contact is saved, by the stored name, without waiting for the model, and the `tool_result` SHALL say that they were told. After a save the agent SHALL NOT claim it can change the saved record; this change has no edit action. The CRM shows the new record by itself after a save: the `tool_result` SHALL say so and that another contact starts with `start_new_contact`, and the agent SHALL ask whether to add another contact, and offer neither to open that record nor to edit it.
 
 #### Scenario: Interrupted before the click
 
@@ -390,7 +404,7 @@ The agent SHALL cancel a save when the interruption arrives before the driver cl
 #### Scenario: Another contact after a save
 
 - **WHEN** a contact was saved and the user asks for another one
-- **THEN** the agent opens the Contacts list and then a new form
+- **THEN** `start_new_contact` opens the Contacts list and a new form, without `open_contacts` before it
 
 ### Requirement: Measured response time
 

@@ -140,7 +140,7 @@ export function describeContacts(contacts: ContactSummary[], total: number): Too
 const SAVED_AND_TOLD =
   "Saved, and the user was just told that the contact is saved: do not say that again.";
 const RECORD_SHOWN =
-  "The browser already shows the saved record: do not offer to open it. Another contact starts with open_contacts.";
+  "The browser already shows the saved record: do not offer to open it. Another contact starts with start_new_contact.";
 
 /**
  * `told`: the server itself told the user, that the contact is saved or that the CRM has a similar

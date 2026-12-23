@@ -123,6 +123,7 @@ const ASKING_TOOLS: ReadonlySet<string> = new Set<ToolCall["name"]>(["read_back"
 
 /** Those that change a value: not run, they leave the form without what the user asked for. */
 const CHANGES_VALUES: ReadonlySet<string> = new Set<ToolCall["name"]>([
+  "start_new_contact",
   "fill_form",
   "select_account",
   "clear_account",
@@ -202,8 +203,10 @@ function textOf(content: readonly ContentBlock[]): string {
     .trim();
 }
 
+type FieldValues = Readonly<Record<string, string | undefined>>;
+
 /** The fields the model named, without the keys it left out. */
-function definedOnly(fields: Record<string, string | undefined>): Record<string, string> {
+function definedOnly(fields: FieldValues): Record<string, string> {
   const named: Record<string, string> = {};
   for (const [name, value] of Object.entries(fields)) {
     if (value !== undefined) {
@@ -928,13 +931,13 @@ class ContactAgent implements CallAgent {
     if (call.name === "save_contact") {
       return this.save(call.input.say, call.input.user_confirmation, signal);
     }
-    if (call.name === "fill_form") {
-      const { emailAddress, phoneNumber } = call.input.fields;
+    if (call.name === "fill_form" || call.name === "start_new_contact") {
+      const { emailAddress, phoneNumber } = call.input.fields ?? {};
       const unheard = unheardDetails({ emailAddress, phoneNumber }, this.gate.userMessages);
       if (unheard.length > 0) {
         this.deps.log("detail_not_heard", { session: this.context.sessionId });
         return {
-          text: `Nothing was filled: the user has not told you any ${unheard.join(" or ")}, or only the beginning. Never make one up or complete it. Fill the other fields without it, and ask the user for it.`,
+          text: `Nothing was opened or filled: the user has not told you any ${unheard.join(" or ")}, or only the beginning. Never make one up or complete it. Call ${call.name} again without it, and ask the user for it.`,
           isError: true,
         };
       }
@@ -962,6 +965,51 @@ class ContactAgent implements CallAgent {
       : outcome;
   }
 
+  /**
+   * The list, the form and what the user said so far, without asking the model in between: each
+   * request to it is a wait in silence.
+   */
+  private async startContact(
+    fields: FieldValues | undefined,
+    signal: AbortSignal,
+  ): Promise<ToolOutcome> {
+    const { driver, port } = this.context;
+    // Leaving a form drops what it holds. The model has to ask for that itself.
+    if (!this.unsavedForm) {
+      const opened = await driver.openContacts(signal);
+      if (!opened.ok) {
+        return failed(opened);
+      }
+    }
+    const started = await driver.startNewContact(signal);
+    if (!started.ok) {
+      return failed(started);
+    }
+    this.formChanged(false);
+    this.earlierUnconfirmed ||= this.saveUnconfirmed;
+    this.saveUnconfirmed = false;
+    if (fields === undefined) {
+      return { text: "An empty form for a new contact is open.", action: OPENED_FORM_ACTION };
+    }
+    port.action(OPENED_FORM_ACTION);
+    return this.fill(fields, signal);
+  }
+
+  private async fill(fields: FieldValues, signal: AbortSignal): Promise<ToolOutcome> {
+    const filled = await this.context.driver.fillForm(definedOnly(fields), signal);
+    if (!filled.ok) {
+      const holdsValues =
+        filled.form === null ? Object.keys(filled.filled).length > 0 : !isEmptyForm(filled.form);
+      this.unsavedForm ||= holdsValues;
+      return describeFillFailure(filled);
+    }
+    this.formChanged(true);
+    if (filled.interrupted && filled.notFilled.length > 0) {
+      this.leftUndone();
+    }
+    return describeFill(filled);
+  }
+
   private async act(
     call: Exclude<ToolCall, { name: "list_accounts" | "read_back" | "save_contact" }>,
     signal: AbortSignal,
@@ -975,33 +1023,10 @@ class ContactAgent implements CallAgent {
           : failed(opened);
       }
       case "start_new_contact": {
-        const started = await driver.startNewContact(signal);
-        if (!started.ok) {
-          return failed(started);
-        }
-        this.formChanged(false);
-        this.earlierUnconfirmed ||= this.saveUnconfirmed;
-        this.saveUnconfirmed = false;
-        return {
-          text: "An empty form for a new contact is open.",
-          action: OPENED_FORM_ACTION,
-        };
+        return this.startContact(call.input.fields, signal);
       }
       case "fill_form": {
-        const filled = await driver.fillForm(definedOnly(call.input.fields), signal);
-        if (!filled.ok) {
-          const holdsValues =
-            filled.form === null
-              ? Object.keys(filled.filled).length > 0
-              : !isEmptyForm(filled.form);
-          this.unsavedForm ||= holdsValues;
-          return describeFillFailure(filled);
-        }
-        this.formChanged(true);
-        if (filled.interrupted && filled.notFilled.length > 0) {
-          this.leftUndone();
-        }
-        return describeFill(filled);
+        return this.fill(call.input.fields, signal);
       }
       case "select_account": {
         const selected = await driver.selectAccount(call.input.name, signal);

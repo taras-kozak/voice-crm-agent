@@ -140,11 +140,65 @@ describe("Given a call that has just opened", () => {
       say("Create a contact");
       await page.sentence(4);
 
-      expect(crm.actions).toEqual(["openContacts", "startNewContact"]);
+      expect(crm.actions).toEqual(["openContacts", "openContacts", "startNewContact"]);
       expect(page.messages.filter((message) => message.type === "action")).toHaveLength(2);
       const results = resultsOf(lastMessage(model.requests[1]));
       expect(results.map((result) => result["tool_use_id"])).toEqual([open["id"], create["id"]]);
       expect(lastMessage(model.requests[1]).role).toBe("user");
+    });
+  });
+
+  describe("when the user names the contact in their first words", () => {
+    it("then one reply of the model is enough to open the form and fill it", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("start_new_contact", { say: SAY, fields: ANNA })),
+        replies("Anything else?"),
+      );
+      const { page, crm, say, requestNumber } = await openCall(model);
+
+      say("The contact is Anna Kovalenko");
+      await requestNumber(2);
+
+      expect(crm.actions).toEqual(["openContacts", "startNewContact", "fillForm"]);
+      expect(crm.form.fields).toMatchObject(ANNA);
+      expect(page.messages.filter((message) => message.type === "action")).toHaveLength(2);
+      const [result] = resultsOf(lastMessage(model.requests[1]));
+      expect(result?.["content"]).toContain(ANNA.lastName);
+    });
+
+    it("then a phone number the model made up opens nothing, and the model learns that it has to ask", async () => {
+      const made = { lastName: ANNA.lastName, phoneNumber: "+380501112233" };
+      const model = new ScriptedModel(
+        calls(toolUse("start_new_contact", { say: SAY, fields: made })),
+        replies("What is the phone number?"),
+      );
+      const { crm, say, requestNumber } = await openCall(model);
+
+      say("The contact is Anna Kovalenko");
+      await requestNumber(2);
+
+      const [result] = resultsOf(lastMessage(model.requests[1]));
+      expect(result?.["is_error"]).toBe(true);
+      expect(crm.actions).toEqual([]);
+    });
+  });
+
+  describe("when the model starts another contact over a form that is not saved", () => {
+    it("then the form keeps its values, and the model learns that nothing was started", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("start_new_contact", { say: SAY, fields: { lastName: ANNA.lastName } })),
+        calls(toolUse("start_new_contact", { say: SAY, fields: { lastName: "Testenko" } })),
+        replies("Shall I drop this one?"),
+      );
+      const { crm, say, requestNumber } = await openCall(model);
+      say("The contact is Kovalenko");
+      await requestNumber(2);
+
+      await requestNumber(3);
+
+      const [result] = resultsOf(lastMessage(model.requests[2]));
+      expect(result?.["is_error"]).toBe(true);
+      expect(crm.form.fields.lastName).toBe(ANNA.lastName);
     });
   });
 
@@ -1120,10 +1174,10 @@ describe("Given a form that was read back to the user", () => {
       expect(toldBeforeData(String(result?.["content"]))).toContain("do not say that again");
     });
 
-    it("then the model learns where the next contact starts, since the browser left the list", async () => {
+    it("then the model learns how the next contact starts, since the browser left the list", async () => {
       const { result } = await answerAndSave("Yes, save it", "Yes, save it");
 
-      expect(toldBeforeData(String(result?.["content"]))).toContain("open_contacts");
+      expect(toldBeforeData(String(result?.["content"]))).toContain("start_new_contact");
     });
   });
 
@@ -2161,8 +2215,10 @@ describe("Given a contact whose values the user heard and left", () => {
       );
       const { crm, say, requestNumber, page } = await openCall(model);
       withAnnaOnTheForm(crm);
-      crm.startNewContact = () =>
-        Promise.resolve({ ok: false, error: "The form did not open in time." });
+      crm.startNewContact = () => {
+        crm.page = "create";
+        return Promise.resolve({ ok: false, error: "The form did not open in time." });
+      };
       say("That's everything");
       await page.sentence(3);
 
