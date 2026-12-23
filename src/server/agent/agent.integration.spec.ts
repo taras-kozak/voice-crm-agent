@@ -2243,6 +2243,30 @@ describe("Given a read-back whose words the user did not hear", () => {
     });
   });
 
+  describe("when the question is asked again and the user says 'Yes' before its end was reported", () => {
+    it("then nothing is saved", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        calls(toolUse("read_back", {})),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes" })),
+        replies("Shall I go on?"),
+      );
+      const { crm, say, page, requestNumber } = await openCall(model, { manualSpeech: true });
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      page.heard((await page.sentence(2)).id);
+      page.heard((await page.sentence(3)).id);
+      say("Hold on");
+      const again = await page.sentence(4);
+
+      say("Yes");
+      await requestNumber(4);
+
+      expect(again.text).toBe(SAVE_QUESTION);
+      expect(crm.actions).not.toContain("save");
+    });
+  });
+
   describe("when the question is asked again, is cut off at once and the user says 'Yes'", () => {
     it("then nothing is saved", async () => {
       const model = new ScriptedModel(
@@ -2711,6 +2735,28 @@ describe("Given a read-back that is being spoken", () => {
       expect(changes.text).toContain("Hanna");
       expect(changes.text).not.toContain(ANNA.lastName);
       expect(crm.saved).toHaveLength(1);
+    });
+  });
+
+  describe("when the question comes back through the microphone after a correction was filled", () => {
+    it("then it saves nothing", async () => {
+      const echo = "So create this contact";
+      const { page, crm, say, requestNumber, values } = await valuesBeingSpoken(
+        calls(toolUse("fill_form", { say: SAY, fields: { firstName: "Hanna" } })),
+        replies("Anything else?"),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: echo })),
+        replies("Shall I read it?"),
+      );
+      page.heard(values.id);
+      page.heard((await page.sentence(3)).id);
+      say("Her first name is Hanna");
+      page.heard((await page.sentence(4)).id);
+      page.heard((await page.sentence(5)).id);
+
+      say(echo);
+      await requestNumber(5);
+
+      expect(crm.actions).not.toContain("save");
     });
   });
 

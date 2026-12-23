@@ -374,6 +374,7 @@ describe("checkSave", () => {
       "Do I create it?",
       "Create it?",
       "Please create it 👎",
+      "Can you create the contact 👎",
       "Okay, correct everything and save it",
       "So correct and save it",
       "Correct, please, and save it",
