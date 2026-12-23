@@ -669,6 +669,14 @@ describe("when the user answers", () => {
 });
 
 describe("when a phone number is corrected over the agent's voice", () => {
+  it("keeps the whole number when the agent's went on with a 1", () => {
+    const correction = "555 2 please change it";
+
+    expect(userWords(`the phone is ${correction}`, speaking("The phone is 555 1 0199."))).toBe(
+      correction,
+    );
+  });
+
   it.each([
     "+1 555 - 0199 please change it",
     "+1 555.0199 please change it",
@@ -957,6 +965,46 @@ describe("when a recording ends with the agent's next sentence", () => {
 
 describe("when the user corrects a value and agrees at once", () => {
   const VALUES = "Here is what the form holds. First name: Anna. Last name: Testenko. City: Odesa.";
+
+  it.each([
+    { said: "create a new contact", agent: speaking(SAVE_QUESTION) },
+    {
+      said: "create a new one",
+      agent: speaking("The CRM already has one more contact named Anna."),
+    },
+  ])("lets $said stop the agent after a warning of a similar contact", ({ said, agent }) => {
+    const told = { ...agent, knowsSimilar: true };
+
+    expect(isEcho(said, told)).toBe(false);
+    expect(interruptsAgent(said, told)).toBe(true);
+  });
+
+  it.each([
+    { sentence: SAVE_QUESTION, echo: "shall I create this contact" },
+    {
+      sentence: "Here is what the form holds. First name: Anna. Last name: Testenko.",
+      echo: "here is what the form holds first name Anna last name",
+    },
+  ])("keeps 'create a new contact' that follows $echo in one result", ({ sentence, echo }) => {
+    const agent = { ...speaking(sentence), knowsSimilar: true };
+
+    expect(userWords(`${echo} create a new contact`, agent)).toBe("create a new contact");
+  });
+
+  it.each(["and one more", "and 1 more"])("takes %j over the warning for its count", (echo) => {
+    const agent = speaking("The CRM already has a contact named Anna Testenko, and 1 more.");
+
+    expect(isEcho(echo, agent)).toBe(true);
+  });
+
+  it("cuts a warning whose name the browser misheard off the answer", () => {
+    const warning = "The CRM already has a contact named Anna Testenko.";
+    const agent = { ...ended(warning, 300), knowsSimilar: true };
+
+    expect(
+      userWords("the CRM already has a contact named Anna Testanko yes create a new one", agent),
+    ).toBe("yes create a new one");
+  });
 
   it("keeps the correction before 'create a new one' after a warning of a similar contact", () => {
     const said = "so the last name is Testenka create a new one";

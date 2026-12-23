@@ -91,7 +91,11 @@ const SIMILAR_OPENING = "The CRM already has";
 
 /** Whether this sentence of the agent is the warning about similar contacts. */
 export function isSimilarWarning(sentence: string): boolean {
-  return sentence.startsWith(`${SIMILAR_OPENING} `);
+  return ["a", "one more"].some((which) =>
+    ["similar contact", "contact named "].some((what) =>
+      sentence.startsWith(`${SIMILAR_OPENING} ${which} ${what}`),
+    ),
+  );
 }
 
 /**
@@ -114,11 +118,14 @@ export function similarHeardEnough(
     : similarName(existing, knowsOthers);
 }
 
-/** What the CRM warns about before a save; the save question follows it. */
+/**
+ * What the CRM warns about before a save; the save question follows it. It holds no "it": the answer
+ * "create it" needs a word the agent did not say.
+ */
 export function similarSentence(existing: readonly ContactSummary[], knowsOthers = false): string {
   const [first, ...others] = existing;
   const email = cutText(spoken(first?.email ?? ""), MAX_SPOKEN_LENGTH);
-  const more = others.length === 0 ? "" : `, and ${others.length} more like it`;
+  const more = others.length === 0 ? "" : `, and ${others.length} more`;
   return `${similarName(existing, knowsOthers)}${email === "" ? "" : ` with the email ${email}`}${more}.`;
 }
 
