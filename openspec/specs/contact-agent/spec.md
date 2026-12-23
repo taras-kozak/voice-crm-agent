@@ -263,11 +263,16 @@ Any other permission allows the save only when all of these hold; otherwise the 
 
 ### Requirement: A similar contact is created when the user wants it
 
-When the CRM warns before a save that similar contacts exist, the agent SHALL save nothing yet. The server SHALL then say itself that the CRM already has such a contact, with the name and email of the first one the user has not been told about, each cut to 60 characters, and how many more such there are, and SHALL ask its save question, which the user answers like the one after a read-back. When `save_contact` is the last tool of the response, the agent SHALL wait for that answer. A contact counts as known to the user once they heard that sentence as far as the first name it gives, before their next words; cut off earlier, or answered before it was heard, it SHALL be said again before a save. The next save the Save check allows SHALL create the contact beside the known ones, also after the user changed a detail, and SHALL be stopped again only by a contact the user has not been told about. What the user knows SHALL be forgotten when the form is closed or another one is opened. While the user knows of a similar contact, "a new one", "another one" and "a new contact" in their words mean the contact on the form, and so do they in the agent's sentences: its own "I can create a new one", returned by the microphone, is no permission, and neither is the name in the warning ("Wright" as "right").
+When the CRM warns before a save that similar contacts exist, the agent SHALL save nothing yet. The server SHALL then say itself that the CRM already has such a contact, with the name and email of the first one the user has not been told about, each cut to 60 characters, and how many more such there are, and SHALL ask its save question, which the user answers like the one after a read-back. When `save_contact` is the last tool of the response, the agent SHALL wait for that answer. When the user was told of another one before, the sentence SHALL say so ("one more contact named"), since the names are often the same. A contact counts as known to the user once they heard that sentence as far as the name it gives, or, when it tells of several, to its end, before their next words; cut off earlier, or answered before it was heard, it SHALL be said again before a save. The next save the Save check allows SHALL create the contact beside the known ones, also after the user changed a detail, and SHALL be stopped again only by a contact the user has not been told about. What the user knows SHALL be forgotten when the form is closed or another one is opened. While the user knows of a similar contact, "a new one", "another one" and "a new contact" in their words mean the contact on the form, and so do they in the agent's sentences: its own "I can create a new one", returned by the microphone, is no permission, and neither is the name in the warning ("Wright" as "right").
 
 #### Scenario: Warning cut off before the name
 
 - **WHEN** the user says "Please create the contact" as the warning begins, before the name in it was heard
+- **THEN** nothing is saved, and the user is told again
+
+#### Scenario: Warning about several cut off after the first name
+
+- **WHEN** the CRM lists two similar contacts, and the user says "Please create the contact" after the name of the first one, before the agent says that there is one more
 - **THEN** nothing is saved, and the user is told again
 
 #### Scenario: The user wants it anyway

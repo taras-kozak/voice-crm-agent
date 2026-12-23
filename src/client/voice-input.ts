@@ -1,6 +1,5 @@
 // What the page does with the words the recognizer hears: drop the agent's own echo, stop the
 // agent when the user talks over it, show the words and send the final ones to the server.
-import { asksToSave, permits } from "../server/agent/save-gate.ts";
 import type { ClientMessage } from "../server/protocol.ts";
 import {
   ECHO_SPAN_MS,
@@ -17,6 +16,7 @@ import {
   userWordsBegunInSilence,
   userWordsRecorded,
   withoutNextSentences,
+  canSave,
 } from "./echo-guard.ts";
 import type { Speaker } from "./speaker.ts";
 import { alignTaken, countRecorded } from "./taken-words.ts";
@@ -230,6 +230,8 @@ export class VoiceInput {
   private waiting: ReturnType<typeof setInterval> | undefined;
   /** Whether the last message the server got permits a save: one on it can still be on its way. */
   private permitted = false;
+  /** Whether the agent warned of a contact like the one on the form. */
+  private knowsSimilar = false;
   /** Whether there is a form to save: without one no words can be too late for a save. */
   isFormOpen = false;
 
@@ -898,12 +900,18 @@ export class VoiceInput {
     this.isFormOpen = isOpen;
     if (!isOpen) {
       this.permitted = false;
+      this.knowsSimilar = false;
     }
+  }
+
+  /** The agent warned of a similar contact, or a new form made the page forget it. */
+  similarKnown(isKnown: boolean): void {
+    this.knowsSimilar = isKnown;
   }
 
   /** Whether the server can save on these words. */
   private allowsSave(text: string): boolean {
-    return this.isFormOpen && (permits(text) || asksToSave(text));
+    return this.isFormOpen && canSave(text, { knowsSimilar: this.knowsSimilar });
   }
 
   /** Whether the agent was speaking and was stopped. */
@@ -964,6 +972,7 @@ export class VoiceInput {
         agoMs: Math.max(0, since - at),
       })),
       shownAfter: this.shownAfter,
+      knowsSimilar: this.knowsSimilar,
     };
   }
 }

@@ -172,6 +172,34 @@ describe("Given what the user says is written down from a recording", () => {
     expect(wordsAndStops()).toEqual(["Yes, save it.", "stop"]);
   });
 
+  it("stops the agent for a correction after 'a new one', said about a warning of a similar contact", () => {
+    voice.similarKnown(true);
+    voice.sendTyped("Yes, create a new one");
+
+    userSays("no wait the last name is wrong");
+
+    expect(wordsAndStops()).toEqual(["Yes, create a new one", "stop"]);
+  });
+
+  it.each([
+    { state: "without such a warning", forget: () => undefined },
+    {
+      state: "once that form is closed",
+      forget: () => {
+        voice.similarKnown(true);
+        voice.formOpen(false);
+        voice.formOpen(true);
+      },
+    },
+  ])("takes 'a new one' for no permission $state", ({ forget }) => {
+    forget();
+    voice.sendTyped("Create a new contact");
+
+    userSays("her name is Anna Testenko");
+
+    expect(wordsAndStops()).toEqual(["Create a new contact"]);
+  });
+
   it("lets the agent go on when there is no permission to take back", () => {
     voice.sendTyped("Yes");
     voice.sendTyped("Create a contact for Anna Testenko");
@@ -1239,6 +1267,29 @@ describe("Given the microphone tells when the user is silent", () => {
       expect(wordsAndStops()).toEqual([`${said} but change the name`]);
     },
   );
+
+  it("waits for the end of 'a new one' after a warning of a similar contact", async () => {
+    voice.similarKnown(true);
+    await saidAndSent("yes create a new one");
+    await answer(0, undefined);
+    expect(wordsAndStops()).toEqual([]);
+
+    voice.final("yes create a new one but change the email", startedAt);
+    await pass(DONE_MS);
+
+    expect(wordsAndStops()).toEqual(["yes create a new one but change the email"]);
+  });
+
+  it("does not lose the correction after 'a new one' when its recording does", async () => {
+    voice.similarKnown(true);
+    await saidAndSent("yes create a new one but change the email");
+
+    await answer(0, "Yes, create a new one.");
+    voice.final("yes create a new one but change the email", startedAt);
+    await pass(DONE_MS);
+
+    expect(wordsAndStops()).toEqual(["yes create a new one but change the email"]);
+  });
 
   it("sends that permission as soon as the browser ends it", async () => {
     await saidAndSent("yes save it");

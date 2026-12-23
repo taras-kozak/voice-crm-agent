@@ -598,6 +598,15 @@ describe("when the text comes from a recording", () => {
   );
 
   it.each([
+    ["yes create a new one but change the email", "Yes, create a new one."],
+    ["create a new one?", "Create a new one."],
+  ])("keeps the browser's %j after a warning of a similar contact", (heard, recorded) => {
+    const agent = { ...ended(SAVE_QUESTION, 300), knowsSimilar: true };
+
+    expect(userWordsRecorded(recorded, heard, agent)).toBe(heard);
+  });
+
+  it.each([
     { heard: "please create the contact Anna", known: 4, recorded: "Please create the contact." },
     { heard: "here is", known: 0, recorded: "Yes." },
   ])("keeps $heard when the recording holds only a permission", ({ heard, known, recorded }) => {
@@ -938,6 +947,13 @@ describe("when a recording ends with the agent's next sentence", () => {
 
 describe("when the user corrects a value and agrees at once", () => {
   const VALUES = "Here is what the form holds. First name: Anna. Last name: Testenko. City: Odesa.";
+
+  it("keeps the correction before 'create a new one' after a warning of a similar contact", () => {
+    const said = "so the last name is Testenka create a new one";
+    const agent = { ...ended("So the last name is Testenko.", 300), knowsSimilar: true };
+
+    expect(userWords(said, agent)).toBe(said);
+  });
 
   it.each(["last name Testenka yes", "city Odense yes"])("keeps the correction in %j", (said) => {
     expect(userWords(said, speaking(VALUES))).toBe(said);

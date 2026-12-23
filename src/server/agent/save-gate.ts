@@ -421,6 +421,11 @@ function isOwnRequest(message: string, agentSentences: readonly string[]): boole
 /** Said about the CRM's warning, "a new one" is the contact on the form. */
 const ANOTHER_ONE = /\b(?:(?:a|the) )?(?:another|new|second|separate) (?:contact|one)\b/gi;
 
+/** The words of a user who knows of a similar contact, as the Save check reads them. */
+export function aboutThisContact(text: string): string {
+  return text.replaceAll(ANOTHER_ONE, "it");
+}
+
 function refuse(reason: RefusalReason): SaveDecision {
   return { allowed: false, reason, message: MESSAGES[reason] };
 }
@@ -445,7 +450,7 @@ function refuse(reason: RefusalReason): SaveDecision {
  *    A bare "yes" to another question, or an "okay" after a "no", is not permission to save.
  */
 export function checkSave(state: SaveGateState, saidByUser: string): SaveDecision {
-  const said = (text: string) => (state.knowsSimilar ? text.replaceAll(ANOTHER_ONE, "it") : text);
+  const said = (text: string) => (state.knowsSimilar ? aboutThisContact(text) : text);
   const userMessages = state.userMessages.map(said);
   const quote = said(saidByUser);
   const isCurrent = (readBack: HeardReadBack | undefined) =>

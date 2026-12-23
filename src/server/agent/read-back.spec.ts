@@ -10,6 +10,7 @@ import {
   OPENED_FORM_ACTION,
   readBackSentence,
   SAVED_ACTION,
+  similarHeardEnough,
   similarSentence,
 } from "./read-back.ts";
 
@@ -82,6 +83,11 @@ describe("similarSentence", () => {
     { what: "an email", contact: { ...anna, email: `${"buy.now.".repeat(100)}@example.com` } },
   ])("does not read out a long text a stranger wrote as $what", ({ contact }) => {
     expect(similarSentence([contact]).length).toBeLessThan(150);
+  });
+
+  it("tells a contact from the one with that name the user was told of before", () => {
+    expect(similarHeardEnough([anna], true)).not.toBe(similarHeardEnough([anna]));
+    expect(similarSentence([anna], true)).toContain(similarHeardEnough([anna], true));
   });
 
   it("says the name of a contact without an email, and announces no email", () => {

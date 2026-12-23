@@ -5,6 +5,8 @@ import { Recorder } from "./recorder.ts";
 
 /** The message ports of the audio threads, in the order they were opened. */
 let ports: EventTarget[];
+/** The microphone tracks, in the same order. */
+let tracks: EventTarget[];
 /** What the browser was asked for, each time a microphone was opened. */
 let asked: MediaStreamConstraints[];
 let addModule: () => Promise<void>;
@@ -14,13 +16,16 @@ beforeEach(() => {
   // The fake clock begins at 0: what is heard comes after that.
   vi.advanceTimersByTime(100);
   ports = [];
+  tracks = [];
   asked = [];
   addModule = async () => undefined;
   vi.stubGlobal("navigator", {
     mediaDevices: {
       getUserMedia: async (options: MediaStreamConstraints) => {
         asked.push(options);
-        return { getTracks: () => [], getAudioTracks: () => [] };
+        const track = Object.assign(new EventTarget(), { stop: () => undefined });
+        tracks.push(track);
+        return { getTracks: () => [track], getAudioTracks: () => [track] };
       },
     },
   });
@@ -67,6 +72,18 @@ it("keeps nothing that arrives from a microphone which was turned off", async ()
   await start(recorder);
   recorder.stop();
   await start(recorder);
+
+  hear(ports[0], [1, 1]);
+  hear(ports[1], [2, 2]);
+
+  expect([...(recorder.since(0) ?? [])]).toEqual([2, 2]);
+});
+
+it("keeps nothing that arrives late from a track which another one replaced", async () => {
+  const recorder = givenRecorder();
+  await start(recorder);
+  tracks[0]?.dispatchEvent(new Event("ended"));
+  await vi.advanceTimersByTimeAsync(0);
 
   hear(ports[0], [1, 1]);
   hear(ports[1], [2, 2]);

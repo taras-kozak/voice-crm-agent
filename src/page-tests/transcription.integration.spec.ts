@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 import { pageLocators as ids } from "../client/locators.ts";
 import { MICROPHONE } from "../client/messages.ts";
+import { OPENED_FORM_ACTION, similarSentence } from "../server/agent/read-back.ts";
 import { hold, startTestServer, until, type TestServer } from "../server/testing/harness.ts";
 import type { Transcribe } from "../server/transcriber.ts";
 import { buildPageAndBrowser, type BuiltPage } from "./page-harness.ts";
@@ -341,6 +342,36 @@ describe("Given a call on a Gemini key in a desktop browser", () => {
         "interrupt:",
       ]);
     });
+  });
+
+  describe("when the user asks for 'a new one' after a warning of a similar contact, and corrects it", () => {
+    it.each([
+      { form: "that form", opened: [], interrupts: 1 },
+      { form: "a form opened after it", opened: [OPENED_FORM_ACTION], interrupts: 0 },
+    ])(
+      "then on $form the agent is interrupted $interrupts times",
+      async ({ opened, interrupts }) => {
+        const { page, asked } = await callWith(() => new Promise(() => undefined));
+        const port = server?.agents[0]?.context.port;
+        port?.action("Filled the first name");
+        port?.say(
+          "s1",
+          similarSentence([{ id: "c1", name: "Anna Testenko", account: "", email: "" }]),
+        );
+        for (const action of [...opened, "Filled the last name"]) {
+          port?.action(action);
+        }
+        await page.getByText("Filled the last name").waitFor();
+        await page.locator(`#${ids.textInput}`).fill("Create a new one");
+        await page.keyboard.press("Enter");
+
+        await say(page, "no wait the last name is wrong");
+        await until(() => asked.length === 1);
+
+        const received = server?.agents[0]?.received ?? [];
+        expect(received.filter((entry) => entry.startsWith("interrupt:"))).toHaveLength(interrupts);
+      },
+    );
   });
 
   describe.each([

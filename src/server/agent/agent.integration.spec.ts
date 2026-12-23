@@ -1734,7 +1734,9 @@ describe("Given a form that was read back to the user", () => {
       const warning = await page.sentence(before + 2);
 
       expect(warning.text).toContain("tetiana.testenko@example.com");
-      expect(warning.text).not.toBe(told.text);
+      // Cut off after the same name, it must not pass for the first warning.
+      const name = `${ANNA.firstName} ${ANNA.lastName}`;
+      expect(warning.text.split(name)[0]).not.toBe(told.text.split(name)[0]);
       expect(crm.saved).toHaveLength(2);
     });
 
@@ -1818,11 +1820,14 @@ describe("Given a form that was read back to the user", () => {
           saves(REQUEST),
           replies("Done."),
         ),
+        similar = 1,
       ) {
         const call = await openCall(model, { manualSpeech: true });
         const { crm, page, say } = call;
         withAnnaOnTheForm(crm);
-        crm.saved.push({ id: "c0000000000000009", contact: structuredClone(crm.form) });
+        for (let id = 1; id <= similar; id += 1) {
+          givenSaved(crm, `c000000000000000${String(id)}`, ANNA);
+        }
         say("That's everything");
         page.heard((await page.sentence(2)).id);
         page.heard((await page.sentence(3)).id);
@@ -1862,6 +1867,17 @@ describe("Given a form that was read back to the user", () => {
         await until(() => crm.saved.length === 2);
 
         expect(warnings()).toBe(1);
+      });
+
+      it("then after the name of the first of two, the user is told again, and nothing is saved", async () => {
+        const { crm, warning, warnings, cutOff } = await givenWarning(undefined, 2);
+        const name = `${ANNA.firstName} ${ANNA.lastName}`;
+
+        cutOff(warning.text.slice(0, warning.text.indexOf(name) + name.length));
+        await until(() => warnings() === 2);
+        await wait(20);
+
+        expect(crm.saved).toHaveLength(2);
       });
 
       it("then no question follows a warning the page reports only as not spoken to its end", async () => {

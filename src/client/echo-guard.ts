@@ -2,7 +2,12 @@
 // microphone. Browser speech recognition has no echo cancellation, so on speakers the
 // recognizer hears the agent too.
 import { SAVE_QUESTION } from "../server/agent/read-back.ts";
-import { asksToSave, permits, SOUNDS_LIKE_SHALL_I } from "../server/agent/save-gate.ts";
+import {
+  aboutThisContact,
+  asksToSave,
+  permits,
+  SOUNDS_LIKE_SHALL_I,
+} from "../server/agent/save-gate.ts";
 import { changesBetween } from "./taken-words.ts";
 
 /** "Mostly": at least this share of the words. */
@@ -108,6 +113,8 @@ interface EndedSentence {
   agoMs: number;
 }
 
+type KnowsSimilar = Pick<AgentSpeech, "knowsSimilar">;
+
 export interface AgentSpeech {
   /** The sentence being spoken now, if any. */
   speaking: string | undefined;
@@ -115,6 +122,8 @@ export interface AgentSpeech {
   ended: readonly EndedSentence[];
   /** Whether a sentence was shown after the last of those without a voice. */
   shownAfter?: boolean;
+  /** Whether the user was told of a similar contact: "a new one" is a request to save then. */
+  knowsSimilar?: boolean;
 }
 
 function wordsOf(text: string): string[] {
@@ -496,13 +505,13 @@ export function userWords(result: string, agent: AgentSpeech): string {
   if (whole === "" && !heardToTheEnd && !beginsOwnRequest(rest, echo, agent)) {
     return "";
   }
-  if (!permits(rest) && !asksToSave(rest)) {
+  if (!canSave(rest, agent)) {
     return rest;
   }
   // A name that was only close to the agent's can be a correction the save must not overtake.
   const isMisspelled = echo.some((word, index) => word !== written[index]);
-  const canSave = asksToSave(rest) || isAsking(agent);
-  const isSure = standsIn(echo, said) && (!isMisspelled || !canSave || holdsFrame(echo));
+  const saves = asksToSave(asRead(rest, agent)) || isAsking(agent);
+  const isSure = standsIn(echo, said) && (!isMisspelled || !saves || holdsFrame(echo));
   return isSure ? rest : result;
 }
 
@@ -581,7 +590,8 @@ export function userWordsBegunInSilence(text: string, known: number, agent: Agen
   // The Save check has to see what came with the permission: it can be a correction. A request to
   // create is often what the agent repeats, so there its exact words are cut.
   const canCorrect =
-    permits(words) || (asksToSave(words) && !standsIn(echo, sentencesOf(agent).flat()));
+    permits(asRead(words, agent)) ||
+    (asksToSave(asRead(words, agent)) && !standsIn(echo, sentencesOf(agent).flat()));
   return canCorrect ? text : words;
 }
 
@@ -608,7 +618,7 @@ export function userWordsRecorded(
   const wordsLost =
     wordsOf(text).length < wordsOf(withoutOpening(browserHeard, agent, known)).length;
   const doubtLost = wordsLost || browserHeard.includes("?");
-  const onlyPermissionLeft = doubtLost && canSave(text) && !canSave(browserHeard);
+  const onlyPermissionLeft = doubtLost && canSave(text, agent) && !canSave(browserHeard, agent);
   return refusalLost || onlyPermissionLeft ? browserHeard : text;
 }
 
@@ -657,9 +667,14 @@ function echoAfter(recorded: string, known: number, agent: AgentSpeech): number 
   return tokens.length;
 }
 
-/** Whether these words alone can save. */
-function canSave(text: string): boolean {
-  return permits(text) || asksToSave(text);
+/** Whether these words alone can save. The server reads them the same way. */
+export function canSave(text: string, state: KnowsSimilar): boolean {
+  const words = asRead(text, state);
+  return permits(words) || asksToSave(words);
+}
+
+function asRead(text: string, { knowsSimilar }: KnowsSimilar): string {
+  return knowsSimilar === true ? aboutThisContact(text) : text;
 }
 
 /** Whether the words hold a "no" of any kind. */

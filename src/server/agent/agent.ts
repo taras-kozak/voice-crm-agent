@@ -28,7 +28,7 @@ import {
   OPENED_FORM_ACTION,
   readBackSentence,
   SAVE_QUESTION,
-  similarName,
+  similarHeardEnough,
   similarSentence,
 } from "./read-back.ts";
 import { checkSave, permits, type SaveGateState } from "./save-gate.ts";
@@ -268,7 +268,9 @@ class ContactAgent implements CallAgent {
   /** The ids of the contacts like this one that the user has been told about. */
   private readonly knownSimilar = new Set<string>();
   /** The sentence about such contacts, until it is known whether the user heard which one. */
-  private toldSimilar: { sentence: Sentence; existing: readonly ContactSummary[] } | undefined;
+  private toldSimilar:
+    | { sentence: Sentence; heardEnough: string; existing: readonly ContactSummary[] }
+    | undefined;
   /** The question whether to save, asked last. */
   private saveQuestion: Sentence | undefined;
   /** How many messages the user had sent when it was asked. */
@@ -1205,8 +1207,13 @@ class ContactAgent implements CallAgent {
       return false;
     }
     const sentencesBefore = this.said.length;
-    const told = this.say(similarSentence(existing));
-    this.toldSimilar = { sentence: told, existing };
+    const knowsOthers = this.knownSimilar.size > 0;
+    const told = this.say(similarSentence(existing, knowsOthers));
+    this.toldSimilar = {
+      sentence: told,
+      heardEnough: similarHeardEnough(existing, knowsOthers),
+      existing,
+    };
     this.reading = told;
     await this.previousSentenceEnded(signal);
     this.reading = undefined;
@@ -1221,14 +1228,14 @@ class ContactAgent implements CallAgent {
     return true;
   }
 
-  /** Cut off by "yes, create it" after the name: the user knows, and must not be told again. */
+  /** Cut off by "yes, create it" once enough was heard: the user knows, and must not be told again. */
   private learnSimilar(): void {
     const told = this.toldSimilar;
     const end = told?.sentence.end;
     if (told === undefined || end === undefined) {
       return;
     }
-    if (end.complete || end.spoken.startsWith(similarName(told.existing))) {
+    if (end.complete || end.spoken.startsWith(told.heardEnough)) {
       this.knowSimilar(told.existing);
     }
   }
