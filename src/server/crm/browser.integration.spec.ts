@@ -1,8 +1,9 @@
+import { readdir, readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import type { Browser, BrowserContext, Page } from "playwright";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadConfig } from "../config.ts";
 import { launchBrowser, openContext } from "./browser.ts";
@@ -166,6 +167,44 @@ describe("Given a call's browser, whose CRM lives on one site, and another site"
       } finally {
         await second.context.close();
       }
+    });
+  });
+});
+
+/** The environments of the running processes that this user may read. */
+async function environments(): Promise<string[]> {
+  const processes = (await readdir("/proc")).filter((name) => /^\d+$/.test(name));
+  return Promise.all(
+    processes.map((id) => readFile(`/proc/${id}/environ`, "utf8").catch(() => "")),
+  );
+}
+
+// Only Linux, where the server is deployed, shows a process's environment as a file.
+describe.runIf(process.platform === "linux")("Given a server with secrets of its own", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  describe("when it starts the browser", () => {
+    it("then the browser gets the server's environment without them", async () => {
+      const mark = "BROWSER_OF_THIS_TEST=yes";
+      const secrets = [
+        "ACCESS_CODE",
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "GEMINI_API_KEY",
+      ];
+      vi.stubEnv("BROWSER_OF_THIS_TEST", "yes");
+      for (const name of secrets) {
+        vi.stubEnv(name, "a-secret-for-this-test-only");
+      }
+
+      const browser = await launchBrowser(loadConfig({}));
+      const seen = (await environments()).filter((text) => text.split("\0").includes(mark));
+      await browser.close();
+
+      expect(seen).not.toEqual([]);
+      expect(seen.filter((text) => text.includes("a-secret-for-this-test-only"))).toEqual([]);
     });
   });
 });
