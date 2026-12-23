@@ -312,7 +312,7 @@ describe("Given a call in a desktop browser", () => {
 
       await say(page, MISHEARD);
       await until(() => asked.length === 1);
-      await wait(900);
+      await wait(1700);
       await hear(page, "yes");
       // The server hears that words are on their way, so the agent does not go on without them.
       const activities = () =>
@@ -330,11 +330,12 @@ describe("Given a call in a desktop browser", () => {
 
   describe("when the user corrects a yes and the correction is still being written down", () => {
     it("then the agent is interrupted before the text comes", async () => {
-      const { page, asked } = await callWith(() => new Promise(() => undefined));
+      const { page, asked, texts } = await callWith(() => new Promise(() => undefined));
       server?.agents[0]?.context.port.action("Filled the first name");
       await page.getByText("Filled the first name").waitFor();
 
       await say(page, "yes");
+      await until(() => texts().length === 1);
       await say(page, "no wait the last name is wrong");
       await until(() => asked.length === 1);
 
@@ -368,7 +369,8 @@ describe("Given a call in a desktop browser", () => {
         await page.locator(`#${ids.textInput}`).fill("Create a new one");
         await page.keyboard.press("Enter");
 
-        await say(page, "no wait the last name is wrong");
+        // No refusal: that stops the agent after any message.
+        await say(page, "the last name is Teslanka");
         await until(() => asked.length === 1);
 
         const received = server?.agents[0]?.received ?? [];

@@ -774,7 +774,7 @@ function beginsOwnRequest(rest: string, echo: string[], agent: AgentSpeech): boo
   );
 }
 
-/** An answer too short to gain from a better recognizer: it goes to the agent at once. */
+/** An answer too short to gain from a better recognizer: it goes to the agent as it was heard. */
 export function isShortAnswer(words: string): boolean {
   const own = wordsOf(words);
   return (

@@ -8,7 +8,7 @@ import { VoiceInput } from "./voice-input.ts";
 const QUESTION = "The last name is Testenko.";
 const LATER_QUESTION = "Shall I create this contact?";
 /** Longer than the page takes to send what the user said. */
-const DONE_MS = 2000;
+const DONE_MS = 3000;
 
 let sent: ClientMessage[];
 let lines: { text: string; removed: boolean }[];
@@ -148,6 +148,18 @@ function userSays(text: string): void {
   vi.advanceTimersByTime(DONE_MS);
 }
 
+describe("Given a browser that gives no recording", () => {
+  it("does not send a 'yes' that the user takes back more than a second later", () => {
+    voice.final("yes", performance.now());
+    vi.advanceTimersByTime(1400);
+    expect(wordsAndStops()).toEqual([]);
+
+    userSays("no wait the last name is wrong");
+
+    expect(wordsAndStops()).toEqual(["yes no wait the last name is wrong"]);
+  });
+});
+
 describe("Given what the user says is written down from a recording", () => {
   beforeEach(() => {
     recordings = [];
@@ -274,7 +286,7 @@ describe("Given what the user says is written down from a recording", () => {
       voice.interim("shall I", heardAt);
       vi.advanceTimersByTime(750);
       soundAt = performance.now();
-      vi.advanceTimersByTime(800);
+      vi.advanceTimersByTime(1600);
       voice.interim("shall I create this contact", heardAt);
       voice.final("shall I create this contact", heardAt);
       voice.interim("", performance.now());
@@ -377,6 +389,117 @@ describe("Given what the user says is written down from a recording", () => {
     voice.interim("no wait", performance.now());
 
     expect(wordsAndStops()).toEqual(["Yes, save it."]);
+  });
+
+  it.each(["interim", "final"] as const)(
+    "stops a save at a lone 'no' shown once, as an %s result",
+    (kind) => {
+      voice.sendTyped("Come on, just create it");
+
+      voice[kind]("no", performance.now());
+
+      expect(wordsAndStops()).toEqual(["Come on, just create it", "stop"]);
+    },
+  );
+
+  it("lets the agent go on after a 'no' when there was no form at the last message", () => {
+    voice.formOpen(false);
+    voice.sendTyped("Anna Testenko");
+    voice.formOpen(true);
+
+    voice.interim("no wait", performance.now());
+
+    expect(wordsAndStops()).toEqual(["Anna Testenko"]);
+  });
+
+  it("stops a save when the refusal still waits for its text too", async () => {
+    userSays("come on just create it");
+    userSays("no wait the last name is wrong");
+    expect(wordsAndStops()).toEqual([]);
+
+    recordings?.[0]?.answer("Come on, just create it.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(wordsAndStops()).toEqual(["Come on, just create it.", "stop"]);
+  });
+
+  it("stops the agent again when a message leaves between the first words and the 'no'", async () => {
+    voice.sendTyped("Yes, save it.");
+    userSays("come on just create it");
+    voice.interim("the last name", performance.now());
+
+    recordings?.[0]?.answer("Come on, just create it.");
+    await vi.advanceTimersByTimeAsync(0);
+    voice.interim("the last name no wait", performance.now());
+
+    expect(wordsAndStops().slice(-2)).toEqual(["Come on, just create it.", "stop"]);
+  });
+
+  it("does not stop a save for a 'no' that can be the agent's own", async () => {
+    soundAt = performance.now();
+    userSays("come on just create it");
+    speaker.speaking = true;
+    speaker.current = "There is no phone number yet.";
+    voice.final("is no cherry", performance.now());
+
+    recordings?.[0]?.answer("Come on, just create it.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(wordsAndStops()).toEqual(["Come on, just create it."]);
+    expect(lines.at(-1)?.removed).toBe(false);
+  });
+
+  it("does not stop a save for such a 'no' shown before the agent's next sentence began", async () => {
+    userSays("come on just create it");
+    agentSaid("There is no phone number yet.");
+    vi.advanceTimersByTime(300);
+    voice.interim("is no cherry", performance.now());
+    vi.advanceTimersByTime(100);
+    speaker.speaking = true;
+    speaker.current = "There is no email yet.";
+    soundAt = performance.now();
+
+    recordings?.[0]?.answer("Come on, just create it.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(wordsAndStops()).toEqual(["Come on, just create it."]);
+  });
+
+  it("does not stop a save for such a 'no' in a message that still waits for its text", async () => {
+    soundAt = performance.now();
+    userSays("come on just create it");
+    speaker.speaking = true;
+    speaker.current = "There is no phone number yet.";
+    userSays("is no cherry");
+    expect(recordings?.length).toBeGreaterThan(1);
+
+    recordings?.[0]?.answer("Come on, just create it.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(wordsAndStops()).toEqual(["Come on, just create it."]);
+  });
+
+  it("stops a save at the first refusal when only the model took the words before for a yes", () => {
+    voice.sendTyped("Come on, just create it");
+
+    voice.interim("the last name", performance.now());
+    expect(wordsAndStops()).toEqual(["Come on, just create it"]);
+    voice.interim("the last name no wait", performance.now());
+    voice.interim("the last name no wait it is wrong", performance.now());
+
+    expect(wordsAndStops()).toEqual(["Come on, just create it", "stop"]);
+  });
+
+  it("stops that save too when the words before the refusal were still being written down", async () => {
+    userSays("come on just create it");
+    voice.interim("no", performance.now());
+    expect(wordsAndStops()).toEqual([]);
+
+    recordings?.[0]?.answer("Come on, just create it.");
+    await vi.advanceTimersByTimeAsync(0);
+    voice.interim("no wait", performance.now());
+
+    expect(wordsAndStops()).toEqual(["Come on, just create it.", "stop"]);
   });
 
   it("does not take a permission into the next call", () => {
@@ -487,7 +610,8 @@ describe("Given what the user says is written down from a recording", () => {
   it("records from before the first word, also right after a short answer", () => {
     vi.advanceTimersByTime(5000);
     voice.final("okay", performance.now());
-    vi.advanceTimersByTime(300);
+    vi.advanceTimersByTime(1600);
+    expect(wordsAndStops()).toEqual(["okay"]);
     const heardAt = performance.now();
 
     voice.interim("don't", heardAt);
@@ -505,7 +629,7 @@ describe("Given what the user says is written down from a recording", () => {
         voice.interim("", performance.now());
       },
       // After a shorter silence the two are one utterance, with one recording.
-      silenceMs: 800,
+      silenceMs: 1600,
       pauseMs: 300,
     },
     {
@@ -615,13 +739,13 @@ describe("Given the microphone tells when the user is silent", () => {
   async function saidAndSent(words: string): Promise<void> {
     voice.interim(words, startedAt);
     await pass(800, true);
-    await pass(1000);
+    await pass(1800);
   }
 
   it("sends a word said aloud after a message whose last word the browser missed", async () => {
     await saidAndSent("yes save it");
     await answer(0, "Yes, save it, please.");
-    await pass(1000);
+    await pass(1800);
     await pass(300, true);
 
     voice.interim("yes save it Hanna", startedAt);
@@ -719,7 +843,7 @@ describe("Given the microphone tells when the user is silent", () => {
   it("uses the next recording again once the browser cannot be behind any more", async () => {
     await saidAndSent("create Anna");
     await answer(0, undefined);
-    await pass(1000);
+    await pass(1800);
     await pass(300, true);
 
     voice.interim("create Anna and a tie tell", startedAt);
@@ -875,7 +999,7 @@ describe("Given the microphone tells when the user is silent", () => {
 
     voice.interim("create Anna Testenko please", startedAt);
     await answer(0, "Create Anna Testenko, please.");
-    await pass(1000);
+    await pass(1800);
     voice.final("create Anna Testenko please", startedAt);
     await pass(DONE_MS);
     await answer(1, "Create Anna Testenko, please.");
@@ -888,7 +1012,7 @@ describe("Given the microphone tells when the user is silent", () => {
     await pass(800, true);
     await pass(450);
     voice.interim(CONTACT, startedAt);
-    await pass(1000);
+    await pass(1800);
 
     expect(recordings).toHaveLength(1);
   });
@@ -948,6 +1072,7 @@ describe("Given the microphone tells when the user is silent", () => {
 
     expect(wordsAndStops()).toEqual([
       "Create a contact for Anna Testenko.",
+      "stop",
       "the last name is wrong",
     ]);
   });
@@ -987,7 +1112,7 @@ describe("Given the microphone tells when the user is silent", () => {
     voice.interim("create a contact", startedAt);
     expect(stopped).toBe(0);
 
-    await pass(1000);
+    await pass(1800);
     await answer(0, "Create a contact.");
 
     expect(stopped).toBe(1);
@@ -1006,7 +1131,7 @@ describe("Given the microphone tells when the user is silent", () => {
       voice.interim(`${own} ${echo}`, startedAt);
       // Some of the words stop the agent as soon as they are shown, the others when they are sent.
       endStoppedSentence(echo);
-      await pass(800);
+      await pass(1600);
       endStoppedSentence(echo);
       expect(stopped).toBe(1);
     }
@@ -1177,7 +1302,7 @@ describe("Given the microphone tells when the user is silent", () => {
         await pass(200, true);
         speaker.speaking = true;
         speaker.current = sentence;
-        await pass(800);
+        await pass(1600);
         endStoppedSentence(sentence);
         await answer(0, "Add a phone.");
         await pass(5000);
@@ -1285,13 +1410,67 @@ describe("Given the microphone tells when the user is silent", () => {
     expect(sent.filter(({ type }) => type === "activity").length).toBeGreaterThanOrEqual(3);
   });
 
+  it("waits while the user stops to think for more than a second", async () => {
+    voice.interim(CONTACT, startedAt);
+    await pass(800, true);
+    voice.final(CONTACT, startedAt);
+    await pass(1250);
+    // With its text here, only the wait for the user still holds the message.
+    await answer(0, "Create a contact for Anna Testenko.");
+    await pass(150);
+    expect(wordsAndStops()).toEqual([]);
+
+    await pass(300);
+
+    expect(wordsAndStops()).toEqual(["Create a contact for Anna Testenko."]);
+  });
+
+  it("does not take a 'no' for all the user has to say", async () => {
+    voice.interim("no", startedAt);
+    await pass(200, true);
+    voice.final("no", startedAt);
+    await pass(1200);
+    voice.interim("the last name is Testenko", performance.now());
+    await pass(800, true);
+    await pass(DONE_MS);
+    await answer(0, "No, the last name is Testenko.");
+
+    expect(wordsAndStops()).toEqual(["No, the last name is Testenko."]);
+  });
+
+  it("does not send a 'yes' that the user takes back a second later", async () => {
+    voice.interim("yes", startedAt);
+    await pass(200, true);
+    voice.final("yes", startedAt);
+    await pass(1200);
+    voice.interim("no wait", performance.now());
+    await pass(400, true);
+    await pass(DONE_MS);
+    await answer(0, "Yes. No, wait.");
+
+    expect(wordsAndStops()).toEqual(["Yes. No, wait."]);
+  });
+
+  it("waits two seconds for the rest of a sentence that is not finished", async () => {
+    voice.interim("her email is", startedAt);
+    await pass(800, true);
+    voice.final("her email is", startedAt);
+    await pass(2200);
+    voice.interim("anna@example.com", performance.now());
+    await pass(800, true);
+    await pass(DONE_MS);
+    await answer((recordings?.length ?? 0) - 1, "Her email is anna@example.com.");
+
+    expect(wordsAndStops()).toEqual(["Her email is anna@example.com."]);
+  });
+
   it("asks again for the whole text when the user goes on after a pause", async () => {
     voice.interim(CONTACT, startedAt);
     await pass(800, true);
-    await pass(500);
+    await pass(1300);
     voice.interim(`${CONTACT} and save it`, startedAt);
     await pass(500, true);
-    await pass(1000);
+    await pass(1800);
 
     await answer(0, "Create a contact for Anna Testenko.");
     await answer(1, "Create a contact for Anna Testenko and save it.");
@@ -1322,7 +1501,7 @@ describe("Given the microphone tells when the user is silent", () => {
     voice.interim(CONTACT, startedAt);
     await pass(900, true);
     voice.final(CONTACT, startedAt);
-    await pass(450);
+    await pass(1250);
     const later = performance.now();
     voice.interim("her email", later);
     await pass(1100);
@@ -1342,7 +1521,7 @@ describe("Given the microphone tells when the user is silent", () => {
     voice.interim("her email is anna@example.com", startedAt);
     await pass(500);
     voice.interim("her email is anna@example.com and save it", startedAt);
-    await pass(1000);
+    await pass(1800);
 
     expect(lines).toHaveLength(1);
     expect(recordings?.at(-1)?.at).toBeGreaterThan(startedAt + 2500);
@@ -1352,7 +1531,7 @@ describe("Given the microphone tells when the user is silent", () => {
     voice.interim(CONTACT, startedAt);
     await pass(900, true);
     voice.final(CONTACT, startedAt);
-    await pass(450);
+    await pass(1250);
     const later = performance.now();
     voice.final("and save it", later);
     await pass(DONE_MS);
@@ -1516,7 +1695,7 @@ describe("Given the microphone tells when the user is silent", () => {
     // The next recording can begin after the first of these words.
     await answer(1, "The name.");
 
-    expect(wordsAndStops()).toEqual(["yes save it", "but change the name"]);
+    expect(wordsAndStops()).toEqual(["yes save it", "stop", "but change the name"]);
   });
 
   it("sends a permission at once when the browser ended it before its recording failed", async () => {
@@ -1550,7 +1729,7 @@ describe("Given the microphone tells when the user is silent", () => {
     await saidAndSent("create a contact");
     voice.interim(CONTACT, startedAt);
     await answer(0, "Create a contact for Anna Testenko.");
-    await pass(1000);
+    await pass(1800);
 
     voice.final(CONTACT, startedAt);
     await pass(DONE_MS);
@@ -1563,7 +1742,7 @@ describe("Given the microphone tells when the user is silent", () => {
     voice.interim("create", startedAt);
     await pass(800, true);
     voice.final("create", startedAt);
-    await pass(1000);
+    await pass(1800);
     await answer(0, "Create a contact.");
 
     voice.interim("a contact", performance.now());
@@ -1608,7 +1787,7 @@ describe("Given the microphone tells when the user is silent", () => {
     voice.final("the last name is", startedAt);
     await pass(DONE_MS);
     await answer(0, "The last name is");
-    await pass(1000);
+    await pass(1800);
 
     voice.final("Testenko", undefined);
     await pass(DONE_MS);
@@ -1635,7 +1814,7 @@ describe("Given the microphone tells when the user is silent", () => {
   it("puts words that the last recording lost before those said since", async () => {
     await saidAndSent(CONTACT);
     voice.final(`${CONTACT} her phone is 555 0100`, startedAt);
-    await pass(1000);
+    await pass(1800);
     voice.final("and save it", performance.now());
 
     await answer(0, "Create a contact, Anna Testenko.");
@@ -1665,7 +1844,7 @@ describe("Given the microphone tells when the user is silent", () => {
     await saidAndSent("the last name is");
     await pass(500);
     await answer(0, undefined);
-    await pass(1000);
+    await pass(1800);
 
     voice.final("the last name is Testenko", startedAt);
     await pass(DONE_MS);
@@ -1677,7 +1856,7 @@ describe("Given the microphone tells when the user is silent", () => {
   it("does not send a last word that the browser only corrected", async () => {
     await saidAndSent(CONTACT);
     await answer(0, "Create a contact for Anna Testenko.");
-    await pass(1000);
+    await pass(1800);
 
     voice.final(`${CONTACT} anchor`, startedAt);
     await pass(DONE_MS);
@@ -1691,8 +1870,9 @@ describe("Given the microphone tells when the user is silent", () => {
 
     voice.final("the name is Anna test no", startedAt);
     await answer(0, "The name is Anna Testenko.");
+    await pass(DONE_MS);
 
-    expect(wordsAndStops()).toEqual(["The name is Anna Testenko.", "no"]);
+    expect(wordsAndStops()).toEqual(["The name is Anna Testenko.", "stop", "no"]);
   });
 
   it("sends the answer after a result that lost its last word", async () => {
@@ -1701,6 +1881,7 @@ describe("Given the microphone tells when the user is silent", () => {
     voice.final(CONTACT, startedAt);
 
     voice.final("yes", performance.now());
+    await pass(DONE_MS);
 
     expect(wordsAndStops()).toEqual(["Create a contact for Anna Testenko, please.", "yes"]);
   });
@@ -1733,7 +1914,7 @@ describe("Given the microphone tells when the user is silent", () => {
     await pass(50, true);
     voice.interim("her phone is 555 0100", performance.now());
     await pass(800, true);
-    await pass(1000);
+    await pass(1800);
 
     expect(recordings?.at(-1)?.from).toBeGreaterThan(endedAt - 500);
   });
@@ -1741,7 +1922,7 @@ describe("Given the microphone tells when the user is silent", () => {
   it("sends one word said too quietly for the microphone", async () => {
     await saidAndSent("the address");
     await answer(0, "The address:");
-    await pass(1000);
+    await pass(1800);
 
     voice.interim("the address anna@example.com", startedAt);
     await pass(300);
@@ -1758,7 +1939,7 @@ describe("Given the microphone tells when the user is silent", () => {
       voice.interim(words, startedAt);
       await pass(300, true);
 
-      await pass(1000);
+      await pass(1800);
       await answer(0, "The text.");
 
       expect(wordsAndStops()).toEqual([]);
@@ -1828,7 +2009,7 @@ describe("Given the microphone tells when the user is silent", () => {
     await pass(300, true);
     voice.interim("is Testenko", performance.now());
     await pass(500, true);
-    await pass(1000);
+    await pass(1800);
     voice.final("is Testenko", performance.now());
     await pass(DONE_MS);
     for (const [index] of (recordings ?? []).entries()) {
@@ -1856,7 +2037,7 @@ describe("Given the microphone tells when the user is silent", () => {
       voice.interim(`part ${part}`, heardAt);
       await pass(500, true);
       voice.final(`part ${part}`, heardAt);
-      await pass(500);
+      await pass(1300);
     }
     await pass(DONE_MS);
 
@@ -1867,7 +2048,7 @@ describe("Given the microphone tells when the user is silent", () => {
     voice.interim(CONTACT, startedAt);
     await pass(800, true);
     voice.final(CONTACT, startedAt);
-    await pass(900, true);
+    await pass(1800, true);
 
     await answer(0, undefined);
 

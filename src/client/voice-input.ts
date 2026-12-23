@@ -29,12 +29,12 @@ const MAX_SPOKEN_TEXT = 1000;
 const ACTIVITY_EVERY_MS = 500;
 /** The recognizer ends an utterance after a silence: the next one may begin within this. */
 const SILENCE_MS = 300;
-/** The user who said nothing more for this long is done. */
-const TURN_END_MS = 700;
+/** The user who said nothing more for this long is done: people stop to think for a second. */
+const TURN_END_MS = 1500;
 /** After "her email is" or "anna@" the rest is still to come: the page waits longer for it. */
-const UNFINISHED_TURN_END_MS = 1500;
-/** After this much silence the recording is written down already, in case the user is done. */
-const DRAFT_AFTER_MS = 400;
+const UNFINISHED_TURN_END_MS = 2500;
+/** After this much silence the recording is written down already: the user is probably done. */
+const DRAFT_AFTER_MS = 1200;
 const MAX_DRAFTS = 2;
 /** Words that changed this recently may still change. */
 const WORDS_SETTLE_MS = 200;
@@ -132,7 +132,7 @@ interface Turn {
   agent: AgentSpeech | undefined;
   /** How many of its first words were heard before the agent's voice, as told by then. */
   known: number;
-  /** Whether it holds words that stop the agent, or a save on an earlier permission. */
+  /** Whether the agent was stopped for it since the last message the server got. */
   holdsAgent: boolean;
   /** The agent speaks on over words that can be its own: the text of their recording tells. */
   isUnsure: boolean;
@@ -239,6 +239,8 @@ export class VoiceInput {
   private waiting: ReturnType<typeof setInterval> | undefined;
   /** Whether a save is likely to follow the last message the server got, and can be on its way. */
   private permitted = false;
+  /** Whether there was a form to save when it got that message. */
+  private sentWithForm = false;
   /** Whether the agent warned of a contact like the one on the form. */
   private knowsSimilar = false;
   /** Whether there is a form to save: without one no words can be too late for a save. */
@@ -307,12 +309,12 @@ export class VoiceInput {
     turn.holdsAgent ||= interrupted;
     turn.isUnsure = false;
     turn.isInSilence &&= this.isHeardInSilence(heardAt);
-    if (stopsAgent) {
-      this.holdAgent(turn);
-    }
     if (turn.interim !== words) {
       turn.interim = words;
       turn.changedAt = now;
+    }
+    if (stopsAgent) {
+      this.holdAgent(turn);
     }
     this.noteWords(turn, since);
     turn.line.setText(wordsOfTurn(turn));
@@ -361,7 +363,7 @@ export class VoiceInput {
     }
     this.noteWords(turn, heardAt);
     turn.line.setText(turn.final);
-    if (isShortAnswer(turn.final) || isFull(turn)) {
+    if (isFull(turn)) {
       this.sendTurn(turn);
     } else {
       if (!turn.isUnsure) {
@@ -412,18 +414,22 @@ export class VoiceInput {
   private sendText(text: string, notEcho: boolean): void {
     // After another message the server no longer saves on the words before it.
     this.permitted = this.allowsSave(text);
+    this.sentWithForm = this.isFormOpen;
     this.deps.send({ type: "user_text", text, ...(notEcho ? { notEcho } : {}) });
   }
 
   /**
    * Words are being said or written down that can take back an earlier "yes": the save on it must
    * not overtake them. Without such a "yes" the agent goes on, since the words can still turn out
-   * to be its own.
+   * to be its own. But the model may take for a "yes" what the page does not, so a refusal stops
+   * the save after any message. Returns whether the agent was stopped.
    */
-  private holdSave(): void {
-    if (this.permitted) {
+  private holdSave(words: string): boolean {
+    const canRun = refuses(words) ? this.sentWithForm : this.permitted;
+    if (canRun) {
       this.deps.send({ type: "interrupt", spoken: "", approximate: false });
     }
+    return canRun;
   }
 
   /** Something the user does now comes after what they said: that goes first, as it is. */
@@ -496,7 +502,7 @@ export class VoiceInput {
 
   /** Not at every pause of a long story: each text is a request on the visitor's quota. */
   private prepareDraft(turn: Turn): void {
-    if (turn.drafts < MAX_DRAFTS) {
+    if (turn.drafts < MAX_DRAFTS && !isShortAnswer(wordsOfTurn(turn))) {
       this.draft(turn)?.catch(() => undefined);
     }
   }
@@ -823,9 +829,23 @@ export class VoiceInput {
       }
     }
     if (sentAny && (this.outgoing.length > 0 || this.turn !== undefined)) {
-      this.holdSave();
+      this.holdSaveForNext();
     }
     this.reportWaiting();
+  }
+
+  /** Words that follow the message just sent stop a save on it too. */
+  private holdSaveForNext(): void {
+    const { turn } = this;
+    const next = this.outgoing.filter(({ isUnsure }) => !isUnsure).map(({ heard }) => heard);
+    if (turn !== undefined && !turn.isUnsure && !this.isInterimUnsure(turn)) {
+      next.push(wordsOfTurn(turn));
+    }
+    const isStopped = this.holdSave(next.join(" "));
+    if (turn !== undefined) {
+      // A stop before that message says nothing about a save on it.
+      turn.holdsAgent = isStopped;
+    }
   }
 
   /** The server learns that words are on their way: it would go on without them. */
@@ -934,6 +954,7 @@ export class VoiceInput {
     this.isFormOpen = isOpen;
     if (!isOpen) {
       this.permitted = false;
+      this.sentWithForm = false;
       this.knowsSimilar = false;
     }
   }
@@ -957,12 +978,9 @@ export class VoiceInput {
     return speaking;
   }
 
-  /** Tells the agent once for each turn that the user has begun to say something. */
+  /** Stops a save once for each turn: at its first words, or at the first refusal in it. */
   private holdAgent(turn: Turn): void {
-    if (!turn.holdsAgent) {
-      turn.holdsAgent = true;
-      this.holdSave();
-    }
+    turn.holdsAgent ||= this.holdSave(wordsOfTurn(turn));
   }
 
   /** The sentences the agent began after that. */
