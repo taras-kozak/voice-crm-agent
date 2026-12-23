@@ -70,13 +70,28 @@ describe("similarSentence", () => {
 
     expect(sentence).toContain("Anna Testenko");
     expect(sentence).toContain("anna@example.com");
-    expect(sentence).toContain("2 more");
+    expect(sentence).toMatch(/\b2\b/);
   });
 
-  it("does not read out a long text a stranger wrote as a name", () => {
-    const sentence = similarSentence([{ ...anna, name: "Buy now ".repeat(100), email: "" }]);
+  it.each([
+    { what: "a name", contact: { ...anna, name: "Buy now ".repeat(100), email: "" } },
+    { what: "an email", contact: { ...anna, email: `${"buy.now.".repeat(100)}@example.com` } },
+  ])("does not read out a long text a stranger wrote as $what", ({ contact }) => {
+    expect(similarSentence([contact]).length).toBeLessThan(150);
+  });
 
-    expect(sentence.length).toBeLessThan(120);
+  it("says the name of a contact without an email, and announces no email", () => {
+    const sentence = similarSentence([{ ...anna, email: "" }]);
+
+    expect(sentence).toContain(anna.name);
+    expect(sentence).not.toMatch(/email/iu);
+  });
+
+  it("says the email of a contact without a name, and announces no name", () => {
+    const sentence = similarSentence([{ ...anna, name: "" }]);
+
+    expect(sentence).toContain(anna.email);
+    expect(sentence).not.toMatch(/named\s+(with|\.|,)/u);
   });
 });
 

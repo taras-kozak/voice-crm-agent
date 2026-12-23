@@ -479,13 +479,16 @@ describe("checkSave", () => {
       expect(reasonFor({ ...state, agentSentences }, said)).toBe("allowed");
     });
 
-    it.each(["Yes, create a new one", "Create a new contact anyway", "Please create another one"])(
-      "allows %j only when the user knows of a similar contact",
-      (said) => {
-        expect(reasonFor(overValues(said), said)).toBe("not_a_confirmation");
-        expect(reasonFor({ ...overValues(said), knowsSimilar: true }, said)).toBe("allowed");
-      },
-    );
+    it.each([
+      "Yes, create a new one",
+      "Create a new contact anyway",
+      "Please create another one",
+      "Yes, create a second one",
+      "Create a separate contact",
+    ])("allows %j only when the user knows of a similar contact", (said) => {
+      expect(reasonFor(overValues(said), said)).toBe("not_a_confirmation");
+      expect(reasonFor({ ...overValues(said), knowsSimilar: true }, said)).toBe("allowed");
+    });
 
     it.each(["create a new one", "Create a new contact", "Create another contact"])(
       "refuses %j when the agent has just offered it",
@@ -496,6 +499,15 @@ describe("checkSave", () => {
         expect(reasonFor({ ...state, agentSentences }, said)).not.toBe("allowed");
       },
     );
+
+    it.each([
+      "create this contract",
+      "I'd create this contract",
+      "create this contracts",
+      "create this contacts",
+    ])("refuses %j, the end of the save question as the microphone may return it", (said) => {
+      expect(reasonFor(afterReadBack(said), said)).not.toBe("allowed");
+    });
 
     it("refuses to save when the user first wants to approve the contact", () => {
       const said = "I would like to approve the contact, then create it";

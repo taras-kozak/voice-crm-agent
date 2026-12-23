@@ -1583,6 +1583,42 @@ describe("Given a form that was read back to the user", () => {
       },
     );
 
+    it("then the model learns that the user was asked", async () => {
+      const { model, say, requestNumber } = await givenTold(replies("Take your time."));
+
+      say("Let me think");
+      await requestNumber(3);
+
+      const [result] = resultsOf(lastMessage(model.requests[2]));
+      expect(String(result?.["content"])).toContain(SAVE_QUESTION);
+    });
+
+    it("then one 'Yes' to the warning creates it beside two like it", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        saves("Yes"),
+        saves("Yes"),
+        replies("Saved."),
+      );
+      const { crm, page, say } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      givenSaved(crm, "c0000000000000008", ANNA);
+      givenSaved(crm, "c0000000000000009", ANNA);
+      say("That's everything");
+      await page.sentence(3);
+      await wait(10);
+      say("Yes");
+      // The save's own sentence, what the CRM has, and the question.
+      await page.sentence(6);
+      await wait(10);
+
+      say("Yes");
+      await until(() => crm.actions.filter((action) => action === "save").length === 2);
+      await wait(20);
+
+      expect(crm.saved).toHaveLength(3);
+    });
+
     it("then a bare 'Yes' creates it beside the other one when the form was never read back", async () => {
       const model = new ScriptedModel(
         calls(toolUse("fill_form", { say: SAY, fields: ANNA })),
@@ -1609,13 +1645,11 @@ describe("Given a form that was read back to the user", () => {
       expect(crm.saved).toHaveLength(2);
     });
 
-    it("then the warning is not spoken over a user who interrupted the save, and comes at the next request", async () => {
-      const model = new ScriptedModel(
-        calls(toolUse("read_back", {})),
-        saves("Yes"),
-        saves("Please create the contact"),
-      );
-      const { crm, page, say } = await openCall(model);
+    /** The user interrupted after the click on Save, before the CRM answered it. */
+    async function givenInterruptedSave(reply: ReturnType<typeof calls>) {
+      const model = new ScriptedModel(calls(toolUse("read_back", {})), saves("Yes"), reply);
+      const call = await openCall(model);
+      const { crm, page, say } = call;
       withAnnaOnTheForm(crm);
       givenSaved(crm, "c0000000000000009", ANNA);
       crm.storeMs = 200;
@@ -1630,7 +1664,27 @@ describe("Given a form that was read back to the user", () => {
 
       page.send({ type: "interrupt", spoken: "", approximate: false });
       await wait(crm.storeMs + 50);
+      return { ...call, model, saidBefore };
+    }
+
+    it("then the model is not told that a user who interrupted the save was asked", async () => {
+      const { model, say, requestNumber } = await givenInterruptedSave(replies("Sure."));
+
+      say("Wait a moment");
+      await requestNumber(3);
+
+      const [result] = resultsOf(lastMessage(model.requests[2]));
+      // The CRM's answer did reach the model.
+      expect(String(result?.["content"])).toContain("c0000000000000009");
+      expect(String(result?.["content"])).not.toContain(SAVE_QUESTION);
+    });
+
+    it("then the warning is not spoken over a user who interrupted the save, and comes at the next request", async () => {
+      const { crm, page, say, saidBefore } = await givenInterruptedSave(
+        saves("Please create the contact"),
+      );
       expect(page.said()).toHaveLength(saidBefore);
+
       say("Please create the contact");
       // The save's own sentence, what the CRM has, and the question.
       const warning = await page.sentence(saidBefore + 2);
@@ -1808,6 +1862,21 @@ describe("Given a form that was read back to the user", () => {
         await until(() => crm.saved.length === 2);
 
         expect(warnings()).toBe(1);
+      });
+
+      it("then no question follows a warning the page reports only as not spoken to its end", async () => {
+        const { page, warning } = await givenWarning();
+
+        page.send({
+          type: "speech_done",
+          id: warning.id,
+          complete: false,
+          spoken: "",
+          approximate: false,
+        });
+        await wait(50);
+
+        expect(page.said().at(-1)).toEqual(warning);
       });
 
       it("then a request typed before the warning was heard does not count", async () => {
