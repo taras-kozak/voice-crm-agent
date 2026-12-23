@@ -60,7 +60,10 @@ export interface AgentTiming {
   speechMsPerCharacter: number;
   /** After an interruption without words: how long until the agent asks whether to go on. */
   noWordsMs: number;
-  /** The user is still speaking for this long after the page last reported it (it does twice a second). */
+  /**
+   * The user is still speaking for this long after the page last reported it. The page reports
+   * every half a second or every second, so one report may come late.
+   */
   stillSpeakingMs: number;
   /**
    * After an interruption: how long the agent waits for the interrupted action to report
@@ -77,7 +80,7 @@ const DEFAULT_TIMING: AgentTiming = {
   speechWaitMs: 6000,
   speechMsPerCharacter: 200,
   noWordsMs: 5000,
-  stillSpeakingMs: 1000,
+  stillSpeakingMs: 1500,
   actionReportMs: 5000,
   goodbyeMs: 10_000,
   saveWaitMs: 5000,
@@ -110,6 +113,12 @@ const STOPPED_PARTWAY =
 
 const NEEDS_NEW_YES =
   'Not saved: the user has not agreed since they interrupted you or since the last try to save, and one "yes" allows one try. Deal with what they said first. If they still want the contact saved, call read_back: it also asks them whether to save. Then wait for their answer, and do not tell them which words to say.';
+
+const FORM_NOT_SAVED =
+  "Nothing was opened: the form holds a contact that is not saved, and it still does. If the user means the same contact, use fill_form. If they mean another one, ask them whether to drop this one, and only when they agree call open_contacts, which discards it, and then start_new_contact.";
+
+const CHANGE_FAILED =
+  "Not executed: an action before it in the same reply did not succeed, so the form does not hold what the user asked for. Deal with that first.";
 
 const MAY_BE_STORED =
   "Save was not clicked again: it was clicked before and nothing confirmed it, so the contact may already be stored. Do not save this form again, whatever the user says. Tell the user, and offer to look for the contact: open_contacts first, then find_contacts. If it is not there, start_new_contact opens a form that can be saved.";
@@ -803,9 +812,15 @@ class ContactAgent implements CallAgent {
   ): Promise<void> {
     // An action that did not report earlier may still drive the browser: wait for it first.
     await this.stalledTools;
+    let changeFailed = false;
     for (const use of uses) {
       started.add(use.id);
-      const outcome = await this.runTool(use, signal);
+      // The form still holds the old values: the user would hear or save those instead.
+      const outcome: ToolOutcome =
+        changeFailed && !signal.aborted && ASKING_TOOLS.has(use.name)
+          ? { text: CHANGE_FAILED, isError: true }
+          : await this.runTool(use, signal);
+      changeFailed ||= outcome.isError === true && CHANGES_VALUES.has(use.name);
       results.push({
         type: "tool_result",
         tool_use_id: use.id,
@@ -969,6 +984,10 @@ class ContactAgent implements CallAgent {
     if (call.name === "save_contact") {
       return this.save(call.input.say, call.input.user_confirmation, signal);
     }
+    // Before the sentence, which would tell the user that another contact is being created.
+    if (call.name === "start_new_contact" && (await this.holdsUnsaved())) {
+      return { text: FORM_NOT_SAVED, isError: true };
+    }
     if (call.name === "fill_form" || call.name === "start_new_contact") {
       const { emailAddress, phoneNumber } = call.input.fields ?? {};
       const unheard = unheardDetails({ emailAddress, phoneNumber }, this.gate.userMessages);
@@ -1004,6 +1023,15 @@ class ContactAgent implements CallAgent {
   }
 
   /**
+   * Whether opening a new form would drop values. The page tells: an action that failed or was
+   * interrupted can leave the form with more or less than the agent counted.
+   */
+  private async holdsUnsaved(): Promise<boolean> {
+    const read = await this.context.driver.readForm();
+    return read.ok ? !isEmptyForm(read.form) : this.unsavedForm;
+  }
+
+  /**
    * The list, the form and what the user said so far, without asking the model in between: each
    * request to it is a wait in silence.
    */
@@ -1012,12 +1040,12 @@ class ContactAgent implements CallAgent {
     signal: AbortSignal,
   ): Promise<ToolOutcome> {
     const { driver, port } = this.context;
-    // Leaving a form drops what it holds. The model has to ask for that itself.
-    if (!this.unsavedForm) {
-      const opened = await driver.openContacts(signal);
-      if (!opened.ok) {
-        return failed(opened);
-      }
+    const opened = await driver.openContacts(signal);
+    if (!opened.ok) {
+      return failed(opened);
+    }
+    if (signal.aborted) {
+      return { text: "The Contacts list is open, but no form was opened: the user interrupted." };
     }
     const started = await driver.startNewContact(signal);
     if (!started.ok) {
@@ -1043,7 +1071,7 @@ class ContactAgent implements CallAgent {
       this.unsavedForm ||= holdsValues;
       return describeFillFailure(filled);
     }
-    this.formChanged(true);
+    this.formChanged(!isEmptyForm(filled.form));
     if (filled.interrupted && filled.notFilled.length > 0) {
       this.leftUndone();
     }
@@ -1058,9 +1086,11 @@ class ContactAgent implements CallAgent {
     switch (call.name) {
       case "open_contacts": {
         const opened = await driver.openContacts(signal);
-        return opened.ok
-          ? { text: "The Contacts list is open.", action: "Opened Contacts" }
-          : failed(opened);
+        if (!opened.ok) {
+          return failed(opened);
+        }
+        this.unsavedForm = false;
+        return { text: "The Contacts list is open.", action: "Opened Contacts" };
       }
       case "start_new_contact": {
         return this.startContact(call.input.fields, signal);
@@ -1102,12 +1132,14 @@ class ContactAgent implements CallAgent {
       }
       case "open_record": {
         const record = await driver.openRecord(call.input.id, signal);
-        return record.ok
-          ? {
-              ...describeForm("The record is open. It holds:", record.record),
-              action: "Opened the record",
-            }
-          : failed(record);
+        if (!record.ok) {
+          return failed(record);
+        }
+        this.unsavedForm = false;
+        return {
+          ...describeForm("The record is open. It holds:", record.record),
+          action: "Opened the record",
+        };
       }
       case "highlight": {
         const shown = await driver.highlight(call.input.target, signal);

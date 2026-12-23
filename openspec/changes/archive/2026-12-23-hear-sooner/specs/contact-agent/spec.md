@@ -2,7 +2,7 @@
 
 ### Requirement: A reply waits while the user goes on speaking
 
-When the model's reply comes less than 1 second after the page last reported recognition activity, and no `user_text` followed that report, the agent SHALL NOT speak or act on the reply yet. When a `user_text` arrives, the reply SHALL be dropped and the next request SHALL hold those words. When none arrives and the page reported nothing for 1 second, the agent SHALL go on with the reply, since the sound can have been noise or the agent's own voice.
+When the model's reply comes less than 1.5 seconds after the page last reported recognition activity, and no `user_text` followed that report, the agent SHALL NOT speak or act on the reply yet. When a `user_text` arrives, the reply SHALL be dropped and the next request SHALL hold those words. When none arrives and the page reported nothing for 1.5 seconds, the agent SHALL go on with the reply, since the sound can have been noise or the agent's own voice.
 
 Words that come before anything was said or done about the user's last message SHALL be marked for the model as going on from that message and correcting it, also when the page reported an interruption before them. Words that come after a part of the answer was spoken, or after one of its actions started, SHALL NOT be marked so.
 
@@ -19,4 +19,4 @@ Words that come before anything was said or done about the user's last message S
 #### Scenario: Noise while the model answers
 
 - **WHEN** the page reports activity during a request, and no words follow
-- **THEN** the reply is spoken and its actions run, 1 second after the last report
+- **THEN** the reply is spoken and its actions run, 1.5 seconds after the last report
