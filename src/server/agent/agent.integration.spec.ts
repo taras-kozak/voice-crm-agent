@@ -11,6 +11,7 @@ import { GeminiApiError } from "../model-api.ts";
 import { calls, HeldReply, replies, ScriptedModel, toolUse } from "../testing/scripted-model.ts";
 import { CRM_DATA_TAG } from "./crm-text.ts";
 import type { ContentBlock, HistoryMessage } from "./model.ts";
+import { SAVE_QUESTION } from "./read-back.ts";
 import { NOT_EXECUTED } from "./tool-results.ts";
 
 const SAY = "I'm doing that now.";
@@ -1910,6 +1911,213 @@ describe("Given a read-back whose form is still being read", () => {
   });
 });
 
+describe("Given a form the agent has just filled", () => {
+  const REQUEST = "Yeah, you can create this contact, please.";
+  const FILLED = calls(
+    toolUse("fill_form", { say: SAY, fields: { firstName: "Olha", lastName: "Testenko" } }),
+  );
+
+  describe("when the user asks to create the contact before it is read aloud", () => {
+    it("then it is saved without a read-back", async () => {
+      const model = new ScriptedModel(
+        FILLED,
+        replies("Is there anything else?"),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: REQUEST })),
+        replies("Saved."),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model);
+      crm.page = "create";
+      say("Create a contact for Olha Testenko");
+      await requestNumber(2);
+      await page.sentence(3);
+
+      say(REQUEST);
+      await requestNumber(4);
+
+      expect(crm.saved).toHaveLength(1);
+    });
+
+    it("then a model that wants to read it first is sent to the save", async () => {
+      const model = new ScriptedModel(
+        FILLED,
+        replies("Is there anything else?"),
+        calls(toolUse("read_back", {})),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: REQUEST })),
+        replies("Saved."),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model);
+      crm.page = "create";
+      say("Create a contact for Olha Testenko");
+      await requestNumber(2);
+      await page.sentence(3);
+
+      say(REQUEST);
+      await requestNumber(5);
+
+      expect(page.said().filter(({ text }) => text.includes("Testenko"))).toHaveLength(0);
+      expect(crm.saved).toHaveLength(1);
+    });
+  });
+
+  describe.each([
+    { said: "Create a contact for Olha Testenko and save it", quote: "save it", next: undefined },
+    { said: "Create a contact for Olha Testenko", quote: "Yes", next: "Yes" },
+  ])("when the user said $said before it, and then $next", ({ said, quote, next }) => {
+    it("then nothing is saved before a read-back", async () => {
+      const save = calls(toolUse("save_contact", { say: SAY, user_confirmation: quote }));
+      const model = new ScriptedModel(
+        FILLED,
+        ...(next === undefined ? [] : [replies("Is there anything else?")]),
+        save,
+        replies("Let me read it to you."),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model);
+      crm.page = "create";
+      say(said);
+      await requestNumber(2);
+      if (next !== undefined) {
+        await page.sentence(3);
+        say(next);
+      }
+      await requestNumber(next === undefined ? 3 : 4);
+
+      expect(crm.actions).not.toContain("save");
+    });
+  });
+});
+
+describe("Given a correction the model did not make", () => {
+  describe("when the user then asks to create the contact and the model reads the form again", () => {
+    it("then the user hears the values before anything is saved", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("fill_form", { say: SAY, fields: { firstName: "Olha", lastName: "Test" } })),
+        replies("Is there anything else?"),
+        replies("Anything more?"),
+        calls(toolUse("read_back", {})),
+        replies("Yes?"),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model);
+      crm.page = "create";
+      say("Create a contact for Olha Test");
+      await requestNumber(2);
+      await page.sentence(3);
+      say("No, the last name is Testenko");
+      await requestNumber(3);
+      await page.sentence(4);
+
+      say("Please create the contact");
+      const values = await page.sentence(5);
+
+      expect(values.text).toContain("Last name: Test");
+      expect(crm.actions).not.toContain("save");
+    });
+  });
+});
+
+describe("Given a read-back whose words the user did not hear", () => {
+  const CUT_AT_ONCE = {
+    type: "speech_done",
+    complete: false,
+    spoken: "",
+    approximate: false,
+  } as const;
+
+  describe("when the values are cut off at once and the user says 'Yes'", () => {
+    it("then the values are read again, not only the question", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        calls(toolUse("read_back", {})),
+      );
+      const { crm, say, page } = await openCall(model, { manualSpeech: true });
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      const values = await page.sentence(2);
+      page.send({ ...CUT_AT_ONCE, id: values.id });
+
+      say("Yes");
+      const next = await page.sentence(3);
+
+      expect(next.text).toBe(values.text);
+    });
+  });
+
+  describe("when the question is asked again, is cut off at once and the user says 'Yes'", () => {
+    it("then nothing is saved", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        calls(toolUse("read_back", {})),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes" })),
+        replies("Shall I go on?"),
+      );
+      const { crm, say, page, requestNumber } = await openCall(model, { manualSpeech: true });
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      page.heard((await page.sentence(2)).id);
+      page.heard((await page.sentence(3)).id);
+      say("Hold on");
+      const again = await page.sentence(4);
+      page.send({ ...CUT_AT_ONCE, id: again.id });
+
+      say("Yes");
+      await requestNumber(4);
+
+      expect(again.text).toBe(SAVE_QUESTION);
+      expect(crm.actions).not.toContain("save");
+    });
+  });
+});
+
+describe("Given a save on the user's request that failed", () => {
+  describe("when the model reads the form again", () => {
+    it("then the user is asked, and their old request does not save it once more", async () => {
+      const REQUEST = "Please create the contact";
+      const save = toolUse("save_contact", { say: SAY, user_confirmation: REQUEST });
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        calls(save),
+        calls(toolUse("read_back", {})),
+      );
+      const { crm, say, page } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      crm.save = () =>
+        Promise.resolve({ ok: false, reason: "error", error: "The CRM did not answer." });
+      say("That's everything");
+      await page.sentence(3);
+
+      say(REQUEST);
+      const next = await page.sentence(5);
+
+      expect(next.text).toBe(SAVE_QUESTION);
+    });
+  });
+});
+
+describe("Given a contact whose values the user heard and left", () => {
+  describe("when the form for the next one only seemed not to open", () => {
+    it("then the next contact is read as a whole, not as a change of the last one", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        calls(toolUse("start_new_contact", { say: SAY })),
+        calls(toolUse("fill_form", { say: SAY, fields: { firstName: "Olha" } })),
+        calls(toolUse("read_back", {})),
+        replies("Yes?"),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      crm.startNewContact = () =>
+        Promise.resolve({ ok: false, error: "The form did not open in time." });
+      say("That's everything");
+      await page.sentence(3);
+
+      say("Leave it, make one for Olha Kovalenko");
+      await requestNumber(4);
+      const values = await page.sentence(6);
+
+      expect(values.text).toContain(`Last name: ${ANNA.lastName}`);
+    });
+  });
+});
+
 describe("Given a read-back that is being spoken", () => {
   /** Runs the call until the page got the form's values for speech, and reports nothing yet. */
   async function valuesBeingSpoken(...more: ReturnType<typeof replies>[]) {
@@ -2154,7 +2362,7 @@ describe("Given a read-back that is being spoken", () => {
   });
 
   describe("when the user asks for the save before they heard a word of it", () => {
-    it("then the contact is not saved", async () => {
+    it("then the contact is not saved, because the page did not say that the reading began", async () => {
       const { page, crm, say, requestNumber, values } = await valuesBeingSpoken(
         calls(toolUse("save_contact", { say: SAY, user_confirmation: "Please create it" })),
         replies("Let me read it to you first."),

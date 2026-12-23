@@ -707,3 +707,120 @@ describe("when the user asks for the save over the agent's question", () => {
     },
   );
 });
+
+// The agent stopped itself three times in a real call: its own sentence came back with the name
+// written as other words.
+describe("when the agent hears its own sentence with a name in it", () => {
+  const SAVED = "I've saved Yaroslav Kozlenko with the email you gave me.";
+
+  it.each([
+    "I've saved your slave",
+    "I have saved Jerry's love cause lenko",
+    "I've saved Yara slav Cossack",
+  ])("does not stop for %j", (heard) => {
+    expect(interruptsAgent(heard, speaking(SAVED))).toBe(false);
+  });
+
+  it("does not stop for a sentence that begins with the name", () => {
+    expect(interruptsAgent("cherry cossack", speaking("Yaroslav Kozlenko is saved."))).toBe(false);
+  });
+
+  it("takes the beginning alone for its echo, whatever the name became", () => {
+    expect(userWords("I've saved cherry cossack", speaking(SAVED))).toBe("");
+  });
+
+  it("takes the whole sentence for its echo", () => {
+    expect(userWords("I've saved cherry cossack with the email", speaking(SAVED))).toBe("");
+  });
+
+  it.each([
+    ["I've saved cherry cossack no wait", SAVED],
+    ["change the phone", SAVED],
+    ["add a phone number", "Yaroslav Kozlenko is saved."],
+    ["I've saved cherry cossack with change the phone", SAVED],
+  ])("still stops for the user in %j", (heard, sentence) => {
+    expect(interruptsAgent(heard, speaking(sentence))).toBe(true);
+  });
+});
+
+describe("when the user corrects a value and agrees at once", () => {
+  const VALUES = "Here is what the form holds. First name: Anna. Last name: Testenko. City: Odesa.";
+
+  it.each(["last name Testenka yes", "city Odense yes"])("keeps the correction in %j", (said) => {
+    expect(userWords(said, speaking(VALUES))).toBe(said);
+  });
+
+  it("keeps a correction before a request to create the contact", () => {
+    const said = "last name Testenka please create the contact";
+
+    expect(userWords(said, speaking(VALUES))).toBe(said);
+  });
+
+  it("keeps a name in front of a yes that was corrected to another one the agent said", () => {
+    const said = "last name Anna yes and add a phone";
+
+    expect(userWords(said, speaking(VALUES))).toBe(said);
+  });
+
+  it("keeps a correction in the agent's own sentence before that request", () => {
+    const said = "the last name is Testenka I already checked it please create the contact";
+
+    expect(userWords(said, speaking("The last name is Testenko, right?"))).toBe(said);
+  });
+
+  it("keeps a request with a 'please' made of the agent's words", () => {
+    expect(userWords("the last name please", speaking(VALUES))).toBe("the last name please");
+  });
+
+  it("does not take an 'incorrect' for the agent's 'correct'", () => {
+    const said = "the last name is incorrect";
+
+    expect(userWords(said, speaking("I think the last name is correct."))).toBe(said);
+  });
+
+  it("does not take one number for another", () => {
+    const said = "and the phone number is 5550199";
+
+    expect(userWords(said, speaking("So the phone number is 5550100."))).toBe("5550199");
+  });
+
+  it("does not expect words of a cut-off sentence that come after an address", () => {
+    const agent: AgentSpeech = {
+      speaking: "One moment.",
+      ended: [
+        {
+          text: "Email: anna.testenko@example.com.",
+          whole: "Email: anna.testenko@example.com. City: Odesa. Phone: 555 0100.",
+          agoMs: 500,
+        },
+      ],
+    };
+
+    expect(isEcho("phone 555 0100", agent)).toBe(false);
+  });
+
+  it("still cuts the agent's voice off before a yes when it holds several values", () => {
+    const heard = "first name Anna last name Testenka city yes";
+
+    expect(userWords(heard, speaking(VALUES))).toBe("yes");
+  });
+});
+
+describe("when the agent's question comes back with other first words", () => {
+  const QUESTION = "Shall I create this contact?";
+
+  it.each(["so create this contact", "well I create this contact", "just create this contact"])(
+    "takes %j for its echo",
+    (heard) => {
+      expect(userWords(heard, speaking(QUESTION))).toBe("");
+      expect(interruptsAgent(heard, speaking(QUESTION))).toBe(false);
+    },
+  );
+
+  it.each(["please create this contact", "yes create this contact", "great create this contact"])(
+    "takes %j for the user's",
+    (said) => {
+      expect(userWords(said, speaking(QUESTION))).toBe(said);
+    },
+  );
+});

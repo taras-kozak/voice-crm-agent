@@ -31,6 +31,9 @@ function item(label: string, value: string): string {
  */
 export const SAVE_QUESTION = "Shall I create this contact?";
 
+/** The `action` that tells the page the contact is stored: a permission to save is used up then. */
+export const SAVED_ACTION = "Saved the contact";
+
 export function isEmptyForm(form: ContactSnapshot): boolean {
   return (
     form.accounts.length === 0 && CONTACT_FIELDS.every((field) => spoken(form.fields[field]) === "")

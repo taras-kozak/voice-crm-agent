@@ -8,7 +8,7 @@ When the user has already heard exactly this form to its end, `read_back` SHALL 
 
 After a change to a form the user has heard to its end, `read_back` SHALL read only the fields that differ from what they heard, and say of an emptied one that it is empty. It SHALL read the whole form when every value of it is new, when nothing differs, when the user asked to hear it, and for another contact. A reading that was cut off does not count as heard.
 
-When the user's latest message already allows the save ("Save only after the user's confirmation"), `read_back` SHALL say nothing and tell the model to call `save_contact`. When the user only agreed over the values ("Yes, please") and said nothing that can be about them, it SHALL ask only the question.
+When the user's latest message already allows the save ("Save only after the user's confirmation"), `read_back` SHALL say nothing and tell the model to call `save_contact` with that message, unless a message before it, sent since the form got its values, can be about them. A contact the user left is not one they heard: once `start_new_contact` or `cancel_form` starts, the next reading holds the whole form. When the user only agreed over the values ("Yes, please") and said nothing that can be about them, it SHALL ask only the question.
 
 #### Scenario: One value corrected
 
@@ -19,6 +19,11 @@ When the user's latest message already allows the save ("Save only after the use
 
 - **WHEN** the user said "Please create the contact" over the values, and the model calls `read_back` with the form unchanged
 - **THEN** nothing is spoken, and the `tool_result` tells the model to call `save_contact`
+
+#### Scenario: The model reads again after a correction it did not make
+
+- **WHEN** the form was filled, the user said "No, the last name is Testenko" and then "Please create the contact", and the model calls `read_back` with the form unchanged
+- **THEN** the user hears the values, and nothing is saved
 
 #### Scenario: Yes over the values
 
@@ -69,7 +74,7 @@ When the user's latest message already allows the save ("Save only after the use
 
 The server SHALL decide in code whether a save may run, from the form's changes, the read-backs the user heard, what the agent said after them, the user's messages and the quote the model gives. The `save_contact` tool SHALL require a `user_confirmation` field with that quote, and the agent SHALL run the save only when the decision allows it; otherwise the `tool_result` SHALL be the decision's message.
 
-A clear request to create or save the contact is enough once the user heard a part of the current values, since they see the form while it is read. It SHALL hold "create" or "save", at most 40 words, and only words of agreement, courtesy and that request, such as "I already checked it. This is correct. Please create a contact." It SHALL be the user's latest message, received after the reading of the current values began, hold the quote, and be no question, except one that asks the agent ("Can you create it?"). A message that holds any other word, asks about the user's own part ("should I save it"), or asks for a correction or a confirmation first is no such request. The request SHALL be the user's own: no request in it is in a sentence the agent sent since that reading began, and once the agent asked its question, the message holds a word beside the end of that question ("create the contact").
+A clear request to create or save the contact is enough once the form holds its current values, since the user sees them; no read-back is needed. It SHALL hold "create" or "save", at most 40 words, and only words of agreement, courtesy and that request, such as "I already checked it. This is correct. Please create a contact." It SHALL be the user's latest message, received after the last change to the form and, once its values began to be read, after that beginning, hold the quote, and be no question, except one that asks the agent ("Can you create it?"). While the save question about an older version of the form is still unanswered, only the reading of the new values counts. A message that holds any other word, asks about the user's own part ("should I save it"), says what the user does ("I create it"), or asks for a correction or a confirmation first is no such request, and neither is "create" alone, which can be a misheard name. The request SHALL be the user's own: no request in it is in a sentence the agent sent since that reading began, and once the agent asked its question, the message holds a word that is neither in that question nor what its "Shall I" can come back as ("so create this contact").
 
 Any other permission allows the save only when all of these hold; otherwise the decision SHALL name the failed condition and tell the model what to do: ask again through a new read-back, after dealing with what the user said when that was not permission:
 
@@ -177,6 +182,16 @@ Any other permission allows the save only when all of these hold; otherwise the 
 - **WHEN** the user says "I already checked it. This is correct. Please create a contact." while the values are being spoken, which cuts them off
 - **THEN** the driver saves the contact, and the form is not read again
 
+#### Scenario: Request before the read-back
+
+- **WHEN** the agent filled the form, and the user says "Yeah, you can create this contact, please." before anything was read
+- **THEN** the driver saves the contact, and the form is not read
+
+#### Scenario: Request in the same words as the details
+
+- **WHEN** the user says "Create a contact for Olha Testenko and save it", and the model fills the form and calls `save_contact`
+- **THEN** the save does not run, because the user has not seen the filled form
+
 #### Scenario: Request with a correction over the read-back
 
 - **WHEN** the user says "Please create the contact but change the email" while the values are being spoken
@@ -191,3 +206,27 @@ Any other permission allows the save only when all of these hold; otherwise the 
 
 - **WHEN** the values were heard to their end, and the user says "Yes" while the question is being spoken
 - **THEN** the driver saves the contact
+
+### Requirement: The next request waits for the user's words
+
+After an interruption the agent SHALL send the next request as soon as both the user's words have arrived as `user_text` and the interrupted action has reported its result at its safe point, and SHALL NOT wait for anything else. When no `user_text` arrives within 5 seconds of the last recognition activity the page reported, the agent SHALL send the request, once the action has reported, with a note that the user interrupted and no words were recognized. The agent SHALL wait for that report at most 5 seconds after the interruption: an action that has not reported by then gets a `tool_result` that says its outcome is not known yet, its result follows as a note in a later user message, and the next action waits until it has finished.
+
+#### Scenario: Words arrive
+
+- **WHEN** the user interrupts and their final words arrive 3 seconds later, after the interrupted action has reported
+- **THEN** the next request starts within 200 milliseconds of that `user_text`
+
+#### Scenario: Words arrive while a field is still being typed
+
+- **WHEN** the user's words arrive while `fill_form` is still typing the field it was on when the interruption came
+- **THEN** the next request starts within 200 milliseconds of `fill_form` reporting its result, and carries that result and the user's words
+
+#### Scenario: Action that does not report
+
+- **WHEN** the user interrupts and the action in progress does not report within 5 seconds
+- **THEN** the next request carries a `tool_result` that says the outcome is not known yet, the next action starts only once that action has finished, and its result reaches the model as a note in a later user message
+
+#### Scenario: Interruption with no words
+
+- **WHEN** the page sends `interrupt` and no `user_text` follows for 5 seconds
+- **THEN** the next request carries the note "The user interrupted; no words were recognized", which says that it may have been noise and that the agent does not say the sentence again but goes on with the next step

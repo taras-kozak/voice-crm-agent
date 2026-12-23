@@ -138,7 +138,7 @@ interface FinalReply {
   sentence: Sentence | undefined;
 }
 
-/** The question that ends a read-back. */
+/** A reading of the form, or of what changed in it. */
 interface Reading {
   /** The sentence with the form's values, or with those that changed. */
   values: Sentence;
@@ -206,7 +206,7 @@ function interruptionNote(interruption: Interruption): string {
       ? ""
       : ` The part of your sentence the user heard${interruption.approximate ? " (approximately)" : ""}:\n${crmDataBlock({ heard: interruption.heard }, Number.POSITIVE_INFINITY)}\n`;
   if (interruption.words.length === 0) {
-    return `[The user interrupted; no words were recognized.${heard}]`;
+    return `[The user interrupted; no words were recognized, so it may have been noise. Do not say that sentence again: go on with the next step or question, in a few words.${heard}]`;
   }
   return `[The user interrupted.${heard}]\n${interruption.words.join(" ")}`;
 }
@@ -251,6 +251,8 @@ class ContactAgent implements CallAgent {
   private lastReading: Reading | undefined;
   /** The question whether to save, asked last. */
   private saveQuestion: Sentence | undefined;
+  /** How many messages the user had sent when it was asked. */
+  private askedAfter: number | undefined;
   /** The values, or the repeated question, after which a "yes" is about saving. */
   private confirmFrom: Sentence | undefined;
   /** What was said to read this version of the form and ask about it: none of it is another topic. */
@@ -866,17 +868,21 @@ class ContactAgent implements CallAgent {
   private formChanged(unsaved: boolean): void {
     this.newVersion();
     this.unsavedForm = unsaved;
+    const { userMessages } = this.gate;
+    if (unsaved && (this.askedAfter === undefined || userMessages.length > this.askedAfter)) {
+      // The user sees the new values from now on, and may ask for the save at once. Unless the
+      // question about the old ones is still open: their next words can be the answer to it.
+      this.gate.begun = {
+        formVersion: this.gate.formVersion,
+        userMessagesBefore: userMessages.length,
+        agentSentencesBefore:
+          this.lastReading?.sentencesBefore ?? Math.max(0, this.said.length - 1),
+      };
+    }
   }
 
   private newVersion(): void {
     this.gate.formVersion += 1;
-    this.readings.clear();
-  }
-
-  /** Another contact follows: nothing the user heard is about it. */
-  private formLeft(): void {
-    this.formChanged(false);
-    this.heardForm = undefined;
   }
 
   private async execute(call: ToolCall, signal: AbortSignal): Promise<ToolOutcome> {
@@ -907,6 +913,10 @@ class ContactAgent implements CallAgent {
     if (FORM_ACTIONS.has(call.name)) {
       // Before the driver runs: a failure partway can leave the form changed.
       this.newVersion();
+      if (call.name === "start_new_contact" || call.name === "cancel_form") {
+        // What the user heard was about the contact they leave.
+        this.heardForm = undefined;
+      }
     }
     const outcome = await this.act(call, signal);
     // The action had started, so a failure after the interruption says nothing of what it did.
@@ -932,7 +942,7 @@ class ContactAgent implements CallAgent {
         if (!started.ok) {
           return failed(started);
         }
-        this.formLeft();
+        this.formChanged(false);
         this.earlierUnconfirmed ||= this.saveUnconfirmed;
         this.saveUnconfirmed = false;
         return {
@@ -975,7 +985,7 @@ class ContactAgent implements CallAgent {
         if (!cancelled.ok) {
           return failed(cancelled);
         }
-        this.formLeft();
+        this.formChanged(false);
         return {
           text: "The form was closed without saving.",
           action: "Closed the form without saving",
@@ -1018,10 +1028,10 @@ class ContactAgent implements CallAgent {
       return failed(read);
     }
     const { form } = read;
-    const next = wholeAgain ? "values" : this.stillToSay(form);
+    const next = wholeAgain ? "values" : this.stillToSay();
     if (next === "nothing") {
       return describeForm(
-        "Nothing was read again: the user has already agreed to this form, and it has not changed since. Call save_contact now and quote their latest message. The form holds:",
+        `Nothing was read aloud: the user has already agreed to this form, and it has not changed since. Call save_contact now with these words of theirs: "${this.gate.userMessages.at(-1) ?? ""}". The form holds:`,
         form,
       );
     }
@@ -1066,19 +1076,17 @@ class ContactAgent implements CallAgent {
   }
 
   /** What the user has to hear before a save of this form. */
-  private stillToSay(form: ContactSnapshot): "values" | "question" | "nothing" {
+  private stillToSay(): "values" | "question" | "nothing" {
     const last = this.lastReading;
     const { begun, readBack, formVersion, userMessages } = this.gate;
-    if (
-      last?.formVersion !== formVersion ||
-      begun?.formVersion !== formVersion ||
-      readBackSentence(last.form) !== readBackSentence(form)
-    ) {
-      return "values";
-    }
     const latest = userMessages.at(-1) ?? "";
-    if (this.consentStands && !this.saveUnconfirmed && checkSave(this.gate, latest).allowed) {
+    // The model reads the form again after a correction it did not make: the user has to hear that.
+    const isDisputed = userMessages.slice(begun?.userMessagesBefore, -1).some(questionsValues);
+    if (this.consentStands && !isDisputed && checkSave(this.gate, latest).allowed) {
       return "nothing";
+    }
+    if (last?.formVersion !== formVersion || heardNothingOf(last.values)) {
+      return "values";
     }
     const heard = readBack?.formVersion === formVersion;
     const since = userMessages.slice(last.messagesBefore);
@@ -1089,6 +1097,7 @@ class ContactAgent implements CallAgent {
 
   private askToSave(): void {
     this.saveQuestion = this.say(SAVE_QUESTION);
+    this.askedAfter = this.gate.userMessages.length;
     this.readings.add(this.saveQuestion);
   }
 
@@ -1128,7 +1137,7 @@ class ContactAgent implements CallAgent {
     if (outcome.ok) {
       this.deps.log("contact_saved", { session: this.context.sessionId, id: outcome.id });
       this.savedName = contactName(outcome.stored) || "you gave me";
-      this.formLeft();
+      this.formChanged(false);
     } else if (outcome.reason === "unknown") {
       this.saveUnconfirmed = true;
       this.deps.log("save_unconfirmed", {

@@ -1,4 +1,5 @@
 // The call page: one screen with the CRM view, the transcript and the controls.
+import { SAVED_ACTION } from "../server/agent/read-back.ts";
 import type { ClientMessage, EndReason, ServerMessage } from "../server/protocol.ts";
 import { isWellFormedKey, providerOfKey, type ModelProvider } from "../server/start-call-limits.ts";
 import { takeAccessCode } from "./access.ts";
@@ -352,6 +353,7 @@ function onServerMessage(message: ServerMessage): void {
       break;
     case "action":
       transcript.add("action", message.text);
+      voice.formOpen(message.text !== SAVED_ACTION);
       break;
     case "call_ended":
       endedBy(message.reason);

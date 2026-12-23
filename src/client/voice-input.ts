@@ -5,12 +5,13 @@ import type { ClientMessage } from "../server/protocol.ts";
 import {
   ECHO_SPAN_MS,
   interruptsAgent,
-  RECORDING_LEAD_MS,
   isShortAnswer,
+  isSurelyEcho,
+  RECORDING_LEAD_MS,
   refuses,
+  type AgentSpeech,
   userWords,
   userWordsRecorded,
-  type AgentSpeech,
 } from "./echo-guard.ts";
 import type { Speaker } from "./speaker.ts";
 import { alignTaken, countRecorded } from "./taken-words.ts";
@@ -45,11 +46,6 @@ const LONGEST_TURN_TEXT = 900;
 const PERMISSION_END_MS = 2000;
 /** A save on the user's permission can still be on its way this long: a slow model takes a minute. */
 const SAVE_MAY_RUN_MS = 90_000;
-
-/** Whether the server can save on these words. */
-function allowsSave(text: string): boolean {
-  return permits(text) || asksToSave(text);
-}
 
 /** The words that fit into one message, cut after a whole word. */
 function withinLimit(text: string): string {
@@ -114,6 +110,8 @@ interface Turn {
   agent: AgentSpeech | undefined;
   /** Whether it holds words that stop the agent, or a save on an earlier permission. */
   holdsAgent: boolean;
+  /** The agent speaks on over words that can be its own: the text of their recording tells. */
+  isUnsure: boolean;
   /** The text of its recording up to this moment. */
   draft: { at: number; count: number; text: Promise<string | undefined> | undefined } | undefined;
   drafts: number;
@@ -156,6 +154,8 @@ interface Utterance {
   isInterim: boolean;
   /** A permission without a text of its recording: it goes out once the browser ended it. */
   waitsForEnd: boolean;
+  /** The agent has not been stopped for them. */
+  isUnsure: boolean;
 }
 
 export class VoiceInput {
@@ -189,6 +189,7 @@ export class VoiceInput {
   private waiting: ReturnType<typeof setInterval> | undefined;
   /** When the server last got words that permit a save. */
   private permittedAt = -Infinity;
+  private isFormOpen = false;
 
   constructor(deps: VoiceInputDeps) {
     this.deps = deps;
@@ -228,7 +229,7 @@ export class VoiceInput {
     }
     const agent = this.agentSpeech();
     const words = userWords(text, agent);
-    if (text !== "" && words === "") {
+    if (text !== "" && words === "" && isSurelyEcho(text, agent)) {
       this.echoAt = now;
     }
     // What an earlier version of these words showed is not the user's, or out of date.
@@ -240,6 +241,7 @@ export class VoiceInput {
     this.reportActivity();
     const turn = this.turnWith(words);
     turn.holdsAgent ||= interrupted;
+    turn.isUnsure = false;
     if (interruptsAgent(words, agent)) {
       this.holdAgent(turn);
     }
@@ -266,9 +268,12 @@ export class VoiceInput {
       this.dropInterim();
       return;
     }
-    const interrupted = this.bargeIn();
+    const isUnsure =
+      this.deps.speaker.speaking && this.canRecord() && !interruptsAgent(words, agent);
+    const interrupted = !isUnsure && this.bargeIn();
     const turn = this.turnWith(words);
     turn.holdsAgent ||= interrupted;
+    turn.isUnsure = isUnsure || (turn.isUnsure && !interrupted);
     turn.final = join(turn.final, words);
     turn.interim = "";
     turn.changedAt = performance.now();
@@ -322,7 +327,7 @@ export class VoiceInput {
 
   private sendText(text: string): void {
     // After any other message the server refuses to save on the permission before it.
-    this.permittedAt = allowsSave(text) ? performance.now() : -Infinity;
+    this.permittedAt = this.allowsSave(text) ? performance.now() : -Infinity;
     this.deps.send({ type: "user_text", text });
   }
 
@@ -363,6 +368,7 @@ export class VoiceInput {
         from: this.recordingStart(),
         agent: undefined,
         holdsAgent: false,
+        isUnsure: false,
         draft: undefined,
         drafts: 0,
       };
@@ -441,6 +447,7 @@ export class VoiceInput {
       isRecorded: false,
       isInterim: turn.interim !== "",
       waitsForEnd: false,
+      isUnsure: turn.isUnsure,
     };
     if (recorded === undefined) {
       this.useHeard(utterance);
@@ -493,7 +500,7 @@ export class VoiceInput {
     if (utterance.words !== undefined) {
       return;
     }
-    if (!utterance.isInterim || !allowsSave(utterance.heard)) {
+    if (!utterance.isInterim || !this.allowsSave(utterance.heard)) {
       utterance.words = utterance.heard;
       return;
     }
@@ -652,7 +659,7 @@ export class VoiceInput {
   private sendReady(): void {
     const { permittedAt } = this;
     while (this.outgoing[0]?.words !== undefined) {
-      const { line, words } = this.outgoing[0];
+      const { line, words, isUnsure } = this.outgoing[0];
       this.outgoing.shift();
       if (words === "") {
         line.remove();
@@ -661,6 +668,9 @@ export class VoiceInput {
         // The line shows what the agent receives, and that something is missing.
         line.setText(sent === words ? words : `${sent}…`);
         line.setPending(false);
+        if (isUnsure) {
+          this.bargeIn();
+        }
         this.sendText(sent);
       }
     }
@@ -739,11 +749,28 @@ export class VoiceInput {
   reset(): void {
     this.dropAll();
     this.utteranceEnd = 0;
-    this.echoAt = 0;
-    this.permittedAt = -Infinity;
+    this.formOpen(false);
     this.heardSince = undefined;
     this.ended = [];
     this.shownAfter = false;
+  }
+
+  /** Whether the text of a recording will tell the user's words from the agent's. */
+  private canRecord(): boolean {
+    return this.deps.lastSound() !== undefined && !this.isUnrecorded;
+  }
+
+  /** Whether there is a form to save. Without one, no words can be too late for a save. */
+  formOpen(isOpen: boolean): void {
+    this.isFormOpen = isOpen;
+    if (!isOpen) {
+      this.permittedAt = -Infinity;
+    }
+  }
+
+  /** Whether the server can save on these words. */
+  private allowsSave(text: string): boolean {
+    return this.isFormOpen && (permits(text) || asksToSave(text));
   }
 
   /** Whether the agent was speaking and was stopped. */

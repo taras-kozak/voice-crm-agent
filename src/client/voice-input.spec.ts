@@ -19,6 +19,8 @@ let recordings:
   | undefined;
 /** When the microphone last heard a sound; undefined when it tells nothing. */
 let soundAt: number | undefined;
+/** How often the page stopped the agent's voice. */
+let stopped = 0;
 let speaker: { speaking: boolean; current: string | undefined };
 
 beforeEach(() => {
@@ -47,7 +49,9 @@ beforeEach(() => {
     speaker: speaker as unknown as Speaker,
     transcript,
     listening: () => true,
-    interrupt: () => undefined,
+    interrupt: () => {
+      stopped += 1;
+    },
     recordedText: (from) =>
       recordings === undefined
         ? undefined
@@ -59,6 +63,7 @@ beforeEach(() => {
       sent.push(message);
     },
   });
+  voice.formOpen(true);
 });
 
 afterEach(() => {
@@ -183,6 +188,7 @@ describe("Given what the user says is written down from a recording", () => {
   it("does not hold a new call for a permission of the last one", () => {
     voice.sendTyped("Yes, save it.");
     voice.reset();
+    voice.formOpen(true);
 
     voice.interim("no wait", performance.now());
 
@@ -737,17 +743,20 @@ describe("Given the microphone tells when the user is silent", () => {
     expect(wordsAndStops()).toEqual(["Add a title."]);
   });
 
-  it("does not send a permission without a recording's text before the browser ends it", async () => {
-    await saidAndSent("yes save it");
-    await answer(0, undefined);
-    await pass(300);
-    expect(wordsAndStops()).toEqual([]);
+  it.each(["yes save it", "I already checked it please create the contact"])(
+    "does not send %j without a recording's text before the browser ends it",
+    async (said) => {
+      await saidAndSent(said);
+      await answer(0, undefined);
+      await pass(300);
+      expect(wordsAndStops()).toEqual([]);
 
-    voice.final("yes save it but change the name", startedAt);
-    await pass(DONE_MS);
+      voice.final(`${said} but change the name`, startedAt);
+      await pass(DONE_MS);
 
-    expect(wordsAndStops()).toEqual(["yes save it but change the name"]);
-  });
+      expect(wordsAndStops()).toEqual([`${said} but change the name`]);
+    },
+  );
 
   it("sends that permission as soon as the browser ends it", async () => {
     await saidAndSent("yes save it");
@@ -1137,5 +1146,82 @@ describe("Given the agent's voice comes back through the microphone", () => {
     voice.interim("but the phone", performance.now());
 
     expect(wordsAndStops()).toEqual(["I already checked it please create the contact", "stop"]);
+  });
+
+  describe("when a final result can be the agent's own words", () => {
+    beforeEach(() => {
+      recordings = [];
+      soundAt = performance.now();
+      speaker.speaking = true;
+      speaker.current = "The first name is Tetiana.";
+      stopped = 0;
+      voice.final("Titanic", performance.now());
+      vi.advanceTimersByTime(DONE_MS);
+    });
+
+    it("lets the agent speak on, and drops them when the recording holds only its voice", async () => {
+      recordings?.at(-1)?.answer("The first name is Tetiana.");
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(stopped).toBe(0);
+      expect(userTexts()).toEqual([]);
+    });
+
+    it.each([
+      ["Tatiana.", "Tatiana."],
+      [undefined, "Titanic"],
+    ])("stops the agent when the recording holds %j", async (text, words) => {
+      recordings?.at(-1)?.answer(text);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(stopped).toBe(1);
+      expect(userTexts()).toEqual([words]);
+    });
+  });
+
+  it("stops the agent at once without a recording", () => {
+    speaker.speaking = true;
+    speaker.current = "The first name is Tetiana.";
+    stopped = 0;
+
+    voice.final("Titanic", performance.now());
+
+    expect(stopped).toBe(1);
+  });
+
+  it("lets the agent go on once the contact is saved", () => {
+    voice.sendTyped("Yes, save it.");
+    voice.formOpen(false);
+    voice.formOpen(true);
+
+    voice.interim("no wait", performance.now());
+
+    expect(wordsAndStops()).toEqual(["Yes, save it."]);
+  });
+
+  it("does not take the first request of a call for a permission to save", () => {
+    voice.formOpen(false);
+    voice.sendTyped("Please create a contact");
+
+    voice.interim("for Anna Testenko", performance.now());
+
+    expect(wordsAndStops()).toEqual(["Please create a contact"]);
+  });
+
+  it("records a correction from its first word on, though it was close to the agent's words", () => {
+    recordings = [];
+    speaker.speaking = true;
+    speaker.current = VALUES;
+    vi.advanceTimersByTime(4000);
+    const heardAt = performance.now();
+    vi.advanceTimersByTime(800);
+    voice.interim("the last name Testenka", heardAt);
+    vi.advanceTimersByTime(1000);
+
+    voice.interim("the last name Testenka please change it", heardAt);
+    soundAt = performance.now();
+    vi.advanceTimersByTime(DONE_MS);
+
+    expect(recordings[0]?.from).toBe(heardAt - 1500);
   });
 });

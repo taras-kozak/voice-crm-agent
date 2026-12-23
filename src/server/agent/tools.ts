@@ -102,9 +102,9 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   list_accounts:
     "List the names of the accounts in the CRM. Use it when select_account finds nothing for a name the user said.",
   read_back:
-    "Read the form's current values aloud to the user. The server builds the sentence from the form, then asks the user whether to save, so add nothing after it. Required before save_contact, and again after any change to the form. When the user has already heard the form as it is now and did not object, only the question is asked.",
+    "Read the form's current values aloud to the user. The server builds the sentence from the form, then asks the user whether to save, so add nothing after it. Call it before save_contact, and again after any change to the form, unless the user has clearly asked you to create or save the contact since that change. When the user has already heard the form as it is now and did not object, only the question is asked.",
   save_contact:
-    "Save the new contact. Runs only when the user, in their latest message, answered the question of read_back with a clear yes, or asked you to create or save the contact while or after read_back read the current form. The result holds the stored record.",
+    "Save the new contact. Runs only when the user, in their latest message, answered the question of read_back with a clear yes, or asked you to create or save the contact after the form was filled as it is now. The result holds the stored record.",
   cancel_form: "Leave the new contact form without saving.",
   find_contacts: "Search the Contacts list by name.",
   open_record: "Open a saved contact's page by its id.",

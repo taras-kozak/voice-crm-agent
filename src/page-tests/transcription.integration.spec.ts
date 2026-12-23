@@ -257,6 +257,8 @@ describe("Given a call on a Gemini key in a desktop browser", () => {
   describe("when the user corrects a yes and the correction is still being written down", () => {
     it("then the agent is interrupted before the text comes", async () => {
       const { page, asked } = await callWith(() => new Promise(() => undefined));
+      server?.agents[0]?.context.port.action("Filled the first name");
+      await page.getByText("Filled the first name").waitFor();
 
       await hear(page, "yes");
       await hear(page, "no wait the last name is wrong");

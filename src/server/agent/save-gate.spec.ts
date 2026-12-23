@@ -379,6 +379,42 @@ describe("checkSave", () => {
       expect(reasonFor(afterReadBack(said), said)).toBe("not_a_confirmation");
     });
 
+    it.each([
+      "Well, is it ready to save",
+      "Correct everything and save it",
+      "Save the right contact",
+      "I can save it",
+      "I already create it",
+      "Do it right then save it",
+      "Please create a contact for her",
+      "Create",
+    ])("refuses %j, which asks for something else or for nothing", (said) => {
+      expect(reasonFor(overValues(said), said)).toBe("not_a_confirmation");
+    });
+
+    it.each([
+      "Everything is correct, create the contact",
+      "Yes, that is all, save it",
+      "This is the contact, please create it",
+      "I want to create the contact",
+      "Correct, everything looks good, save it",
+    ])("allows %j", (said) => {
+      expect(reasonFor(overValues(said), said)).toBe("allowed");
+    });
+
+    it.each(["So create this contact", "Just create this contact", "That create this contact"])(
+      "refuses %j after the question, which can be the question itself",
+      (said) => {
+        expect(reasonFor(afterReadBack(said), said)).not.toBe("allowed");
+      },
+    );
+
+    it("allows a yes after a request that was not acted on", () => {
+      const state = afterReadBack("I already checked it, please create the contact", "Yes");
+
+      expect(reasonFor(state, "Yes")).toBe("allowed");
+    });
+
     it("refuses a request longer than anyone says", () => {
       const said = "please create the contact ".repeat(11);
 
@@ -392,7 +428,7 @@ describe("checkSave", () => {
       },
     );
 
-    it("refuses a request from before the current values were read", () => {
+    it("refuses a request from before the form held its current values", () => {
       const said = "Please create the contact";
       const state = overValues(said);
 
@@ -405,7 +441,7 @@ describe("checkSave", () => {
           },
           said,
         ),
-      ).toBe("not_latest");
+      ).toBe("no_read_back");
     });
 
     it("refuses the end of a question that was asked again, as the recognizer may write it", () => {

@@ -10,6 +10,7 @@ import type {
   SaveOutcome,
 } from "../crm/types.ts";
 import { crmDataBlock } from "./crm-text.ts";
+import { SAVED_ACTION } from "./read-back.ts";
 
 export interface ToolOutcome {
   text: string;
@@ -147,7 +148,7 @@ export function describeSave(outcome: SaveOutcome): ToolOutcome {
         stored: filledOf(outcome.stored),
         differences: outcome.differences,
       }),
-      action: "Saved the contact",
+      action: SAVED_ACTION,
     };
   }
   if (outcome.reason === "interrupted") {

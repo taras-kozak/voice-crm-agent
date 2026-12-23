@@ -944,6 +944,8 @@ describe("Given a call in which the agent works on a permission to save, in sile
   describe("when the user says a correction", () => {
     it("then the agent is told to wait at the first words, once, and gets the words when the user is done", async () => {
       const { page, server: started } = await openPage();
+      started.agents[0]?.context.port.action("Filled the first name");
+      await page.getByText("Filled the first name").waitFor();
       await hear(page, "yes", "final");
       await until(() => started.agents[0]?.received.includes("user_text:yes") === true);
 

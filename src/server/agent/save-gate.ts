@@ -2,6 +2,7 @@
 // prompt, decides. It errs towards refusing: a refused save costs one more sentence, a wrong
 // save cannot be undone in this demo.
 
+import { AGREEING_WORDS } from "./heard-details.ts";
 import { SAVE_QUESTION } from "./read-back.ts";
 
 export interface SaveGateState {
@@ -9,7 +10,7 @@ export interface SaveGateState {
   formVersion: number;
   /** The last read-back whose values the user heard to their end. */
   readBack: HeardReadBack | undefined;
-  /** The last read-back the user heard at least a part of. */
+  /** Since when the user can see the form as it is: it was filled, or began to be read aloud. */
   begun: HeardReadBack | undefined;
   /** Every user message of the call, in the order received. */
   userMessages: string[];
@@ -199,30 +200,30 @@ const SAVE_WORD = "save";
  * All the words of a clear request to create or save, however it is put: "I already checked it. This
  * is correct. Please create a contact." Any other word can be about a value, or turn it around.
  */
-const REQUEST_WORDS = new Set(
-  (
-    "a absolutely agree agreed ahead all already alright and can checked confirm confirmed contact " +
-    "correct could course create definitely do done everything filled fine for go good great have " +
-    "her him i id is it its ive just let lets like looks may me nice now of okay on perfect please " +
-    "proceed ready record right save seen so sounds sure thank thanks that thats the then this to " +
-    "very want well would yeah yep yes you yup"
-  ).split(" "),
-);
+const REQUEST_WORDS = new Set(AGREEING_WORDS);
 const ASKS_FOR_SAVE = /\b(?:create|save)\b/;
 /** "Should I save it", "let me", "correct it": a question, or something to do before the save. */
 const NOT_YET = new RegExp(
   [
-    "\\b(?:can|could|do|have|let|may|would) (?:i|me)\\b",
-    "(?:^|\\b(?:so|and|okay|yes|right|sure) )is (?:it|this|that|everything|all|the)\\b",
+    "\\b(?:can|could|let|may|would) (?:i|me)\\b",
+    // "Is it ready to save", but not "this is the contact" or "that is all".
+    "(?<!\\b(?:this|that|it) )\\bis (?:it|this|that|everything|all|the)\\b",
+    "\\bi (?:(?:already|can|just|may|now) )*(?:create|save)\\b",
     "\\b(?:please|to|you|me|lets|can|could|may) (?:correct|confirm)\\b",
     "\\bcorrect (?:it|this|that|the)\\b",
+    "^(?:please )?correct (?:and|everything (?!is|looks|sounds))",
     "\\bright (?:now )?(?:it|this|that|the)\\b",
+    "\\b(?:create|save) (?:a|the) (?:correct|right)\\b",
+    // One word is what the recognizer can make of a name: "Crete".
+    "^create$",
   ].join("|"),
 );
 /** The user may put a request as a question to the agent. */
 const ASKS_THE_AGENT = /\b(?:can|could) you (?:please )?(?:just )?(?:create|save)\b/;
-/** The end of the agent's own save question, as the recognizer may write it. */
-const END_OF_QUESTION = /^(?:i )?(?:create )?(?:(?:a|the|this) )?contact $|^(?:i )?create $/;
+/** What "Shall I" can come back as: beside the rest of the question none of these is the user's. */
+export const SOUNDS_LIKE_SHALL_I = new Set(
+  "a all can could i just may now so sure that thats the then to well would".split(" "),
+);
 
 const anyOf = (phrases: string[]) => `(?:${phrases.join("|")})`;
 
@@ -384,8 +385,11 @@ function isOwnRequest(message: string, agentSentences: readonly string[]): boole
     .some((phrase) => others.some((sentence) => containsSequence(sentence, phrase)));
   return (
     !saidByAgent &&
-    !(asked && END_OF_QUESTION.test(`${words.join(" ")} `)) &&
-    words.some((word) => !spoken.some((sentence) => sentence.includes(word)))
+    words.some(
+      (word) =>
+        !(asked && SOUNDS_LIKE_SHALL_I.has(word)) &&
+        !spoken.some((sentence) => sentence.includes(word)),
+    )
   );
 }
 
@@ -394,9 +398,9 @@ function refuse(reason: RefusalReason): SaveDecision {
 }
 
 /**
- * A clear request to create or save the contact is enough once the user heard a part of the current
- * values: they see the form while it is read. It must be the latest message, hold the quote, and be
- * the user's own.
+ * A clear request to create or save the contact is enough once the form holds its current values:
+ * the user sees them. It must be the latest message, come after the last change, hold the quote, and
+ * be the user's own.
  *
  * Any other permission, such as "yes", saves only when all of these hold:
  * 1. the values were heard to their end after the last change to the form;
@@ -428,6 +432,10 @@ export function checkSave(state: SaveGateState, quote: string): SaveDecision {
   }
   const latest = userMessages.length - 1;
   const latestMessage = userMessages[latest] ?? "";
+  if (heard === undefined && latest < readBack.userMessagesBefore) {
+    // Said before the form held what it holds now.
+    return refuse("no_read_back");
+  }
   if (holders[latest] !== true || latest < readBack.userMessagesBefore) {
     return refuse("not_latest");
   }
