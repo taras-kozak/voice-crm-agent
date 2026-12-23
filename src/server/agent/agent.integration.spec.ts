@@ -521,6 +521,7 @@ describe("Given an action with a sentence to say", () => {
 
   describe("when the sentence before the action is a long one the page does not report", () => {
     it("then the action waits for it in proportion to its length", async () => {
+      const waitMs = 200;
       const msPerCharacter = 5;
       const model = new ScriptedModel(
         calls(toolUse("read_back", {}), toolUse("open_contacts", { say: SAY })),
@@ -528,7 +529,7 @@ describe("Given an action with a sentence to say", () => {
       );
       const { page, crm, say } = await openCall(model, {
         manualSpeech: true,
-        agentTiming: { speechWaitMs: 40, speechMsPerCharacter: msPerCharacter },
+        agentTiming: { speechWaitMs: waitMs, speechMsPerCharacter: msPerCharacter },
       });
       withAnnaOnTheForm(crm);
 
@@ -536,10 +537,12 @@ describe("Given an action with a sentence to say", () => {
       const readBack = await page.sentence(2);
       const saidAt = Date.now();
       await until(() => crm.actions.includes("openContacts"));
+      const waitedMs = Date.now() - saidAt;
 
-      expect(Date.now() - saidAt).toBeGreaterThanOrEqual(
-        readBack.text.length * msPerCharacter - 20,
-      );
+      // The save question comes between the two, and is not reported either.
+      const question = await page.sentence(3);
+      const characters = readBack.text.length + question.text.length;
+      expect(waitedMs).toBeGreaterThanOrEqual(2 * waitMs + characters * msPerCharacter - 20);
     });
   });
 });
@@ -833,7 +836,7 @@ describe("Given the agent is typing four fields", () => {
       const { page, crm, say, requestNumber } = await openCall(model);
       crm.page = "create";
       crm.fieldMs = 50;
-      say("Anna Kovalenko, anna@example.com");
+      say("Anna Kovalenko, anna@example.com, 380 50 123 45 67");
       await until(() => crm.form.fields.firstName === fields.firstName);
 
       page.send({ type: "interrupt", spoken: "", approximate: false });
@@ -860,7 +863,7 @@ describe("Given the agent is typing four fields", () => {
       const { crm, say, requestNumber } = await openCall(model);
       crm.page = "create";
       crm.fieldMs = 50;
-      say("Anna Kovalenko, anna@example.com");
+      say("Anna Kovalenko, anna@example.com, 380 50 123 45 67");
       await until(() => crm.form.fields.firstName === fields.firstName);
 
       say("Wait, it's Hanna");
@@ -881,7 +884,7 @@ describe("Given the agent is typing four fields", () => {
       const { page, crm, say, requestNumber } = await openCall(model);
       crm.page = "create";
       crm.fieldMs = 50;
-      say("Anna Kovalenko, anna@example.com");
+      say("Anna Kovalenko, anna@example.com, 380 50 123 45 67");
       await until(() => crm.form.fields.firstName === fields.firstName);
 
       say("Wait");
@@ -1027,7 +1030,7 @@ describe("Given the agent is typing four fields", () => {
       const { page, crm, say, requestNumber } = await openCall(model);
       crm.page = "create";
       crm.fieldMs = 150;
-      say("Anna Kovalenko, anna@example.com");
+      say("Anna Kovalenko, anna@example.com, 380 50 123 45 67");
       await page.sentence(2);
 
       page.send({ type: "interrupt", spoken: "", approximate: false });
@@ -1048,7 +1051,7 @@ describe("Given the agent is typing four fields", () => {
       const { page, crm, say, requestNumber } = await openCall(model);
       crm.page = "create";
       crm.fieldMs = 20;
-      say("Anna Kovalenko, anna@example.com");
+      say("Anna Kovalenko, anna@example.com, 380 50 123 45 67");
       await page.sentence(2);
       page.send({ type: "interrupt", spoken: "", approximate: false });
       await wait(150);
@@ -1069,7 +1072,7 @@ describe("Given the agent is typing four fields", () => {
       const { page, crm, say, server: started } = await openCall(model);
       crm.page = "create";
       crm.fieldMs = 50;
-      say("Anna Kovalenko, anna@example.com");
+      say("Anna Kovalenko, anna@example.com, 380 50 123 45 67");
       await until(() => crm.form.fields.firstName === fields.firstName);
 
       page.close();
@@ -1173,6 +1176,51 @@ describe("Given a form that was read back to the user", () => {
     });
   });
 
+  describe("when the agent began another sentence after the save question", () => {
+    async function answerAfter(heard: string | undefined) {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        replies("Take your time."),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes, you can" })),
+        replies("Saved."),
+      );
+      const { page, crm, say, requestNumber } = await openCall(model, { manualSpeech: true });
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      page.heard((await page.sentence(2)).id);
+      page.heard((await page.sentence(3)).id);
+      await wait(10);
+      say("Okay");
+      const other = await page.sentence(4);
+      page.send({ type: "interrupt", spoken: heard ?? "", approximate: false });
+      if (heard !== undefined) {
+        page.send({
+          type: "speech_done",
+          id: other.id,
+          complete: false,
+          spoken: heard,
+          approximate: false,
+        });
+      }
+      page.autoSpeak = true;
+      say("Yes, you can");
+      await requestNumber(4);
+      return crm.saved;
+    }
+
+    it("then a yes still answers the question when the user heard nothing of that sentence", async () => {
+      expect(await answerAfter("")).toHaveLength(1);
+    });
+
+    it("then a yes saves nothing when they heard a part of it", async () => {
+      expect(await answerAfter("Take your")).toHaveLength(0);
+    });
+
+    it("then a yes saves nothing when the page did not tell what they heard of it", async () => {
+      expect(await answerAfter(undefined)).toHaveLength(0);
+    });
+  });
+
   describe("when the agent asks something else after the save question", () => {
     it("then 'Yes' to that does not save, and 'Save it' does", async () => {
       const save = (quote: string) =>
@@ -1232,7 +1280,7 @@ describe("Given a form that was read back to the user", () => {
       await wait(10);
 
       say("save it");
-      await page.sentence(6);
+      await page.sentence(5);
       await wait(10);
       const savedOnEcho = crm.saved.length;
       const [refusal] = resultsOf(lastMessage(model.requests[3]));
@@ -1509,6 +1557,193 @@ describe("Given a form that was read back to the user", () => {
     });
   });
 
+  describe("when the page tells the end of the save question but not of the values before it", () => {
+    it("then a yes saves nothing", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes" })),
+        replies("Let me read it again."),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model, {
+        manualSpeech: true,
+        agentTiming: { speechWaitMs: 40 },
+      });
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      page.heard((await page.sentence(3)).id);
+      await wait(10);
+      page.autoSpeak = true;
+
+      say("Yes");
+      await requestNumber(3);
+
+      expect(crm.saved).toEqual([]);
+    });
+  });
+
+  describe("when only the save question was heard and the model reads the form back again", () => {
+    it("then the values are read again", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        calls(toolUse("read_back", {})),
+        replies("Take your time."),
+      );
+      const { crm, say, page } = await openCall(model, {
+        manualSpeech: true,
+        agentTiming: { speechWaitMs: 40 },
+      });
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      page.heard((await page.sentence(3)).id);
+      await wait(10);
+      page.autoSpeak = true;
+
+      say("Hmm, one moment");
+      await page.sentence(5);
+
+      const readings = page.said().filter(({ text }) => text.includes(ANNA.lastName));
+      expect(readings).toHaveLength(2);
+    });
+  });
+
+  describe("when the model reads back a form the user has already heard", () => {
+    /** `sentences`: how many the agent has said when it asks for the second time. */
+    async function readTwice(
+      second: Record<string, unknown>,
+      sentences: number,
+      between = "Hmm, one moment",
+    ) {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        calls(toolUse("read_back", second)),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes, you shall" })),
+        replies("Saved."),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      // What the user said before the read-back is in it, so it is no objection.
+      say("Her last name is Kovalenko, no email. That's everything.");
+      await page.sentence(3);
+      await wait(10);
+      say(between);
+      await page.sentence(sentences);
+      await wait(10);
+      say("Yes, you shall");
+      await requestNumber(4);
+      return { crm, said: page.said().map((sentence) => sentence.text) };
+    }
+
+    it("then only the question is asked again, and a yes to it saves", async () => {
+      const { crm, said } = await readTwice({}, 4);
+
+      expect(said.filter((text) => text.includes(ANNA.lastName))).toHaveLength(1);
+      expect(crm.saved).toHaveLength(1);
+    });
+
+    it("then all of it is read again when the user asked to hear it", async () => {
+      const { said } = await readTwice({ whole_form_again: true }, 5);
+
+      expect(said.filter((text) => text.includes(ANNA.lastName))).toHaveLength(2);
+    });
+
+    it("then all of it is read again after a correction the model did not make", async () => {
+      const { said } = await readTwice({}, 5, "No, the last name is wrong");
+
+      expect(said.filter((text) => text.includes(ANNA.lastName))).toHaveLength(2);
+    });
+  });
+
+  describe("when the user objected to a value and says something else before the next read-back", () => {
+    it("then all of it is read again", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        replies("What should I change?"),
+        calls(toolUse("read_back", {})),
+        replies("Take your time."),
+      );
+      const { crm, say, page } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      await page.sentence(3);
+      await wait(10);
+      say("No, the last name is wrong");
+      await page.sentence(4);
+      await wait(10);
+
+      say("Hmm, one moment");
+      await page.sentence(5);
+
+      const readings = page.said().filter(({ text }) => text.includes(ANNA.lastName));
+      expect(readings).toHaveLength(2);
+    });
+  });
+
+  describe("when the agent said the user's word before it asked the question again", () => {
+    it("then the word counts as the answer to the repeated question", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        replies("Okay, take your time."),
+        calls(toolUse("read_back", {})),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Okay" })),
+        replies("Saved."),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      await page.sentence(3);
+      await wait(10);
+      say("One moment");
+      await page.sentence(4);
+      await wait(10);
+      say("Go on");
+      await page.sentence(5);
+      await wait(10);
+
+      say("Okay");
+      await requestNumber(5);
+
+      expect(crm.saved).toHaveLength(1);
+    });
+  });
+
+  describe("when the model makes up an email address the user never said", () => {
+    it("then nothing is typed, and the model learns that it has to ask", async () => {
+      const made = { ...ANNA, emailAddress: "anna.kovalenko@example.com" };
+      const model = new ScriptedModel(
+        calls(toolUse("fill_form", { say: SAY, fields: made })),
+        replies("What is the email address?"),
+      );
+      const { crm, say, requestNumber } = await openCall(model);
+      crm.page = "create";
+
+      say("Anna Kovalenko. Add also please a mail.");
+      await requestNumber(2);
+
+      const [result] = resultsOf(lastMessage(model.requests[1]));
+      expect(result?.["is_error"]).toBe(true);
+      expect(crm.actions).toEqual([]);
+    });
+  });
+
+  describe("when the model makes up a phone number the user never said", () => {
+    it("then nothing is typed, and the result is an error", async () => {
+      const made = { ...ANNA, phoneNumber: "+1 555 0100" };
+      const model = new ScriptedModel(
+        calls(toolUse("fill_form", { say: SAY, fields: made })),
+        replies("What is the phone number?"),
+      );
+      const { crm, say, requestNumber } = await openCall(model);
+      crm.page = "create";
+
+      say(`${ANNA.firstName} ${ANNA.lastName}. Add a phone number too.`);
+      await requestNumber(2);
+
+      const [result] = resultsOf(lastMessage(model.requests[1]));
+      expect(result?.["is_error"]).toBe(true);
+      expect(crm.actions).toEqual([]);
+    });
+  });
+
   describe("when nothing confirmed a save and the user asks for it again", () => {
     /** Runs a save nothing confirms, these actions, and then a save on a new "Save it". */
     async function secondSave(...between: ReturnType<typeof toolUse>[]) {
@@ -1529,8 +1764,8 @@ describe("Given a form that was read back to the user", () => {
       say("Save it");
       await requestNumber(3);
       crm.storeFails = false;
-      // The save's sentence, one for each action, then the values and the question.
-      await page.sentence(6 + between.length);
+      // The save's sentence, one for each action, then the question, after the values if they changed.
+      await page.sentence((between.length === 0 ? 5 : 6) + between.length);
       await wait(10);
 
       say("Save it");

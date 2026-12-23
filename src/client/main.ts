@@ -152,6 +152,7 @@ const voice = new VoiceInput({
   interrupt,
   send,
   recordedText: (from, beforeSending) => transcription?.textSince(from, beforeSending),
+  lastSound: () => (transcription === undefined ? undefined : recorder.lastSound),
 });
 
 const Recognition = recognitionOf(window);
@@ -191,6 +192,8 @@ function toggleMicrophone(): void {
     return;
   }
   if (listener.on) {
+    // Before the recording is gone.
+    voice.finishTurn();
     stopListening();
     voice.runEnded();
     showMicrophone("off");

@@ -109,12 +109,18 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   for this: on this model it comes back as thinking, not as text.
 - **Save is decided in code, not by the model.** `save_contact` runs only if the user heard a
   read-back built from the form as it is now, and then agreed, in their latest message, with a
-  plain yes that is not a question and holds no correction. The server itself asks "Shall I create
-  this contact?" after the read-back, and a bare "yes" counts only as the answer to that question,
-  not after anything else was said. One yes allows one try. A refusal goes back to the model as an
-  error, and the agent asks again through a new read-back. After a save the CRM did not confirm,
-  that form is never saved again: the contact may already exist. A refused save is cheap; a wrong
-  one is not.
+  plain yes that is not a question and holds no correction ("Yes, you can create it" counts, "you
+  can save it later" does not). The server itself asks "Shall I create this contact?" after the
+  read-back, and a bare "yes" counts only as the answer to that question, not after anything else
+  was said. One yes allows one try. A refusal goes back to the model as an error, and the agent
+  asks again; a form already heard is not read twice, unless the user objected. After a save the
+  CRM did not confirm, that form is never saved again: the contact may already exist. A refused
+  save is cheap; a wrong one is not.
+- **Say it all at once.** The browser cuts speech at every pause. The page waits 0.7 seconds of
+  silence for the rest, and longer after "her email is". So "Create Anna Testenko, her email is
+  ..., and save it" reaches the agent as one message. "Yes" and "no" do not wait. When the user
+  said nothing like an email address or a phone number, the server refuses one the agent fills in,
+  and the agent asks. It does not compare the value: the read-back does that with the user.
 - **An interruption is honest.** The page stops the voice at once and reports how much of the
   sentence was spoken. The agent's history only grows: a note records what the user heard of its
   answer, and the tool results say which actions ran. A read-back counts for the Save check only
@@ -126,8 +132,8 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   user's. The first interim words stop the agent only if two of them are new, or one is an answer
   such as "no" or "stop". A result with an answer the agent did not say, such as "yes" or "no", is
   always the user's. A short echo can still pass, so the Save check does not rely on this: words of
-  consent that the agent said itself since the read-back began do not count, and the save question
-  holds none.
+  consent that the agent said itself since it last read the form or asked to save do not count,
+  and the save question holds none.
 - **CRM text is data.** The demo is shared, and its records are written by strangers. Text read
   from the CRM reaches the model inside a marked data block, cut to length. The tool list is
   fixed, the browser cannot navigate outside the CRM, and a record opens only by a well-formed id

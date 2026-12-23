@@ -69,6 +69,20 @@ describe("checkSave", () => {
     expect(reasonFor(state, "…")).toBe("quote_not_found");
   });
 
+  it.each(["It is correct. ", "Yes, it is correct. ", "You can go ahead and save it. "])(
+    "decides quickly about a message that repeats %j",
+    (sentence) => {
+      const words = sentence.split(" ").length - 1;
+      const short = `${sentence.repeat(39 / words)}Not.`;
+      const said = `${sentence.repeat(1000 / sentence.length)}Not.`;
+      const startedAt = performance.now();
+
+      expect(reasonFor(afterReadBack(short), short)).toBe("not_a_confirmation");
+      expect(reasonFor(afterReadBack(said), said)).toBe("not_a_confirmation");
+      expect(performance.now() - startedAt).toBeLessThan(500);
+    },
+  );
+
   it("refuses a quote from a message that is no longer the latest", () => {
     const state = afterReadBack("Yes, save it", "Actually, what is the email?");
 
@@ -105,6 +119,17 @@ describe("checkSave", () => {
     "That's all right, thanks",
     "That's fine, thanks",
     "All good, thanks",
+    "Fine, thanks",
+    "You can create it later",
+    "You can create a new one",
+    "Yes, you can create another contact",
+    "You can save it later",
+    "Yes, you can save it after I add the phone",
+    "You can not save it",
+    "You can't save it",
+    "Yes, you should not create it",
+    "Yes, open the record",
+    "You can create this contact without the email",
   ])("refuses %j, which refuses or puts off the save", (said) => {
     expect(reasonFor(afterReadBack(said), said)).toBe("not_a_confirmation");
   });
@@ -120,6 +145,34 @@ describe("checkSave", () => {
     "Correct, please",
     "Right, please",
   ])("refuses %j, which asks for a change", (said) => {
+    expect(reasonFor(afterReadBack(said), said)).toBe("not_a_confirmation");
+  });
+
+  it.each([
+    "Let's create a new contact",
+    "I want you to create a contact",
+    "Okay, create a new contact",
+    "Yes, make it",
+    "Yes, add her",
+    "Okay, add this",
+    "Okay, make her",
+    "Uh-uh. Okay",
+    "I want you to add",
+    "I would like you to add",
+    "I want you to add her",
+    "You should add",
+    "Let's add",
+    "Yes, add",
+    "You can add it",
+    "You can correct",
+    "Yes, you can correct",
+    "You may correct",
+    "Let's continue",
+    "You can go on",
+    "You should continue",
+    "You can continue",
+    "Let's proceed",
+  ])("refuses %j, which goes on with the contact and does not ask to save it", (said) => {
     expect(reasonFor(afterReadBack(said), said)).toBe("not_a_confirmation");
   });
 
@@ -154,6 +207,10 @@ describe("checkSave", () => {
     "It looks fine to me",
     "Thanks",
     "Right, so",
+    "Oh, right",
+    "It is all right, thanks",
+    "It is okay, thanks",
+    "Oh well, okay",
     "Right, now",
     "Okay, now",
     "Yes 👎",
@@ -161,6 +218,9 @@ describe("checkSave", () => {
     "Create the contact",
     "Create it",
     "Create it now",
+    "Create",
+    "Add it",
+    "Continue",
     "Please create it",
     "Right, the contact",
     "Так, зберігай",
@@ -171,6 +231,31 @@ describe("checkSave", () => {
   it.each([
     "Yes",
     "yeah go on",
+    "Um, yes",
+    "Hmm, yes",
+    "Oh yes",
+    "Yes, it is",
+    "Yes, it is correct",
+    "Yes, I do",
+    "Yep, that's it",
+    "You can",
+    "You can, yes",
+    "Yes, you can do that",
+    "Yes, that is fine",
+    "Yes, that's perfect",
+    "Yes, this is correct",
+    "Yes, everything's correct",
+    "Yes, create this contact for me",
+    "All right, save it",
+    "Yes, you can save her",
+    "Yes, create a contact",
+    "Yes, you can create a contact",
+    "Yes, that's fine",
+    "Yes, do that",
+    "Yes, all good",
+    "Yes, save her",
+    "Yes, it's all correct",
+    "I'd like you to save it",
     "Yep.",
     "Yup",
     "Sure",
@@ -222,6 +307,23 @@ describe("checkSave", () => {
     "Perfect, thank you. Save it.",
     "Thank you, yes",
     "Okay, now save it",
+    // Said in calls on a real model, or close to it.
+    "You can create.",
+    "Yes, you can create.",
+    "You can go ahead and create it",
+    "Yes, create",
+    "Yes, proceed",
+    "Yes, you can create this contact.",
+    "Yes, you shall.",
+    "Nice, you can save it.",
+    "Yes, you can.",
+    "You can create this contact",
+    "Yes, yes, you can save it now, thank you",
+    "Great, so save it",
+    "Okay, let's save it",
+    "Yes, I want you to create it",
+    "Yes, create it and then open the record",
+    "Save it and show me the contact, please",
   ])("allows %j", (said) => {
     expect(reasonFor(afterReadBack(said), said)).toBe("allowed");
   });

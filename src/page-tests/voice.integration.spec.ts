@@ -1,5 +1,5 @@
 import type { BrowserContext, Page } from "playwright";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { pageLocators as ids } from "../client/locators.ts";
 import { MICROPHONE } from "../client/messages.ts";
@@ -194,7 +194,6 @@ describe("Given a call with the microphone on", () => {
       const got = await received(page, started);
       expect(got.filter((entry) => entry.startsWith("user_text:"))).toEqual([`user_text:${said}`]);
       expect(got).toContain("activity");
-      expect(got.some((entry) => entry.startsWith("interrupt:"))).toBe(false);
     });
   });
 
@@ -214,12 +213,13 @@ describe("Given a call with the microphone on", () => {
       });
       await hear(page, "create a contact called Anna", "interim");
 
-      expect(await received(page, started)).toEqual(["activity", "activity"]);
+      const got = await received(page, started);
+      expect(got.filter((entry) => entry === "activity")).toHaveLength(2);
     });
   });
 
   describe("when the user says two sentences in one run", () => {
-    it("then each is sent once: the recognizer repeats the first in its list of results", async () => {
+    it("then they are sent as one message, each once: the recognizer repeats the first in its list of results", async () => {
       const { page, server: started } = await openPage();
 
       await hear(page, "The first name is Anna", "final");
@@ -227,10 +227,46 @@ describe("Given a call with the microphone on", () => {
 
       await received(page, started);
       expect(userTexts(started)).toEqual([
-        "The first name is Anna",
-        "The last name is Kovalenko",
+        "The first name is Anna The last name is Kovalenko",
         "marker",
       ]);
+    });
+  });
+
+  describe("when the user goes on after a pause", () => {
+    it("then the agent gets the whole of it in one message, and only once they are done", async () => {
+      const { page, server: started } = await openPage();
+
+      await hear(page, "Create a contact for Anna Kovalenko", "final");
+      await hear(page, "her email", "interim");
+      // Longer than the pause that ends a turn: the user is still speaking.
+      await new Promise((resolve) => {
+        setTimeout(resolve, 1000);
+      });
+      const whileSpeaking = userTexts(started);
+      await hear(page, "her email is anna@example.com and save it", "final");
+
+      await until(() => userTexts(started).length > 0);
+      expect(whileSpeaking).toEqual([]);
+      const whole = "Create a contact for Anna Kovalenko her email is anna@example.com and save it";
+      expect(userTexts(started)).toEqual([whole]);
+      expect(await userWords(page)).toEqual([whole]);
+    });
+  });
+
+  describe("when the user stops in the middle of a thought", () => {
+    it("then the page waits longer for the rest", async () => {
+      const { page, server: started } = await openPage();
+
+      await hear(page, "Create Anna Kovalenko her email is", "final");
+      // Longer than after a finished sentence.
+      await new Promise((resolve) => {
+        setTimeout(resolve, 1000);
+      });
+      await hear(page, "anna@example.com", "final");
+
+      await until(() => userTexts(started).length > 0);
+      expect(userTexts(started)).toEqual(["Create Anna Kovalenko her email is anna@example.com"]);
     });
   });
 
@@ -246,11 +282,11 @@ describe("Given a call with the microphone on", () => {
   });
 
   describe("when the recognizer takes back words that never became final", () => {
-    it("then their line is removed, and a line that is final stays", async () => {
+    it("then they leave the line, and what is final of it stays", async () => {
       const { page } = await openPage();
       await hear(page, "Create a contact", "final");
       await hear(page, "called", "interim");
-      expect(await userWords(page)).toEqual(["Create a contact", "called"]);
+      expect(await userWords(page)).toEqual(["Create a contact called"]);
 
       await hearAll(page, [], 0);
 
@@ -449,6 +485,18 @@ describe("Given a call with the microphone on", () => {
     });
   });
 
+  describe("when the user turns the microphone off right after words a sentence does not end with", () => {
+    it("then they are sent without the wait for the rest", async () => {
+      const { page, server: started } = await openPage();
+
+      await hear(page, "Her email is", "final");
+      await microphone(page).click();
+      await vi.waitFor(() => {
+        expect(userTexts(started)).toEqual(["Her email is"]);
+      }, 1000);
+    });
+  });
+
   describe("when the server ends the call and the agent still says goodbye", () => {
     it("then the microphone is released at once, unfinished words are removed, and focus moves to the call's status", async () => {
       const { page, server: started } = await openPage(RECOGNITION_STAND_IN, true, true);
@@ -642,10 +690,8 @@ describe("Given a call in which the agent is speaking", () => {
       // Before the marker: typing interrupts the agent too.
       expect(await page.evaluate("window.speechStandIn.speaking()")).toBeNull();
       const got = await received(page, started);
-      expect(got.filter((entry) => !entry.startsWith("speech_done:"))).toEqual([
-        "interrupt:The contact is",
-        `user_text:${said}`,
-      ]);
+      const other = (entry: string) => !entry.startsWith("speech_done:") && entry !== "activity";
+      expect(got.filter(other)).toEqual(["interrupt:The contact is", `user_text:${said}`]);
     });
   });
 
@@ -894,18 +940,23 @@ describe("Given a call in which the browser cannot voice the agent's question", 
   });
 });
 
-describe("Given a call in which the agent works in silence", () => {
+describe("Given a call in which the agent works on a permission to save, in silence", () => {
   describe("when the user says a correction", () => {
-    it("then the server receives it as the user's words, with no interrupt before it", async () => {
+    it("then the agent is told to wait at the first words, once, and gets the words when the user is done", async () => {
       const { page, server: started } = await openPage();
+      await hear(page, "yes", "final");
+      await until(() => started.agents[0]?.received.includes("user_text:yes") === true);
 
+      await hear(page, "wait it's", "interim");
+      await until(() => started.agents[0]?.received.includes("interrupt:") === true);
+      expect(userTexts(started)).toEqual(["yes"]);
       await hear(page, "Wait, it's Hanna", "final");
 
       await until(
         () => started.agents[0]?.received.includes("user_text:Wait, it's Hanna") === true,
       );
       const got = await received(page, started);
-      expect(got.some((entry) => entry.startsWith("interrupt:"))).toBe(false);
+      expect(got.filter((entry) => entry.startsWith("interrupt:"))).toEqual(["interrupt:"]);
     });
   });
 });

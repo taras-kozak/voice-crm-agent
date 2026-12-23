@@ -11,8 +11,21 @@ const GEMINI_KEY = "AIza-visitor-key-for-this-test-only";
 /** What the browser makes of the words, and what the model does. */
 const MISHEARD = "create a contact under Teslanco";
 const RECORDED = "Create a contact, Anna Testenko.";
-/** Longer than the pause between two beeps of the test browser's microphone. */
-const SOME_AUDIO_MS = 1300;
+/** Enough for the recorder to start and to learn how loud silence is. */
+const SOME_AUDIO_MS = 800;
+/** A microphone the test turns loud and quiet. Quiet is as loud as `window.roomNoise`. */
+const MICROPHONE_STAND_IN = `
+  navigator.mediaDevices.getUserMedia = async () => {
+    const context = new AudioContext();
+    const tone = context.createOscillator();
+    const volume = context.createGain();
+    const output = context.createMediaStreamDestination();
+    volume.gain.value = window.roomNoise;
+    tone.connect(volume).connect(output);
+    tone.start();
+    window.userSound = (on) => { volume.gain.value = on ? 0.3 : window.roomNoise; };
+    return output.stream;
+  };`;
 /** Longer than one piece of a recording. */
 const WORDS_LAST_MS = 300;
 const BYTES_PER_MS = 32;
@@ -27,10 +40,13 @@ interface Asked {
   loudest: number;
 }
 
-/** A call on a Gemini key, with a microphone that beeps. */
+/**
+ * A call on a Gemini key, with a microphone that is quiet until the test makes a sound.
+ * `noise`: how loud the room is all the time, from 0 to 1.
+ */
 async function callWith(
   transcribe: Transcribe,
-  { microphone = true, phone = false } = {},
+  { microphone = true, phone = false, noise = 0 } = {},
 ): Promise<{ page: Page; asked: Asked[]; texts: () => string[] }> {
   const asked: Asked[] = [];
   const started = await startTestServer({
@@ -47,6 +63,8 @@ async function callWith(
   server = started;
   context = await built.browser.newContext({ permissions: microphone ? ["microphone"] : [] });
   await context.addInitScript(`${SPEECH_STAND_IN}${RECOGNITION_STAND_IN}
+    ${microphone ? MICROPHONE_STAND_IN : "navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error());"}
+    window.roomNoise = ${String(noise)};
     window.microphoneDelayMs = 0;
     window.microphoneTracks = [];
     const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
@@ -57,7 +75,6 @@ async function callWith(
       return stream;
     };
     Object.defineProperty(navigator, "userAgentData", { value: { mobile: ${String(phone)} } });
-    ${microphone ? "" : "navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error());"}
   `);
   const page = await context.newPage();
   await page.goto(`${started.address}/`);
@@ -66,14 +83,18 @@ async function callWith(
   await page.locator(`#${ids.key}`).fill(GEMINI_KEY);
   await page.locator(`#${ids.startCall}`).click();
   await page.locator(`#${ids.interrupt}:enabled`).waitFor();
-  await new Promise((resolve) => {
-    setTimeout(resolve, SOME_AUDIO_MS);
-  });
+  await wait(SOME_AUDIO_MS);
   const texts = () =>
     (started.agents[0]?.received ?? [])
       .filter((entry) => entry.startsWith("user_text:"))
       .map((entry) => entry.slice("user_text:".length));
   return { page, asked, texts };
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }
 
 async function hear(page: Page, text: string, kind: "interim" | "final" = "final"): Promise<void> {
@@ -82,12 +103,17 @@ async function hear(page: Page, text: string, kind: "interim" | "final" = "final
   );
 }
 
+/** The user makes a sound for this long. The page hears the end of it a moment later. */
+async function sound(page: Page, ms = 300): Promise<void> {
+  await page.evaluate("window.userSound(true)");
+  await wait(ms);
+  await page.evaluate("window.userSound(false)");
+}
+
 /** The words come first while they can still change, and take a moment to say. */
 async function say(page: Page, text: string): Promise<void> {
   await hear(page, text, "interim");
-  await new Promise((resolve) => {
-    setTimeout(resolve, WORDS_LAST_MS);
-  });
+  await wait(WORDS_LAST_MS);
   await hear(page, text);
 }
 
@@ -139,6 +165,7 @@ describe("Given a call on a Gemini key in a desktop browser", () => {
     it("then the agent gets the text of the recording, and the transcript shows it", async () => {
       const { page, asked, texts } = await callWith(async () => RECORDED);
 
+      await sound(page);
       await say(page, MISHEARD);
 
       await until(() => texts().length === 1);
@@ -148,6 +175,69 @@ describe("Given a call on a Gemini key in a desktop browser", () => {
       expect(asked[0]?.key).toBe(GEMINI_KEY);
       expect(asked[0]?.bytes).toBeGreaterThan((SOME_AUDIO_MS / 2) * BYTES_PER_MS);
       expect(asked[0]?.loudest).toBeGreaterThan(0);
+    });
+  });
+
+  describe("when the user is done and the browser has not ended its result yet", () => {
+    it("then the agent gets the words at once, and the late result does not repeat them", async () => {
+      const { page, asked, texts } = await callWith(async () => RECORDED);
+
+      await hear(page, "create a contact", "interim");
+      await sound(page);
+      await hear(page, MISHEARD, "interim");
+      await until(() => texts().length === 1);
+      await hear(page, `${MISHEARD} please`);
+      await hear(page, "yes");
+
+      await until(() => texts().includes("yes"));
+      expect(texts()).toEqual([RECORDED, "yes"]);
+      expect(asked).toHaveLength(1);
+    });
+
+    it("then the agent gets the browser's last version when the recording gives no text", async () => {
+      const writing = hold();
+      const { page, asked, texts } = await callWith(async () => {
+        await writing.wait;
+        throw new Error("no");
+      });
+
+      await sound(page);
+      await hear(page, "create a contact", "interim");
+      await until(() => asked.length === 1);
+      await wait(500);
+      await hear(page, "create a contact for Anna");
+      writing.release();
+
+      await until(() => texts().length === 1);
+      expect(texts()).toEqual(["create a contact for Anna"]);
+    });
+
+    it("then what they say next is a message of its own, without the words already sent", async () => {
+      const answers = [RECORDED, "Her phone is 555 0100."];
+      const { page, texts } = await callWith(async () => answers.shift() ?? "");
+      await sound(page);
+      await hear(page, MISHEARD, "interim");
+      await until(() => texts().length === 1);
+
+      await sound(page);
+      await hear(page, `${MISHEARD} her phone is 555 0100`, "interim");
+
+      await until(() => texts().length === 2);
+      expect(texts()).toEqual([RECORDED, "Her phone is 555 0100."]);
+      expect(await userLines(page)).toEqual(texts());
+    });
+  });
+
+  describe("when the user is done in a room with a steady noise", () => {
+    it("then the agent gets the words though the browser never ends its result", async () => {
+      // Louder than the lowest level that counts as speech in a silent room.
+      const { page, texts } = await callWith(async () => RECORDED, { noise: 0.015 });
+
+      await sound(page);
+      await hear(page, MISHEARD, "interim");
+
+      await until(() => texts().length === 1);
+      expect(texts()).toEqual([RECORDED]);
     });
   });
 
@@ -173,8 +263,9 @@ describe("Given a call on a Gemini key in a desktop browser", () => {
       });
 
       await say(page, MISHEARD);
-      await say(page, "yes");
       await until(() => asked.length === 1);
+      await wait(900);
+      await hear(page, "yes");
       // The server hears that words are on their way, so the agent does not go on without them.
       await until(() => server?.agents[0]?.received.includes("activity") === true);
       expect(texts()).toEqual([]);
@@ -254,6 +345,19 @@ describe("Given a call on a Gemini key in a desktop browser", () => {
       await pageUntil(page, "window.microphoneTracks.length === 2");
 
       await untilTracks(page, 0);
+    });
+  });
+
+  describe("when the user turns the microphone off right after a sentence", () => {
+    it("then the agent still gets the text of the recording", async () => {
+      const { page, texts } = await callWith(async () => RECORDED);
+      await sound(page);
+      await say(page, MISHEARD);
+
+      await page.locator(`#${ids.microphone}`).click();
+
+      await until(() => texts().length === 1);
+      expect(texts()).toEqual([RECORDED]);
     });
   });
 

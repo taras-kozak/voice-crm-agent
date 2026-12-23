@@ -73,9 +73,22 @@ const ANSWERS = [
   "confirm",
   "confirmed",
   "i confirm",
+  "i agree",
+  "agreed",
+  "its good",
+  "it is correct",
+  "it looks good",
+  "everything is good",
+  "its all correct",
+  "this is correct",
+  "everythings correct",
+  "thats perfect",
+  "all right",
 ];
+/** Whole answers to "Shall I create this contact?", so nothing but thanks may follow them. */
+const LEAVE = ["you can", "you may", "you shall", "you can yes"];
 /** Whole phrases that tell the agent to go on with the save. */
-const REQUESTS = [
+const PLAIN_REQUESTS = [
   "do it",
   "please do",
   "go for it",
@@ -90,14 +103,82 @@ const REQUESTS = [
   "go ahead and create it",
   "go ahead and create the contact",
   "go ahead and create this contact",
+  "go ahead and do it",
+  "go ahead and create",
+  "save contact",
+  "save this",
+  "save that",
 ];
 /**
  * Requests that count only beside a phrase above: "create this contact" is the end of the
- * read-back's question, and "create the contact" or "create it" is how the recognizer may
- * mishear it.
+ * read-back's question, and "create the contact" is how the recognizer may mishear it.
  */
-const WEAK_REQUESTS = ["go on", "create it", "create the contact", "create this contact"];
-const THANKS = ["thanks", "thank you"];
+const CREATE_REQUESTS = [
+  "create",
+  ...["create", "add", "make"].flatMap((verb) =>
+    ["contact", "the contact", "this contact"].map((object) => `${verb} ${object}`),
+  ),
+  ...["it", "this", "that", "him", "her", "this one"].map((object) => `create ${object}`),
+  "create this contact for me",
+  "save him",
+  "save her",
+];
+const WEAK_REQUESTS = [
+  ...CREATE_REQUESTS,
+  "go on",
+  "continue",
+  "proceed",
+  "do that",
+  // Not "a new contact", which can be another one, nor "add her" and "make it", which can go on
+  // with a detail.
+  "create a contact",
+];
+/**
+ * "You can save it", "I want you to create it": the same request as a whole sentence. Not "you can
+ * add it" or "let's continue": those can be about one more detail, or the talk.
+ */
+const LEADS = [
+  "you can",
+  "you can please",
+  "you can go ahead and",
+  "you may",
+  "you shall",
+  "you should",
+  "i want you to",
+  "i would like you to",
+  "id like you to",
+  "lets",
+];
+const REQUESTS = [
+  ...PLAIN_REQUESTS,
+  ...LEADS.flatMap((lead) =>
+    [...PLAIN_REQUESTS, ...CREATE_REQUESTS].map((request) => `${lead} ${request}`),
+  ),
+  "you can create a contact",
+  "you can do that",
+];
+/** Said around a permission; none of them is one. */
+const COURTESY = [
+  "thanks",
+  "thank you",
+  "nice",
+  "great",
+  "good",
+  "very good",
+  "cool",
+  "fine",
+  "all good",
+  "thats fine",
+  "its fine",
+  "that is fine",
+  // Alone it can begin a polite "no": "It is all right, thanks".
+  "(?<=\\b(?:yes|yeah|yep|yup) )it is",
+  "i do",
+  "thats it",
+];
+/** What the user may ask for in the same breath, after the save. */
+const NEXT_STEP =
+  "(?:(?:and )?(?:then )?(?:please )?(?:open|show)(?: me)? (?:it|the record|this record|the contact|her record|his record) )?";
 /**
  * Words the agent may say, a name above all, that the recognizer can write as a phrase above
  * because they sound the same.
@@ -107,6 +188,8 @@ const SOUND_ALIKES: readonly [RegExp, string][] = [
   [/\b(?:shore|shure|schur)\b/g, "sure"],
   [/\bde ?witt?\b/g, "do it"],
 ];
+/** No plain permission is longer. */
+const MAX_PERMISSION_WORDS = 40;
 /** The word that asks for the save itself, whatever the agent said last. */
 const SAVE_WORD = "save";
 
@@ -115,17 +198,19 @@ const anyOf = (phrases: string[]) => `(?:${phrases.join("|")})`;
 /**
  * Answers, then requests, then courtesy; thanks may also stand among the answers. The order
  * matters: "Please correct" and "Do it right" hold only listed words, but ask for a change, and
- * so may "Correct, please". A "now" has one place before the first request and one after the
- * last, so no text can be read in many ways and slow the check down.
+ * so may "Correct, please". Some texts can be read in more than one way ("it is correct" is one
+ * phrase or two), and each such phrase doubles the work, so only short texts are checked.
  */
 const PERMISSION = new RegExp(
   "^(?!.*\\b(?:correct|right) please $)" +
-    `(?:${anyOf([...ANSWERS, ...THANKS])} )*` +
-    `(?:(?:now )?(?:(?:please )?${anyOf([...REQUESTS, ...WEAK_REQUESTS])} )+(?:now )?)?` +
-    `(?:${anyOf(["please", ...THANKS])} )*$`,
+    `(?:${anyOf([...ANSWERS, ...COURTESY])} )*` +
+    `(?:${anyOf(LEAVE)} |(?:(?:and|so|then|now) )?(?:(?:please )?${anyOf([...REQUESTS, ...WEAK_REQUESTS])} )+(?:now )?${NEXT_STEP})?` +
+    `(?:${anyOf(["please", ...COURTESY])} )*$`,
 );
 /** The same without an answer or a full request: no permission alone. */
-const NO_CONSENT = new RegExp(`^(?:${anyOf([...WEAK_REQUESTS, ...THANKS, "please", "now"])} )*$`);
+const NO_CONSENT = new RegExp(
+  `^(?:${anyOf([...WEAK_REQUESTS, ...COURTESY, "please", "now", "and", "so", "then"])} )*$`,
+);
 
 /** A question mark, or a symbol such as an emoji, which can turn a "yes" around. */
 const QUESTION_OR_SYMBOL = /[?\u061F\u203D\u2047-\u2049\uFE56\uFF1F]|\p{S}/u;
@@ -156,11 +241,19 @@ function wordsOf(text: string): string[] {
 /** "O.K.", "O K" and "O-K", which would else be read as the two words "o" and "k". */
 const SPELLED_OK = /(?<![\p{L}\p{N}])o(?:\.\s?|[\s-])k(?![\p{L}\p{N}])/giu;
 
+const UH_UH = /\buh[\s-]+uh\b/giu;
+/** Sounds that say nothing. */
+const FILLER = /^(?:u+m+|uh|hm+)$/;
+/** Nor do these before a plain "yes"; "Oh, right" can be a reaction to something else. */
+const EXCLAMATION = /^(?:oh|ah|well)$/;
+const PLAIN_YES = /^(?:yes|yeah|yep|yup|sure)$/;
+
 /** The words as the lists of phrases write them; the recognizer spells "okay" in several ways. */
 function plainWords(text: string): string[] {
-  return wordsOf(text.replaceAll(SPELLED_OK, "ok")).map((word) =>
-    word === "ok" ? "okay" : word.replaceAll("'", ""),
-  );
+  return wordsOf(text.replaceAll(SPELLED_OK, "ok").replaceAll(UH_UH, "no"))
+    .filter((word) => !FILLER.test(word))
+    .filter((word, index, all) => !EXCLAMATION.test(word) || !PLAIN_YES.test(all[index + 1] ?? ""))
+    .map((word) => (word === "ok" ? "okay" : word.replaceAll("'", "")));
 }
 
 /** A sentence of the agent as its own words, and as the recognizer may write them. */
@@ -195,9 +288,11 @@ export function permits(text: string): boolean {
   if (QUESTION_OR_SYMBOL.test(text)) {
     return false;
   }
-  const words = plainWords(text)
-    .map((word) => `${word} `)
-    .join("");
+  const plain = plainWords(text);
+  if (plain.length > MAX_PERMISSION_WORDS) {
+    return false;
+  }
+  const words = plain.map((word) => `${word} `).join("");
   return PERMISSION.test(words) && !NO_CONSENT.test(words);
 }
 
@@ -210,7 +305,7 @@ export function permits(text: string): boolean {
 function ownConsent(message: string, agentSentences: readonly string[]): string[] {
   const said = plainWords(message);
   const spoken = agentSentences.flatMap(heardAs);
-  const phrases = [...ANSWERS, ...REQUESTS].filter((phrase) =>
+  const phrases = [...ANSWERS, ...LEAVE, ...REQUESTS].filter((phrase) =>
     containsSequence(said, plainWords(phrase)),
   );
   const agents = phrases.filter((phrase) =>
@@ -239,7 +334,7 @@ function refuse(reason: RefusalReason): SaveDecision {
  * 5. it is plain permission: answers, requests and courtesy from the lists, in that order, and
  *    nothing else; the quote is too;
  * 6. some of its consent is nothing the agent said, or that sounds like what it said, since that
- *    read-back began;
+ *    read-back began, or since its question was asked again;
  * 7. that consent asks for the save itself ("save"), or it answers the read-back's save question: the
  *    agent said nothing after that question, and every user message since is plain permission
  *    or a piece of the question, returned by the microphone.

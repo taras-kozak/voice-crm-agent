@@ -26,6 +26,7 @@ const ANSWER_WORDS = new Set([
   "incorrect",
   "not",
   "don't",
+  "cannot",
   "stop",
   "wait",
   "cancel",
@@ -40,6 +41,7 @@ const ANSWER_WORDS = new Set([
 const REFUSALS = new Set([
   "no",
   "nope",
+  "cannot",
   "nah",
   "incorrect",
   "not",
@@ -418,7 +420,8 @@ function echoAfter(recorded: string, known: number, agent: AgentSpeech): number 
   return tokens.length;
 }
 
-function refuses(text: string): boolean {
+/** Whether the words hold a "no" of any kind. */
+export function refuses(text: string): boolean {
   return wordsOf(text).some((word) => REFUSALS.has(word) || word.endsWith("n't"));
 }
 
@@ -446,8 +449,8 @@ function withoutLeadIn(text: string, browserHeard: string, agent: AgentSpeech): 
 export function isShortAnswer(words: string): boolean {
   const own = wordsOf(words);
   return (
-    own.length > 0 &&
     own.length <= SHORT_ANSWER_WORDS &&
+    own.some((word) => ANSWER_WORDS.has(word)) &&
     own.every((word) => ANSWER_WORDS.has(word) || word === "please")
   );
 }
