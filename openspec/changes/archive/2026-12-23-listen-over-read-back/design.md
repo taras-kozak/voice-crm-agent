@@ -20,7 +20,7 @@ The user who heard the whole form knows the rest. The whole form is read for the
 
 ### Compare the agent's words by their letters
 
-"Tishiana" for "Tetiana" is an echo when it stands where the agent said the name, between words of the agent. The guard aligns the result with what the agent said from the start of a sentence on, and takes a word for the agent's when most of its letters agree, in a piece with four words in a row as the agent said them. An answer word or a number has to match exactly. A name on its own, or after "first name", stays the user's: it can be a correction. Two corrected values in a row, as close as that to the agent's, cannot be told from its voice: they are ignored, and of "first name Tatiana last name Testenko yes" only the "yes" is sent.
+"Tishiana" for "Tetiana" is an echo when it stands where the agent said the name, between words of the agent. The guard aligns the result with what the agent said from the start of a sentence on, and takes a word for the agent's when most of its letters agree, in a piece with four words in a row as the agent said them. An answer word or a number has to match exactly. A name on its own, or after "first name", stays the user's: it can be a correction. Two corrected values in a row, as close as that to the agent's, cannot be told from its voice: they are ignored, and of "first name Tatiana last name Testenko yes" only the "yes" is sent. "Save it" or "hold on" said exactly where the agent says a name is dropped too, since a name can come back like that.
 
 ### Begin the recording at the user's words
 

@@ -779,6 +779,22 @@ describe("when the user begins where a name of the agent's would come", () => {
     expect(userWords("here is what the form holds account Testenka save it", agent)).toBe("");
   });
 
+  it.each([
+    ["first name Tetiana save it", "save it"],
+    ["first name Tetiana last name Testenko hold on", "hold on"],
+  ])("keeps the user's part of %j though the email holds the name too", (heard, own) => {
+    const agent = speaking(`${VALUES} Email: tetiana.testenko@example.com.`);
+
+    expect(userWords(`here is what the form holds ${heard}`, agent)).toBe(own);
+  });
+
+  it("takes a name without a capital for the agent's", () => {
+    const agent = speaking("Here is what the form holds. First name: Anna. Last name: de Savitt.");
+    const heard = "here is what the form holds first name Anna last name the save it";
+
+    expect(userWords(heard, agent)).toBe("");
+  });
+
   it("does not take one new word after an 'add' for a request", () => {
     const heard = "here is what the form holds first name Tetiana add the last name";
 

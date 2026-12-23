@@ -236,6 +236,8 @@ function valuesOf(text: string): string[] {
     .filter(
       (token, index) =>
         /[@\d]/.test(token) ||
+        // "Last name: de Witt": what follows a label is a value, also without a capital.
+        tokens[index - 1]?.endsWith(":") === true ||
         // A sentence begins with a capital too: its first word is a name when another one follows.
         (isCapital(token) &&
           (isInside(index) || (isCapital(tokens[index + 1]) && isInside(index + 1)))),
@@ -460,7 +462,7 @@ export function userWords(result: string, agent: AgentSpeech): string {
   // contact for you"). It is the user's when the sentence was heard to its last word before it.
   const heardToTheEnd = agent.speaking === undefined && lastCut.word === sentences.at(-1)?.at(-1);
   const rest = tokens.slice(restStart(tokens, lastCut.index, heard[cut]?.index, said)).join(" ");
-  if (whole === "" && !heardToTheEnd && !beginsOwnRequest(rest, words[cut - 1] ?? "", agent)) {
+  if (whole === "" && !heardToTheEnd && !beginsOwnRequest(rest, echo, agent)) {
     return "";
   }
   if (!permits(rest) && !asksToSave(rest)) {
@@ -617,14 +619,18 @@ export function isRequestOfUser(result: string, agent: AgentSpeech): boolean {
  * Whether the user began to ask for something right after the agent's words, in the same result:
  * "create the contact", or "hold on" and "add a phone" in words the agent did not say.
  */
-function beginsOwnRequest(rest: string, before: string, agent: AgentSpeech): boolean {
+function beginsOwnRequest(rest: string, echo: string[], agent: AgentSpeech): boolean {
   const words = wordsOf(rest);
   const spoken = sentencesOf(agent).flat();
   const said = new Set(spoken);
   const values = valuesIn(agent);
   // Where the agent's next word is a name, "save it" or "call is Nick" can be that name, misheard.
-  const isNamePlace = spoken.some(
-    (word, index) => word === before && values.has(spoken[index + 1] ?? ""),
+  const [previous, before] = echo.slice(-2);
+  const places = [...spoken.keys()].filter((index) => spoken[index] === before);
+  // "Tetiana" stands in "tetiana@example.com" too: the word before it tells the two apart.
+  const exact = places.filter((index) => spoken[index - 1] === previous);
+  const isNamePlace = (exact.length > 0 ? exact : places).some((index) =>
+    values.has(spoken[index + 1] ?? ""),
   );
   if (isNamePlace && !(asksToSave(rest) && words.includes("contact"))) {
     return false;
