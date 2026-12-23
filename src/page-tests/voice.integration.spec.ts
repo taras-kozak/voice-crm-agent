@@ -940,6 +940,26 @@ describe("Given a call in which the browser cannot voice the agent's question", 
   });
 });
 
+describe("Given a record that was opened after a save", () => {
+  describe("when the user agrees and goes on", () => {
+    it("then the agent is not told to wait, because there is no form to save", async () => {
+      const { page, server: started } = await openPage();
+      started.agents[0]?.context.port.action("Saved the contact");
+      started.agents[0]?.context.port.action("Opened the record");
+      await page.getByText("Opened the record").waitFor();
+      await hear(page, "yes", "final");
+      await until(() => started.agents[0]?.received.includes("user_text:yes") === true);
+
+      await hear(page, "Wait, it's Hanna", "final");
+      await until(
+        () => started.agents[0]?.received.includes("user_text:Wait, it's Hanna") === true,
+      );
+
+      expect(await received(page, started)).not.toContain("interrupt:");
+    });
+  });
+});
+
 describe("Given a call in which the agent works on a permission to save, in silence", () => {
   describe("when the user says a correction", () => {
     it("then the agent is told to wait at the first words, once, and gets the words when the user is done", async () => {

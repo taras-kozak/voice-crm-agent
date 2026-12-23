@@ -1960,6 +1960,7 @@ describe("Given a form the agent has just filled", () => {
   });
 
   describe("when they stop the agent before the rest is done, and then ask for the save", () => {
+    const cancel = toolUse("cancel_form", { say: SAY });
     const account = toolUse("select_account", { say: SAY, name: "Testenko Ltd" });
 
     async function stoppedThenAsked(
@@ -1997,8 +1998,24 @@ describe("Given a form the agent has just filled", () => {
       expect(crm.actions).toEqual(["fillForm"]);
     });
 
+    it("then a filling whose every field was typed is saved at once", async () => {
+      const crm = await stoppedThenAsked({ firstName: "Olha" }, [], {}, ({ actions }) =>
+        actions.includes("fillForm"),
+      );
+
+      expect(crm.actions).toContain("save");
+    });
+
     it("then nothing is saved without the account that was not begun", async () => {
       const crm = await stoppedThenAsked({ firstName: "Olha" }, [account], {}, ({ actions }) =>
+        actions.includes("fillForm"),
+      );
+
+      expect(crm.actions).toEqual(["fillForm"]);
+    });
+
+    it("then the contact they wanted to leave is not saved", async () => {
+      const crm = await stoppedThenAsked({ firstName: "Olha" }, [cancel], {}, ({ actions }) =>
         actions.includes("fillForm"),
       );
 

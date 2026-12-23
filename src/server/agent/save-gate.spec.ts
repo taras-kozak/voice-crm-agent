@@ -404,6 +404,9 @@ describe("checkSave", () => {
       "I want to create the contact",
       "Correct, everything looks good, save it",
       "Everything is correct and you can save it",
+      "Yes, it is ready to save. Please save it.",
+      "Yes, ready to save it, please",
+      "Yes, correct. Everything good, create it.",
     ])("allows %j", (said) => {
       expect(reasonFor(overValues(said), said)).toBe("allowed");
     });

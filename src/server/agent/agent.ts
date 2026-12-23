@@ -108,20 +108,16 @@ const NEEDS_NEW_YES =
 const MAY_BE_STORED =
   "Save was not clicked again: it was clicked before and nothing confirmed it, so the contact may already be stored. Do not save this form again, whatever the user says. Tell the user, and offer to look for the contact: open_contacts first, then find_contacts. If it is not there, start_new_contact opens a form that can be saved.";
 
-/** Actions that can change the form, so a read-back given before them no longer holds. */
-const FORM_ACTIONS: ReadonlySet<ToolCall["name"]> = new Set<ToolCall["name"]>([
+/**
+ * Actions that can change the form, so a read-back given before them no longer holds. Stopped before
+ * they ran, they leave the form without what the user asked for.
+ */
+const FORM_ACTIONS: ReadonlySet<string> = new Set<ToolCall["name"]>([
   "start_new_contact",
   "fill_form",
   "select_account",
   "clear_account",
   "cancel_form",
-]);
-
-/** Those that change a value: not run, they leave the form without what the user asked for. */
-const CHANGES_VALUES: ReadonlySet<string> = new Set<ToolCall["name"]>([
-  "fill_form",
-  "select_account",
-  "clear_account",
 ]);
 
 const LIMIT_SENTENCES: Partial<Record<EndReason, string>> = {
@@ -847,7 +843,7 @@ class ContactAgent implements CallAgent {
 
   private async runTool(use: ToolUse, signal: AbortSignal): Promise<ToolOutcome> {
     if (signal.aborted) {
-      if (CHANGES_VALUES.has(use.name)) {
+      if (FORM_ACTIONS.has(use.name)) {
         this.leftUndone();
       }
       return { text: NOT_EXECUTED };
@@ -930,7 +926,7 @@ class ContactAgent implements CallAgent {
       }
     }
     if (!(await this.narrate(call.input.say, signal))) {
-      if (CHANGES_VALUES.has(call.name)) {
+      if (FORM_ACTIONS.has(call.name)) {
         this.leftUndone();
       }
       return { text: NOT_EXECUTED };
