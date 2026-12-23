@@ -334,9 +334,9 @@ describe("Given a call in a desktop browser", () => {
       server?.agents[0]?.context.port.action("Filled the first name");
       await page.getByText("Filled the first name").waitFor();
 
-      await hear(page, "yes");
+      await say(page, "yes");
       await until(() => texts().length === 1);
-      await hear(page, "no wait the last name is wrong");
+      await say(page, "no wait the last name is wrong");
       await until(() => asked.length === 1);
 
       const received = () => server?.agents[0]?.received ?? [];
@@ -369,7 +369,8 @@ describe("Given a call in a desktop browser", () => {
         await page.locator(`#${ids.textInput}`).fill("Create a new one");
         await page.keyboard.press("Enter");
 
-        await say(page, "no wait the last name is wrong");
+        // No refusal: that stops the agent after any message.
+        await say(page, "the last name is Teslanka");
         await until(() => asked.length === 1);
 
         const received = server?.agents[0]?.received ?? [];
