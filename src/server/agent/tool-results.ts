@@ -143,7 +143,7 @@ const RECORD_SHOWN =
 interface SaveContext {
   /** The server told the user of the similar contact and asked its save question. */
   askedAnyway?: boolean;
-  /** The result reaches the model after later actions, which may have moved the browser on. */
+  /** The result reaches the model as a later note: actions since may have moved the browser on. */
   late?: boolean;
 }
 
