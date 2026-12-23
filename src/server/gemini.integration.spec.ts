@@ -710,8 +710,11 @@ describe("Given an API that never answers", () => {
 describe("Given an utterance of a visitor with a Gemini key", () => {
   const PCM = Buffer.from([1, 0, 2, 0, 3, 0]);
 
-  function transcribeAt(url: string): Promise<string> {
-    return geminiTranscribe("gemini-transcribe-1", url)(KEY, PCM, AbortSignal.any([]));
+  function transcribeAt(
+    url: string,
+    onTokens: (tokens: number) => void = () => undefined,
+  ): Promise<string> {
+    return geminiTranscribe("gemini-transcribe-1", url)(KEY, PCM, AbortSignal.any([]), onTokens);
   }
 
   describe("when it is written down", () => {
@@ -746,6 +749,20 @@ describe("Given an utterance of a visitor with a Gemini key", () => {
       expect(file.toString("latin1", 0, 4)).toBe("RIFF");
       expect(file.readUInt32LE(24)).toBe(16_000);
       expect(file.subarray(44)).toEqual(PCM);
+    });
+  });
+
+  describe("when the answer says what it used", () => {
+    it("then the caller hears the total", async () => {
+      const { url } = await givenApi({
+        status: 200,
+        json: { steps: [], usage: { total_input_tokens: 30, total_tokens: 41 } },
+      });
+      const used: number[] = [];
+
+      await transcribeAt(url, (tokens) => used.push(tokens));
+
+      expect(used).toEqual([41]);
     });
   });
 

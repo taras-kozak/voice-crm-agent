@@ -1,16 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { DailyBudget } from "./limits.ts";
+import { GeminiApiError } from "./model-api.ts";
 import { MAX_UTTERANCE_MS, SAMPLE_RATE } from "./speech-audio.ts";
 import { Transcriber, type Transcribe } from "./transcriber.ts";
 
 const TEXT = "Create a contact.";
 const PIECE = Buffer.alloc(3200, 1);
 
-function given(transcribe: Transcribe) {
+function given(transcribe: Transcribe, budget?: DailyBudget) {
   const answers: [id: string, text: string | undefined][] = [];
   const transcriber = new Transcriber({
     transcribe,
     key: "a-key",
+    budget,
     log: () => undefined,
     sessionId: "s",
     answer: (id, text) => {
@@ -108,5 +111,52 @@ describe("Given a page that asks for the text of utterances", () => {
     await vi.waitFor(() => {
       expect(answers).toEqual([["u1", undefined]]);
     });
+  });
+});
+
+describe("Given a call that the server pays for", () => {
+  const SECOND = Buffer.alloc(SAMPLE_RATE * 2, 1);
+
+  /** What the day's budget counted, found by the limit it reaches. */
+  function counted(budget: DailyBudget): number {
+    let left = 0;
+    while (!budget.spent()) {
+      budget.add(1);
+      left += 1;
+    }
+    return LIMIT - left;
+  }
+  const LIMIT = 1000;
+
+  it.each<[string, Transcribe, number]>([
+    [
+      "the tokens the API reports",
+      async (_key, _pcm, _signal, onTokens) => {
+        onTokens(41);
+        return TEXT;
+      },
+      41,
+    ],
+    ["the length of the audio when it reports none", async () => TEXT, 32],
+    [
+      "the length of the audio when the request broke off",
+      () => Promise.reject(new Error("gone")),
+      32,
+    ],
+    [
+      "nothing when the API refused the request",
+      () => Promise.reject(new GeminiApiError(429, "RESOURCE_EXHAUSTED")),
+      0,
+    ],
+  ])("counts %s", async (_, transcribe, tokens) => {
+    const budget = new DailyBudget(LIMIT);
+    const { transcriber, answers } = given(transcribe, budget);
+
+    say(transcriber, "u1", SECOND);
+
+    await vi.waitFor(() => {
+      expect(answers).toHaveLength(1);
+    });
+    expect(counted(budget)).toBe(tokens);
   });
 });

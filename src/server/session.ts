@@ -54,7 +54,7 @@ export interface SessionDeps {
   budget: DailyBudget;
   claude: ClaudeAccess;
   checkGeminiKey: CheckKey;
-  /** Writes speech down on a visitor's Gemini key. */
+  /** Writes speech down in a call on a Gemini key, the visitor's or the server's. */
   transcribe: Transcribe;
   openCrm: OpenCrm;
   createAgent: CreateAgent;
@@ -356,6 +356,7 @@ export class CallSession {
       this.transcriber = new Transcriber({
         transcribe: this.deps.transcribe,
         key: key.key,
+        budget: visitorKey === undefined ? this.deps.budget : undefined,
         log: this.deps.log,
         sessionId: this.id,
         answer: (id, text) => {
@@ -388,7 +389,6 @@ export class CallSession {
   private async credentialRefusal(
     visitorKey: VisitorKey | undefined,
   ): Promise<Refusal | undefined> {
-    const { budget } = this.deps;
     if (visitorKey !== undefined) {
       const { provider, key } = visitorKey;
       if ((providerOfKey(key) ?? provider) !== provider) {
@@ -398,7 +398,7 @@ export class CallSession {
       const check = await this.checkKey({ provider, key });
       return check === "ok" ? undefined : check === "rejected" ? "key_rejected" : "error";
     }
-    return (await this.serverRefusal()) ?? (budget.spent() ? "budget_spent" : undefined);
+    return this.serverRefusal();
   }
 
   private checkKey({ provider, key }: VisitorKey): Promise<KeyCheck> {
@@ -406,11 +406,19 @@ export class CallSession {
     return (provider === "gemini" ? checkGeminiKey : claude.checkKey)(key, this.closing.signal);
   }
 
-  /** Why the server's own credential cannot be used. A visitor may then still bring a key. */
+  /** Why a call cannot run on the server's own credential. A visitor may then still bring a key. */
   private async serverRefusal(): Promise<Refusal | undefined> {
-    const key = keyForCall(this.deps.config, undefined);
+    const { budget, claude, config } = this.deps;
+    const key = keyForCall(config, undefined);
     if (key === undefined) {
-      return (await this.deps.claude.hasServerCredential()) ? undefined : "key_required";
+      if (!(await claude.hasServerCredential())) {
+        return "key_required";
+      }
+      return budget.spent() ? "budget_spent" : undefined;
+    }
+    if (budget.spent()) {
+      // Before the check: with the budget spent, no request carries the server's key.
+      return "budget_spent";
     }
     const check = await this.checkKey(key);
     if (check === "rejected") {
