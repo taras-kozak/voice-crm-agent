@@ -104,9 +104,10 @@ const toolSchemas = {
 export type ToolName = keyof typeof toolSchemas;
 
 const DESCRIPTIONS: Record<ToolName, string> = {
-  open_contacts: "Open the Contacts list in the CRM. Needed before find_contacts only.",
+  open_contacts:
+    "Open the Contacts list in the CRM. Discards a form that is not saved. Needed before find_contacts, not before start_new_contact.",
   start_new_contact:
-    "Open a form for a new contact and type the given fields into it, all in one go, from wherever the browser is. Refused while another form holds values that are not saved: open_contacts discards that one.",
+    "Open a form for a new contact and type the given fields into it, all in one go, from wherever the browser is. Refused while the form on the screen holds values that are not saved.",
   fill_form:
     "Type values into the new contact form. The result says what each field holds afterwards.",
   select_account:

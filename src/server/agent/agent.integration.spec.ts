@@ -108,6 +108,11 @@ function withAnnaOnTheForm(crm: { page: string; form: { fields: Record<string, s
   Object.assign(crm.form.fields, ANNA);
 }
 
+/** What the agent did on the screen: reading the form changes nothing there. */
+function changesOf(crm: Crm): string[] {
+  return crm.actions.filter((action) => action !== "readForm");
+}
+
 /** A contact the CRM already holds, with no account. */
 function givenSaved(crm: Crm, id: string, name: typeof ANNA): void {
   crm.saved.push({ id, contact: { fields: { ...crm.form.fields, ...name }, accounts: [] } });
@@ -140,7 +145,7 @@ describe("Given a call that has just opened", () => {
       say("Create a contact");
       await page.sentence(4);
 
-      expect(crm.actions).toEqual(["openContacts", "openContacts", "startNewContact"]);
+      expect(changesOf(crm)).toEqual(["openContacts", "openContacts", "startNewContact"]);
       expect(page.messages.filter((message) => message.type === "action")).toHaveLength(2);
       const results = resultsOf(lastMessage(model.requests[1]));
       expect(results.map((result) => result["tool_use_id"])).toEqual([open["id"], create["id"]]);
@@ -159,7 +164,7 @@ describe("Given a call that has just opened", () => {
       say("The contact is Anna Kovalenko");
       await requestNumber(2);
 
-      expect(crm.actions).toEqual(["openContacts", "startNewContact", "fillForm"]);
+      expect(changesOf(crm)).toEqual(["openContacts", "startNewContact", "fillForm"]);
       expect(crm.form.fields).toMatchObject(ANNA);
       expect(page.messages.filter((message) => message.type === "action")).toHaveLength(2);
       const [result] = resultsOf(lastMessage(model.requests[1]));
@@ -179,7 +184,7 @@ describe("Given a call that has just opened", () => {
 
       const [result] = resultsOf(lastMessage(model.requests[1]));
       expect(result?.["is_error"]).toBe(true);
-      expect(crm.actions).toEqual([]);
+      expect(changesOf(crm)).toEqual([]);
     });
   });
 
@@ -211,9 +216,9 @@ describe("Given a call that has just opened", () => {
       calls(toolUse("fill_form", { say: SAY, fields: { firstName } }));
 
     /** The reply to the first words is there, and the page still reports that the user speaks. */
-    async function replyWhileSpeaking() {
+    async function replyWhileSpeaking(...then: ReturnType<typeof replies>[]) {
       const held = new HeldReply(fillFirst("Olivia"));
-      const model = new ScriptedModel(held, fillFirst(CORRECTED), replies("Anything else?"));
+      const model = new ScriptedModel(held, ...then);
       const call = await openCall(model, { agentTiming: { stillSpeakingMs: 150 } });
       call.crm.page = "create";
       call.say("The first name is Olivia");
@@ -226,7 +231,10 @@ describe("Given a call that has just opened", () => {
     }
 
     it("then the first reply does nothing, and the next request holds the correction", async () => {
-      const { crm, say, requestNumber, page, model } = await replyWhileSpeaking();
+      const { crm, say, requestNumber, page, model } = await replyWhileSpeaking(
+        fillFirst(CORRECTED),
+        replies("Anything else?"),
+      );
       const whileSpeaking = { actions: [...crm.actions], sentences: page.said().length };
 
       say(`No, ${CORRECTED}`);
@@ -239,7 +247,7 @@ describe("Given a call that has just opened", () => {
     });
 
     it("then the reply still runs when no words came of it", async () => {
-      const { crm, requestNumber } = await replyWhileSpeaking();
+      const { crm, requestNumber } = await replyWhileSpeaking(replies("Anything else?"));
 
       await requestNumber(2);
 
@@ -249,17 +257,18 @@ describe("Given a call that has just opened", () => {
 
   describe("when the model starts another contact over a form that is not saved", () => {
     it("then the form keeps its values, and the model learns that nothing was started", async () => {
+      const STARTING = "I'm creating a contact for Testenko.";
       const model = new ScriptedModel(
         calls(toolUse("start_new_contact", { say: SAY, fields: ANNA })),
         calls(
           toolUse("start_new_contact", {
-            say: SAY,
+            say: STARTING,
             fields: { firstName: "", lastName: "Testenko" },
           }),
         ),
         replies("Shall I drop this one?"),
       );
-      const { crm, say, requestNumber } = await openCall(model);
+      const { crm, say, requestNumber, page } = await openCall(model);
       say("The contact is Kovalenko");
       await requestNumber(2);
 
@@ -268,6 +277,65 @@ describe("Given a call that has just opened", () => {
       const [result] = resultsOf(lastMessage(model.requests[2]));
       expect(result?.["is_error"]).toBe(true);
       expect(crm.form.fields.lastName).toBe(ANNA.lastName);
+      expect(page.said().map(({ text }) => text)).not.toContain(STARTING);
+    });
+  });
+
+  describe("when the user stops the agent while it starts a contact", () => {
+    const STARTS_ANNA = toolUse("start_new_contact", { say: SAY, fields: ANNA });
+
+    /** The user speaks during that step, and the model then starts the contact again. */
+    async function stoppedDuring(step: "openContacts" | "startNewContact") {
+      const model = new ScriptedModel(
+        calls(STARTS_ANNA),
+        calls(toolUse("start_new_contact", { say: SAY, fields: PETRO })),
+        replies("Anything else?"),
+      );
+      const call = await openCall(model);
+      call.crm.actionMs = 60;
+      call.say("The contact is Anna Kovalenko");
+      await until(() => call.crm.actions.includes(step));
+      call.say("No, it's Petro Bondar");
+      await call.requestNumber(2);
+      const [stopped] = resultsOf(lastMessage(model.requests[1]));
+      await call.requestNumber(3);
+      const [again] = resultsOf(lastMessage(model.requests[2]));
+      return { ...call, stopped, again };
+    }
+
+    it("then a list without a form is reported as that", async () => {
+      const { stopped, crm } = await stoppedDuring("openContacts");
+
+      expect(stopped?.["is_error"]).toBeUndefined();
+      expect(crm.actions.filter((action) => action === "startNewContact")).toHaveLength(1);
+    });
+
+    it.each(["openContacts", "startNewContact"] as const)(
+      "then the next contact can be started after a stop during %s, since nothing was typed",
+      async (step) => {
+        const { again, crm } = await stoppedDuring(step);
+
+        expect(again?.["is_error"]).toBeUndefined();
+        expect(crm.form.fields).toMatchObject(PETRO);
+      },
+    );
+  });
+
+  describe("when the Contacts list does not open for a new contact", () => {
+    it("then no form is opened, and the model learns of the failure", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("start_new_contact", { say: SAY, fields: ANNA })),
+        replies("Shall I try again?"),
+      );
+      const { crm, say, requestNumber } = await openCall(model);
+      crm.openContacts = () => Promise.resolve({ ok: false, error: "The CRM did not answer." });
+
+      say("The contact is Anna Kovalenko");
+      await requestNumber(2);
+
+      const [result] = resultsOf(lastMessage(model.requests[1]));
+      expect(result?.["is_error"]).toBe(true);
+      expect(changesOf(crm)).toEqual([]);
     });
   });
 
@@ -544,7 +612,7 @@ describe("Given an action with a sentence to say", () => {
       say("Create a contact");
       const first = await page.sentence(2);
       await wait(60);
-      const before = { actions: [...crm.actions], sentences: page.said().length };
+      const before = { actions: changesOf(crm), sentences: page.said().length };
       page.heard(first.id);
       const next = await page.sentence(3);
 
@@ -572,7 +640,7 @@ describe("Given an action with a sentence to say", () => {
       await requestNumber(2);
 
       expect(Date.now() - saidAt).toBeLessThan(speechWaitMs / 3);
-      expect(crm.actions).toEqual(["openContacts"]);
+      expect(changesOf(crm)).toEqual(["openContacts"]);
     });
   });
 
@@ -2272,12 +2340,110 @@ describe("Given a save on the user's request that failed", () => {
   });
 });
 
+describe("Given a form the user has heard", () => {
+  /** The user answers the save question, and the model replies with each of these in turn. */
+  async function answered(words: string, ...then: ReturnType<typeof replies>[]) {
+    const model = new ScriptedModel(calls(toolUse("read_back", {})), ...then);
+    const call = await openCall(model);
+    withAnnaOnTheForm(call.crm);
+    call.say("That's everything");
+    await call.page.sentence(3);
+    call.say(words);
+    return { ...call, model };
+  }
+
+  const STARTS_PETRO = toolUse("start_new_contact", { say: SAY, fields: PETRO });
+  const REFUSED_FILL = toolUse("fill_form", {
+    say: SAY,
+    fields: { lastName: "Testenko", phoneNumber: "+380501112233" },
+  });
+
+  describe("when a change in the model's reply is refused", () => {
+    it.each([
+      ["a correction", "a save", "No, it's Testenko, and save it", REFUSED_FILL, "save_contact"],
+      ["a correction", "a read-back", "No, it's Testenko", REFUSED_FILL, "read_back"],
+      ["another contact", "a read-back", "Now one for Petro Bondar", STARTS_PETRO, "read_back"],
+    ])(
+      "then after %s, %s in the same reply does not offer or save the old values",
+      async (_change, _next, words, refused, next) => {
+        const input = next === "save_contact" ? { say: SAY, user_confirmation: words } : {};
+        const { crm, page, model, requestNumber } = await answered(
+          words,
+          calls(refused, toolUse(next, input)),
+          replies("What is the phone number?"),
+        );
+
+        await requestNumber(3);
+
+        const results = resultsOf(lastMessage(model.requests[2]));
+        expect(results.map((result) => result["is_error"])).toEqual([true, true]);
+        expect(crm.saved).toEqual([]);
+        const questions = page.said().filter(({ text }) => text === SAVE_QUESTION);
+        expect(questions).toHaveLength(1);
+      },
+    );
+  });
+
+  describe("when another contact was refused, and the user wants this one saved", () => {
+    it("then one yes is enough, since the form is as they heard it", async () => {
+      const { crm, say, page } = await answered(
+        "Now one for Petro Bondar",
+        calls(STARTS_PETRO),
+        replies("Shall I save Anna first?"),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes, save it" })),
+        replies("Another one?"),
+      );
+      await page.sentence(4);
+
+      say("Yes, save it");
+      await until(() => crm.saved.length > 0);
+
+      expect(crm.saved[0]?.contact.fields).toMatchObject(ANNA);
+    });
+  });
+
+  describe("when it was saved and the user names the next contact", () => {
+    it("then one action starts that contact from the record on the screen", async () => {
+      const { crm, say, page } = await answered(
+        "Yes, save it",
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes, save it" })),
+        replies("Another one?"),
+        calls(STARTS_PETRO),
+        replies("Anything else?"),
+      );
+      await until(() => page.said().some(({ text }) => text === "Another one?"));
+
+      say("Yes, Petro Bondar");
+      await until(() => page.said().some(({ text }) => text === "Anything else?"));
+
+      expect(crm.form.fields).toMatchObject(PETRO);
+    });
+  });
+
+  describe("when the model opened a saved contact instead of it", () => {
+    it("then the next contact can be started, since the form is gone", async () => {
+      const call = await answered(
+        "Show me the other one",
+        calls(toolUse("fill_form", { say: SAY, fields: { description: "New" } })),
+        calls(toolUse("open_record", { say: SAY, id: "c1" })),
+        calls(STARTS_PETRO),
+        replies("Anything else?"),
+      );
+      givenSaved(call.crm, "c1", ANNA);
+
+      await call.requestNumber(5);
+
+      expect(call.crm.form.fields).toMatchObject(PETRO);
+    });
+  });
+});
+
 describe("Given a contact whose values the user heard and left", () => {
   describe("when the form for the next one only seemed not to open", () => {
     it("then the next contact is read as a whole, not as a change of the last one", async () => {
       const model = new ScriptedModel(
         calls(toolUse("read_back", {})),
-        calls(toolUse("start_new_contact", { say: SAY })),
+        calls(toolUse("open_contacts", { say: SAY }), toolUse("start_new_contact", { say: SAY })),
         calls(toolUse("fill_form", { say: SAY, fields: { firstName: "Olha" } })),
         calls(toolUse("read_back", {})),
         replies("Yes?"),
@@ -2293,7 +2459,7 @@ describe("Given a contact whose values the user heard and left", () => {
 
       say("Leave it, make one for Olha Kovalenko");
       await requestNumber(4);
-      const values = await page.sentence(6);
+      const values = await page.sentence(7);
 
       expect(values.text).toContain(`Last name: ${ANNA.lastName}`);
     });

@@ -2,7 +2,7 @@
 
 ### Requirement: New contact in one step
 
-`start_new_contact` SHALL take the contact's details the user has given so far, and SHALL open the Contacts list, open an empty form and type those details, without a request to the model in between, since the user waits in silence for each. The page SHALL get the opened form and the filled fields as two actions. A call with details SHALL be refused unless it holds both the first and the last name, each empty when the user has not said it; an empty one SHALL NOT be typed. When the form on the screen holds values that are not saved, it SHALL open nothing and SHALL leave them as they are: `open_contacts` discards them. The model SHALL be told to ask for every action it can already decide on in one reply.
+`start_new_contact` SHALL take the contact's details the user has given so far, and SHALL open the Contacts list, open an empty form and type those details, without a request to the model in between, since the user waits in silence for each. The page SHALL get the opened form and the filled fields as two actions. A call with details SHALL be refused unless it holds both the first and the last name, each empty when the user has not said it; an empty one SHALL NOT be typed. When the form on the screen holds values that are not saved, it SHALL open nothing, SHALL leave them as they are and SHALL NOT say its sentence. The `tool_result` SHALL then name `fill_form` for the same contact, and `open_contacts`, which discards the form, for another one once the user agreed. An empty form, or one the browser has left, SHALL NOT stop it. The model SHALL be told to ask for every action it can already decide on in one reply.
 
 #### Scenario: Name in the first words
 
@@ -18,6 +18,20 @@
 
 - **WHEN** a form holds "Kovalenko", not saved, and the model calls `start_new_contact` for "Testenko"
 - **THEN** the form still holds "Kovalenko", and the `tool_result` has `is_error: true`
+
+#### Scenario: Form that was opened and not filled
+
+- **WHEN** the user interrupted after the form had opened and before its first field was typed, and the model calls `start_new_contact` again
+- **THEN** the form is opened and filled
+
+### Requirement: No read-back or save after a failed change
+
+When `start_new_contact`, `fill_form`, `select_account` or `clear_account` did not succeed, the agent SHALL NOT run a `read_back` or a `save_contact` that follows it in the same reply, since the form does not hold what the user asked for. Their `tool_result` SHALL say why.
+
+#### Scenario: Refused correction, then a save
+
+- **WHEN** the form holds "Kovalenko", the user says "No, it's Testenko, and save it", and the reply holds a `fill_form` that is refused and a `save_contact`
+- **THEN** nothing is saved, and the model gets both results
 
 ### Requirement: A reply waits while the user goes on speaking
 
@@ -77,3 +91,27 @@ The agent SHALL cancel a save when the interruption arrives before the driver cl
 
 - **WHEN** a contact was saved and the user asks for another one
 - **THEN** `start_new_contact` opens the Contacts list and a new form, without `open_contacts` before it
+
+### Requirement: Interruption between actions
+
+When the user interrupts while tools run, the action in progress SHALL stop at its next safe point: after the field being typed for `fill_form`; after the Contacts list opened, after the form opened or after the field being typed for `start_new_contact`; and after the step in progress for an action with one step (a click, a whole account selection). The agent SHALL NOT start the remaining tools of that response. Each `tool_result` SHALL say what was done and what was not: the interrupted action lists the fields filled and the fields skipped, and each tool not started says it was not executed because of the interruption. An action that had started and fails after the interruption SHALL say that it may have partly happened, not that it was not executed.
+
+#### Scenario: Interrupted while typing the second of four fields
+
+- **WHEN** `fill_form` has first name, last name, email and phone, and the user interrupts while the last name is being typed
+- **THEN** the last name is typed to the end, email and phone stay empty, and the `tool_result` lists first and last name as filled and email and phone as not filled because the user interrupted
+
+#### Scenario: Tools not started
+
+- **WHEN** a response requests `fill_form`, `select_account` and `highlight`, and the user interrupts during `fill_form`
+- **THEN** `select_account` and `highlight` are not run, and the next user message has three `tool_result` blocks, the last two saying "Not executed: the user interrupted"
+
+#### Scenario: Action stops quickly
+
+- **WHEN** the user interrupts during a `fill_form` with eight fields
+- **THEN** the driver stops typing within the time of one field, not after the remaining fields
+
+#### Scenario: Started action that fails after the interruption
+
+- **WHEN** the user interrupts while `fill_form` types, and it fails after it changed a field
+- **THEN** its `tool_result` is an error that says it may have partly happened, and differs from the result of a tool that never started
