@@ -133,10 +133,13 @@ export function contactName({ fields }: ContactSnapshot): string {
   return spoken(`${fields.firstName} ${fields.lastName}`);
 }
 
-/** Said as soon as the CRM stored the contact, without waiting for the model. */
+/**
+ * Said as soon as the CRM stored the contact, without waiting for the model. It begins with "I've",
+ * not with the name: the page knows the echo of a misheard name only after such an opening.
+ */
 export function savedRecordSentence(stored: ContactSnapshot): string {
   const name = contactName(stored);
-  return `${name === "" ? "The contact" : name} is saved.`;
+  return `I've saved ${name === "" ? "the contact" : name}.`;
 }
 
 /** Empty fields are left out; an empty form is said to be empty. */
