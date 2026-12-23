@@ -23,7 +23,9 @@ import {
 } from "./model.ts";
 import {
   changesSentence,
+  CLOSED_FORM_ACTION,
   isEmptyForm,
+  OPENED_FORM_ACTION,
   readBackSentence,
   SAVE_QUESTION,
   similarSentence,
@@ -118,6 +120,13 @@ const FORM_ACTIONS: ReadonlySet<ToolCall["name"]> = new Set<ToolCall["name"]>([
 
 /** Tools that can end with the save question, which the user answers next. */
 const ASKING_TOOLS: ReadonlySet<string> = new Set<ToolCall["name"]>(["read_back", "save_contact"]);
+
+/** Those that change a value: not run, they leave the form without what the user asked for. */
+const CHANGES_VALUES: ReadonlySet<string> = new Set<ToolCall["name"]>([
+  "fill_form",
+  "select_account",
+  "clear_account",
+]);
 
 const LIMIT_SENTENCES: Partial<Record<EndReason, string>> = {
   idle: "I haven't heard anything for a while, so I'm ending the call.",
@@ -267,7 +276,7 @@ class ContactAgent implements CallAgent {
   private askedAfter: number | undefined;
   /** The values, or the repeated question, after which a "yes" is about saving. */
   private confirmFrom: Sentence | undefined;
-  /** What was said to read this version of the form and ask about it: none of it is another topic. */
+  /** What was said to read the form and ask about it: none of it is another topic. */
   private readonly readings = new Set<Sentence>();
   /** The form as the user last heard it to the end. */
   private heardForm: ContactSnapshot | undefined;
@@ -845,6 +854,9 @@ class ContactAgent implements CallAgent {
 
   private async runTool(use: ToolUse, signal: AbortSignal): Promise<ToolOutcome> {
     if (signal.aborted) {
+      if (CHANGES_VALUES.has(use.name)) {
+        this.leftUndone();
+      }
       return { text: NOT_EXECUTED };
     }
     const parsed = parseToolCall(use.name, use.input);
@@ -893,6 +905,11 @@ class ContactAgent implements CallAgent {
     }
   }
 
+  /** A change the user asked for was not made: they have to hear the form before a save. */
+  private leftUndone(): void {
+    this.newVersion();
+  }
+
   private newVersion(): void {
     this.gate.formVersion += 1;
   }
@@ -920,6 +937,9 @@ class ContactAgent implements CallAgent {
       }
     }
     if (!(await this.narrate(call.input.say, signal))) {
+      if (CHANGES_VALUES.has(call.name)) {
+        this.leftUndone();
+      }
       return { text: NOT_EXECUTED };
     }
     if (FORM_ACTIONS.has(call.name)) {
@@ -930,6 +950,7 @@ class ContactAgent implements CallAgent {
         this.heardForm = undefined;
         this.knownSimilar.clear();
         this.gate.knowsSimilar = false;
+        this.lastReading = undefined;
       }
     }
     const outcome = await this.act(call, signal);
@@ -961,7 +982,7 @@ class ContactAgent implements CallAgent {
         this.saveUnconfirmed = false;
         return {
           text: "An empty form for a new contact is open.",
-          action: "Opened a new contact form",
+          action: OPENED_FORM_ACTION,
         };
       }
       case "fill_form": {
@@ -975,6 +996,9 @@ class ContactAgent implements CallAgent {
           return describeFillFailure(filled);
         }
         this.formChanged(true);
+        if (filled.interrupted && filled.notFilled.length > 0) {
+          this.leftUndone();
+        }
         return describeFill(filled);
       }
       case "select_account": {
@@ -1002,7 +1026,7 @@ class ContactAgent implements CallAgent {
         this.formChanged(false);
         return {
           text: "The form was closed without saving.",
-          action: "Closed the form without saving",
+          action: CLOSED_FORM_ACTION,
         };
       }
       case "find_contacts": {

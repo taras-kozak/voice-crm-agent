@@ -10,6 +10,7 @@ import {
   isShortAnswer,
   userWords,
   userWordsRecorded,
+  withoutNextSentences,
   type AgentSpeech,
 } from "./echo-guard.ts";
 
@@ -741,6 +742,37 @@ describe("when the agent hears its own sentence with a name in it", () => {
     ["I've saved cherry cossack with change the phone", SAVED],
   ])("still stops for the user in %j", (heard, sentence) => {
     expect(interruptsAgent(heard, speaking(sentence))).toBe(true);
+  });
+});
+
+describe("when the user begins where a name of the agent's would come", () => {
+  const VALUES = "Here is what the form holds. First name: Tetiana. Last name: Testenko.";
+
+  it.each([
+    [
+      "here is what the form holds first name please create the contact",
+      "please create the contact",
+    ],
+    ["here is what the form holds first name Tetiana change the last name", "change the last name"],
+  ])("keeps the user's part of %j", (heard, own) => {
+    expect(userWords(heard, speaking(VALUES))).toBe(own);
+  });
+
+  it("stops the agent for a request there", () => {
+    const heard = "here is what the form holds first name please create the contact";
+
+    expect(interruptsAgent(userWords(heard, speaking(VALUES)), speaking(VALUES))).toBe(true);
+  });
+});
+
+describe("when a recording ends with the agent's next sentence", () => {
+  it.each([
+    ["Tatiana. Shall I create this contact?", "Tatiana."],
+    ["Tatiana. Shall I", "Tatiana."],
+    ["Shall I create this contact?", ""],
+    ["Please create this contact", "Please create this contact"],
+  ])("takes %j for %j", (recorded, own) => {
+    expect(withoutNextSentences(recorded, [SAVE_QUESTION])).toBe(own);
   });
 });
 

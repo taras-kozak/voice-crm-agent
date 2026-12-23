@@ -39,6 +39,17 @@ export const SAVE_QUESTION = "Shall I create this contact?";
 
 /** The `action` that tells the page the contact is stored: a permission to save is used up then. */
 export const SAVED_ACTION = "Saved the contact";
+export const OPENED_FORM_ACTION = "Opened a new contact form";
+export const CLOSED_FORM_ACTION = "Closed the form without saving";
+export const FILLED_ACTION = "Filled";
+
+/** Whether the page shows a form that can be saved after this `action`. Most change nothing. */
+export function isFormOpenAfter(action: string, isOpen: boolean): boolean {
+  if (action === SAVED_ACTION || action === CLOSED_FORM_ACTION) {
+    return false;
+  }
+  return isOpen || action === OPENED_FORM_ACTION || action.startsWith(`${FILLED_ACTION} `);
+}
 
 export function isEmptyForm(form: ContactSnapshot): boolean {
   return (

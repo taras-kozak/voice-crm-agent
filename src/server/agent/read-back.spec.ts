@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { CONTACT_FIELDS, type ContactField, type ContactSnapshot } from "../crm/types.ts";
-import { changesSentence, isEmptyForm, readBackSentence, similarSentence } from "./read-back.ts";
+import {
+  changesSentence,
+  isEmptyForm,
+  isFormOpenAfter,
+  readBackSentence,
+  similarSentence,
+} from "./read-back.ts";
 
 function form(fields: Partial<Record<ContactField, string>>, accounts: string[] = []) {
   const empty = Object.fromEntries(CONTACT_FIELDS.map((field) => [field, ""])) as Record<
@@ -157,5 +163,18 @@ describe("readBackSentence", () => {
 
     expect(sentence).toMatch(/\w.*\.$/u);
     expect(sentence).not.toBe(readBackSentence(form({ lastName: "Kovalenko" })));
+  });
+});
+
+describe("isFormOpenAfter", () => {
+  it.each([
+    ["Opened a new contact form", false, true],
+    ["Filled first name", false, true],
+    ["Saved the contact", true, false],
+    ["Closed the form without saving", true, false],
+    ["Opened the record", false, false],
+    ["Linked the account Testenko Ltd", true, true],
+  ])("after %j with an open form: %j, tells %j", (action, isOpen, expected) => {
+    expect(isFormOpenAfter(action, isOpen)).toBe(expected);
   });
 });

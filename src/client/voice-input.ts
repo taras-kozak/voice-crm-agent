@@ -12,6 +12,7 @@ import {
   type AgentSpeech,
   userWords,
   userWordsRecorded,
+  withoutNextSentences,
 } from "./echo-guard.ts";
 import type { Speaker } from "./speaker.ts";
 import { alignTaken, countRecorded } from "./taken-words.ts";
@@ -189,7 +190,8 @@ export class VoiceInput {
   private waiting: ReturnType<typeof setInterval> | undefined;
   /** When the server last got words that permit a save. */
   private permittedAt = -Infinity;
-  private isFormOpen = false;
+  /** Whether there is a form to save: without one no words can be too late for a save. */
+  isFormOpen = false;
 
   constructor(deps: VoiceInputDeps) {
     this.deps = deps;
@@ -283,7 +285,9 @@ export class VoiceInput {
     if (isShortAnswer(turn.final) || isFull(turn)) {
       this.sendTurn(turn);
     } else {
-      this.holdAgent(turn);
+      if (!turn.isUnsure) {
+        this.holdAgent(turn);
+      }
       if (performance.now() - (this.deps.lastSound() ?? -Infinity) >= DRAFT_AFTER_MS) {
         this.prepareDraft(turn);
       }
@@ -473,8 +477,8 @@ export class VoiceInput {
       this.utteranceEnd = until;
     }
     this.outgoing.push(utterance);
-    if (recorded !== undefined) {
-      // A single word was not enough to stop the agent, but it can be a correction.
+    if (recorded !== undefined && !turn.isUnsure) {
+      // A single word can be a correction. Over the agent's voice its recording tells first.
       this.holdAgent(turn);
     }
     recorded
@@ -482,7 +486,8 @@ export class VoiceInput {
         if (better === undefined) {
           this.useHeard(utterance);
         } else if (utterance.words === undefined) {
-          utterance.words = join(utterance.lead, userWordsRecorded(better, utterance.heard, agent));
+          const text = turn.isUnsure ? withoutNextSentences(better, this.saidSince(agent)) : better;
+          utterance.words = join(utterance.lead, userWordsRecorded(text, utterance.heard, agent));
           utterance.isRecorded = true;
         }
         this.checkLate(utterance);
@@ -760,7 +765,6 @@ export class VoiceInput {
     return this.deps.lastSound() !== undefined && !this.isUnrecorded;
   }
 
-  /** Whether there is a form to save. Without one, no words can be too late for a save. */
   formOpen(isOpen: boolean): void {
     this.isFormOpen = isOpen;
     if (!isOpen) {
@@ -788,6 +792,16 @@ export class VoiceInput {
       turn.holdsAgent = true;
       this.holdSave();
     }
+  }
+
+  /** The sentences the agent began after that. */
+  private saidSince(agent: AgentSpeech): string[] {
+    const known = new Set([agent.speaking, ...agent.ended.map(({ text, whole }) => whole ?? text)]);
+    const { current } = this.deps.speaker;
+    return [
+      ...this.ended.map(({ whole }) => whole),
+      ...(current === undefined ? [] : [current]),
+    ].filter((sentence) => !known.has(sentence));
   }
 
   /** What the agent said, as seen when the words being recognized were first heard. */

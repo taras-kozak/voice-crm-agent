@@ -2050,6 +2050,143 @@ describe("Given a form the agent has just filled", () => {
     });
   });
 
+  describe("when they stop the agent before the rest is done, and then ask for the save", () => {
+    const account = toolUse("select_account", { say: SAY, name: "Testenko Ltd" });
+
+    async function stoppedThenAsked(
+      fields: Record<string, string>,
+      account: ReturnType<typeof toolUse>[],
+      options: CallOptions,
+      isReached: (crm: Crm) => boolean,
+    ) {
+      const model = new ScriptedModel(
+        calls(toolUse("fill_form", { say: SAY, fields }), ...account),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: REQUEST })),
+        replies("Let me finish it."),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model, options);
+      crm.page = "create";
+      crm.fieldMs = 50;
+      say("Create a contact for Olha Testenko");
+      await until(() => isReached(crm));
+      page.send({ type: "interrupt", spoken: "", approximate: false });
+      await wait(150);
+
+      say(REQUEST);
+      await requestNumber(3);
+      return crm;
+    }
+
+    it("then nothing is saved without the fields that were left out", async () => {
+      const fields = { firstName: "Olha", lastName: "Testenko", addressCity: "Odesa" };
+
+      const crm = await stoppedThenAsked(fields, [], {}, ({ actions }) =>
+        actions.includes("fillForm"),
+      );
+
+      expect(crm.form.fields.addressCity).toBe("");
+      expect(crm.actions).toEqual(["fillForm"]);
+    });
+
+    it("then nothing is saved without the account that was not begun", async () => {
+      const crm = await stoppedThenAsked({ firstName: "Olha" }, [account], {}, ({ actions }) =>
+        actions.includes("fillForm"),
+      );
+
+      expect(crm.actions).toEqual(["fillForm"]);
+    });
+
+    it("then nothing is saved without the account that waited for the agent's sentence", async () => {
+      const crm = await stoppedThenAsked(
+        { firstName: "Olha" },
+        [account],
+        { manualSpeech: true },
+        ({ form }) => form.fields.firstName === "Olha",
+      );
+
+      expect(crm.actions).toEqual(["fillForm"]);
+    });
+  });
+
+  describe("when it is the second contact, and the agent spoke of saving the first one", () => {
+    it("then the request for the second one saves it", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        replies("You can save the contact at any time."),
+        calls(toolUse("cancel_form", { say: SAY }), toolUse("open_contacts", { say: SAY })),
+        calls(toolUse("start_new_contact", { say: SAY })),
+        FILLED,
+        replies("Is there anything else?"),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Please save the contact" })),
+        replies("Saved."),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      await page.sentence(3);
+      say("Wait");
+      await requestNumber(2);
+      await page.sentence(4);
+      say("Leave it, make one for Olha Testenko");
+      await requestNumber(6);
+      await page.sentence(9);
+
+      say("Please save the contact");
+      await requestNumber(8);
+
+      expect(crm.saved).toHaveLength(1);
+    });
+  });
+
+  describe("when the account was removed from an empty form and the user asks for the save", () => {
+    it("then nothing is saved", async () => {
+      const model = new ScriptedModel(
+        calls(toolUse("clear_account", { say: SAY })),
+        replies("Is there anything else?"),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: REQUEST })),
+        replies("It is empty."),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model);
+      crm.page = "create";
+      say("Remove the account");
+      await requestNumber(2);
+      await page.sentence(3);
+
+      say(REQUEST);
+      await requestNumber(4);
+
+      expect(crm.actions).not.toContain("save");
+    });
+  });
+
+  describe("when the agent said the words of the request as it filled the form", () => {
+    it("then they can be its own voice, and nothing is saved", async () => {
+      const model = new ScriptedModel(
+        calls(
+          toolUse("fill_form", {
+            say: "I'll fill it in, then you can create the contact.",
+            fields: { firstName: "Olha", lastName: "Testenko" },
+          }),
+        ),
+        replies("Is there anything else?"),
+        calls(
+          toolUse("save_contact", { say: SAY, user_confirmation: "you can create the contact" }),
+        ),
+        replies("Shall I read it?"),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model);
+      crm.page = "create";
+      say("Create a contact for Olha Testenko");
+      await requestNumber(2);
+      await page.sentence(3);
+
+      say("You can create the contact please");
+      await requestNumber(4);
+
+      expect(crm.actions).not.toContain("save");
+    });
+  });
+
   describe.each([
     { said: "Create a contact for Olha Testenko and save it", quote: "save it", next: undefined },
     { said: "Create a contact for Olha Testenko", quote: "Yes", next: "Yes" },
