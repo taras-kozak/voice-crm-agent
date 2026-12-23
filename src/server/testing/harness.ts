@@ -1,5 +1,5 @@
 // Starts the real call server on a free port, with fakes at the edges only: the CRM browser,
-// the model APIs' key checks, and the agent's model. A test talks to it the way the
+// the model API's key check, and the agent's model. A test talks to it the way the
 // page does, through a real WebSocket.
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
@@ -10,7 +10,7 @@ import { WebSocket, type ClientOptions as SocketOptions } from "ws";
 
 import { createContactAgent, type AgentTiming } from "../agent/agent.ts";
 import type { Model } from "../agent/model.ts";
-import type { AgentContext, CallAgent, CreateAgent, VisitorKey } from "../call-agent.ts";
+import type { AgentContext, CallAgent, CreateAgent } from "../call-agent.ts";
 import { loadConfig, type Config } from "../config.ts";
 import type { CrmCall } from "../crm/call.ts";
 import { CallSlots, DailyBudget } from "../limits.ts";
@@ -25,6 +25,8 @@ import { InMemoryCrm } from "./in-memory-crm.ts";
 
 /** The origin the test page claims; the server under test allows exactly this one. */
 export const PAGE_ORIGIN = "http://page.test";
+/** The Gemini key of the server under test. */
+export const SERVER_KEY = "AIza-server-key-for-this-test-only";
 export const PAGE_HTML = "<!doctype html><title>test page</title>";
 const PAGE_SCRIPT = "export {};";
 /** A file next to the page's folder, which no request may reach. */
@@ -194,8 +196,9 @@ export interface TestServerOptions {
   environment?: Record<string, string>;
   /** Changes to the parsed config that the environment cannot express (short timers). */
   config?: Partial<Config>;
-  hasServerCredential?: boolean;
-  /** What the API it is for answers about a visitor's key. */
+  /** Whether the server has a Gemini key of its own (`SERVER_KEY`); it has one by default. */
+  hasServerKey?: boolean;
+  /** What the API answers about a key. */
   keyCheck?: (key: string, signal: AbortSignal) => KeyCheck | Promise<KeyCheck>;
   /** What the transcription model answers; without it, that nothing was said. */
   transcribe?: Transcribe;
@@ -362,10 +365,10 @@ export interface TestServer {
   crmCalls: FakeCrmCall[];
   /** Every agent the server created, in order (with the default recording agent). */
   agents: RecordingAgent[];
-  /** The keys that were checked, and the API each was sent to. */
-  keysChecked: VisitorKey[];
-  /** For each call on the real agent: the visitor's key its model was made with, if any. */
-  modelKeys: (VisitorKey | undefined)[];
+  /** The keys that were checked. */
+  keysChecked: string[];
+  /** For each call on the real agent: the key its model was made with. */
+  modelKeys: string[];
   /** Opens a WebSocket as the page would. Rejects with the HTTP status when refused. */
   connect: (origin?: string, socketOptions?: SocketOptions) => Promise<TestPage>;
   /** Everything the server logged, as one string, to search for values that must not be there. */
@@ -391,14 +394,18 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     publicDir = options.publicDir;
   }
   const config: Config = {
-    ...loadConfig({ ALLOWED_ORIGINS: PAGE_ORIGIN, ...options.environment }),
+    ...loadConfig({
+      ALLOWED_ORIGINS: PAGE_ORIGIN,
+      ...(options.hasServerKey === false ? {} : { GEMINI_API_KEY: SERVER_KEY }),
+      ...options.environment,
+    }),
     ...options.config,
   };
   const logs: LogLine[] = [];
   const crmCalls: FakeCrmCall[] = [];
   const agents: RecordingAgent[] = [];
-  const keysChecked: VisitorKey[] = [];
-  const modelKeys: (VisitorKey | undefined)[] = [];
+  const keysChecked: string[] = [];
+  const modelKeys: string[] = [];
   const pages: TestPage[] = [];
   const budget = new DailyBudget(config.dailyTokenBudget);
   if (options.budgetSpent === true) {
@@ -417,18 +424,16 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
           log,
           budget,
           timing: options.agentTiming,
-          modelFor: (visitorKey) => {
-            modelKeys.push(visitorKey);
+          modelFor: (key) => {
+            modelKeys.push(key);
             return model;
           },
         });
 
-  const keyCheckOf =
-    (provider: VisitorKey["provider"]): CheckKey =>
-    async (key, signal) => {
-      keysChecked.push({ provider, key });
-      return options.keyCheck?.(key, signal) ?? "ok";
-    };
+  const checkKey: CheckKey = async (key, signal) => {
+    keysChecked.push(key);
+    return options.keyCheck?.(key, signal) ?? "ok";
+  };
 
   const server = createCallServer({
     config,
@@ -441,11 +446,7 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     closeTimeoutMs: options.closeTimeoutMs,
     maxConnections: options.maxConnections,
     log,
-    claude: {
-      hasServerCredential: async () => options.hasServerCredential ?? true,
-      checkKey: keyCheckOf("claude"),
-    },
-    checkGeminiKey: keyCheckOf("gemini"),
+    checkKey,
     transcribe: options.transcribe ?? (async () => ""),
     openCrm: async () => {
       await options.crmLogin;

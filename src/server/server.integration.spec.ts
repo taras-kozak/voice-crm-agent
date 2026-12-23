@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { CreateAgent } from "./call-agent.ts";
 import { MAX_FRAME_BYTES, MAX_USER_TEXT, type ClientMessage } from "./protocol.ts";
 import {
+  SERVER_KEY,
   GOODBYE_ID,
   LINK_TO_OUTSIDE,
   OUTSIDE_SCRIPT,
@@ -20,8 +21,7 @@ import {
 } from "./testing/harness.ts";
 
 const ACCESS_CODE = "c0de-for-the-reviewers-2026";
-const VISITOR_KEY = "sk-ant-visitor-key-for-this-test-only";
-const GEMINI_KEY = "AIza-visitor-key-for-this-test-only";
+const VISITOR_KEY = "AIza-visitor-key-for-this-test-only";
 /** Not a key the schema lets through: it has a space inside. */
 const MALFORMED_KEY = VISITOR_KEY.replace("-key-", " key-");
 const VIDEO_URL = "https://video.example.org/demo";
@@ -920,10 +920,10 @@ describe("Given a local server without an access code", () => {
   });
 });
 
-describe("Given a server without a credential of its own", () => {
+describe("Given a server without a key of its own", () => {
   describe("when a page starts a call without a key", () => {
     it("then it is asked for the visitor's key and no browser is started", async () => {
-      const { connect, crmCalls } = await given({ hasServerCredential: false });
+      const { connect, crmCalls } = await given({ hasServerKey: false });
       const page = await connect();
 
       page.send({ type: "start_call" });
@@ -934,59 +934,32 @@ describe("Given a server without a credential of its own", () => {
     });
   });
 
-  describe("when a page starts a call with a key the Claude API accepts", () => {
-    it("then the call runs on that key, which appears in no log line and no message", async () => {
-      const { connect, agents, logText } = await given({ hasServerCredential: false });
+  describe("when a page starts a call with a key Google accepts", () => {
+    it("then the call runs on that key, and the log says whose key it is but nothing shows it", async () => {
+      const { connect, agents, keysChecked, logs, logText } = await given({ hasServerKey: false });
       const page = await connect();
 
       page.send({ type: "start_call", key: VISITOR_KEY });
 
       await page.next("call_started");
       await until(() => agents[0]?.started === true);
-      expect(agents[0]?.context.visitorKey).toEqual({ provider: "claude", key: VISITOR_KEY });
+      expect(keysChecked).toEqual([VISITOR_KEY]);
+      expect(agents[0]?.context).toMatchObject({ key: VISITOR_KEY, onVisitorKey: true });
+      expect(logs.find((line) => line.event === "call_started")?.fields["credential"]).toBe(
+        "visitor",
+      );
       expect(logText()).not.toContain(VISITOR_KEY);
       expect(JSON.stringify(page.messages)).not.toContain(VISITOR_KEY);
     });
   });
 
-  describe("when a page starts a call with a key for Gemini", () => {
-    it("then only Gemini is asked about the key, and the call runs on it there", async () => {
-      const { connect, agents, keysChecked, logText } = await given({ hasServerCredential: false });
-      const page = await connect();
-
-      page.send({ type: "start_call", key: GEMINI_KEY, provider: "gemini" });
-
-      await page.next("call_open");
-      const key = { provider: "gemini", key: GEMINI_KEY };
-      expect(keysChecked).toEqual([key]);
-      expect(agents[0]?.context.visitorKey).toEqual(key);
-      expect(logText()).not.toContain(GEMINI_KEY);
-    });
-  });
-
   describe.each([
-    { title: "a Claude key for Gemini", key: VISITOR_KEY, provider: "gemini" },
-    { title: "a Gemini key and no provider", key: GEMINI_KEY, provider: undefined },
-  ] as const)("when a page starts a call with $title", ({ key, provider }) => {
-    it("then the key is refused without being sent to the other provider", async () => {
-      const { connect, crmCalls, keysChecked } = await given({ hasServerCredential: false });
-      const page = await connect();
-
-      page.send({ type: "start_call", key, provider });
-
-      await page.next("key_rejected");
-      expect(keysChecked).toEqual([]);
-      expect(crmCalls).toHaveLength(0);
-    });
-  });
-
-  describe.each([
-    { title: "the Claude API refuses", check: "rejected", answer: "key_rejected" },
-    { title: "the Claude API cannot be asked about", check: "unreachable", answer: "error" },
+    { title: "Google refuses", check: "rejected", answer: "key_rejected" },
+    { title: "Google cannot be asked about", check: "unreachable", answer: "error" },
   ] as const)("when a page starts a call with a key $title", ({ check, answer }) => {
     it(`then the page gets only "${answer}", no browser starts, and the key is not logged`, async () => {
       const { connect, crmCalls, logText } = await given({
-        hasServerCredential: false,
+        hasServerKey: false,
         keyCheck: () => check,
       });
       const page = await connect();
@@ -1003,7 +976,7 @@ describe("Given a server without a credential of its own", () => {
   describe("when a page starts a call with a malformed key", () => {
     it("then the key is not checked, no browser starts, and the key is not logged", async () => {
       const { connect, crmCalls, keysChecked, logText } = await given({
-        hasServerCredential: false,
+        hasServerKey: false,
         keyCheck: () => "rejected",
       });
       const page = await connect();
@@ -1021,7 +994,7 @@ describe("Given a server without a credential of its own", () => {
     it("then the check is cancelled and no browser is started for it", async () => {
       // An API that answers only when the request is cancelled.
       const { connect, crmCalls, keysChecked, logs } = await given({
-        hasServerCredential: false,
+        hasServerKey: false,
         keyCheck: (_key, signal) =>
           new Promise<"unreachable">((resolve) => {
             signal.addEventListener("abort", () => {
@@ -1042,7 +1015,7 @@ describe("Given a server without a credential of its own", () => {
     it("then no browser is started even when the key turns out to be good", async () => {
       const answer = hold();
       const { connect, crmCalls, keysChecked, logs } = await given({
-        hasServerCredential: false,
+        hasServerKey: false,
         keyCheck: async () => {
           await answer.wait;
           return "ok" as const;
@@ -1063,23 +1036,17 @@ describe("Given a server without a credential of its own", () => {
 });
 
 describe("Given a server with a Gemini key of its own", () => {
-  const SERVER_KEY = "AIza-server-key-for-this-test-only";
-
   async function startCall(message: object, options: TestServerOptions = {}) {
-    const started = await given({
-      hasServerCredential: false,
-      environment: { GEMINI_API_KEY: SERVER_KEY },
-      ...options,
-    });
+    const started = await given(options);
     const page = await started.connect();
     page.send({ type: "start_call", ...message });
     return { ...started, page };
   }
 
   describe("when a page starts a call without a key", () => {
-    it("then the call runs on the server's key, with speech written down on it, and nothing shows the key", async () => {
+    it("then the call runs on the server's key, with speech written down on it, and the log says whose key it is but nothing shows it", async () => {
       const asked: string[] = [];
-      const { page, agents, logText } = await startCall(
+      const { page, agents, logs, logText } = await startCall(
         {},
         {
           transcribe: async (key) => {
@@ -1089,28 +1056,19 @@ describe("Given a server with a Gemini key of its own", () => {
         },
       );
 
-      expect((await page.next("call_open")).transcribes).toBe(true);
+      await page.next("call_open");
       page.sendRaw(Buffer.from([1, 0]));
       page.send({ type: "transcribe", id: "u1" });
       await page.next("transcribed");
 
       expect(asked).toEqual([SERVER_KEY]);
       // The day's budget counts the call: it is not on a visitor's key.
-      expect(agents[0]?.context.visitorKey).toBeUndefined();
+      expect(agents[0]?.context).toMatchObject({ key: SERVER_KEY, onVisitorKey: false });
+      expect(logs.find((line) => line.event === "call_started")?.fields["credential"]).toBe(
+        "server",
+      );
       expect(logText()).not.toContain(SERVER_KEY);
       expect(JSON.stringify(page.messages)).not.toContain(SERVER_KEY);
-    });
-  });
-
-  describe("when the server has a Claude credential too", () => {
-    it("then a call without a key runs on Gemini", async () => {
-      const { page, logs, keysChecked } = await startCall({}, { hasServerCredential: true });
-
-      expect((await page.next("call_open")).transcribes).toBe(true);
-
-      expect(keysChecked).toEqual([{ provider: "gemini", key: SERVER_KEY }]);
-      const started = logs.find((line) => line.event === "call_started");
-      expect(started?.fields).toMatchObject({ credential: "server", provider: "gemini" });
     });
   });
 
@@ -1142,21 +1100,20 @@ describe("Given a server with a Gemini key of its own", () => {
     });
 
     it("then a call on a visitor's key is not held back", async () => {
-      const visitor = { key: GEMINI_KEY, provider: "gemini" };
+      const visitor = { key: VISITOR_KEY };
 
       expect((await speakTwice(visitor)).asked).toBe(2);
     });
   });
 
-  describe("when a page brings a key for Claude", () => {
+  describe("when a page brings a key of its own", () => {
     it("then the call runs on that key alone", async () => {
       const { page, agents, keysChecked } = await startCall({ key: VISITOR_KEY });
 
-      expect((await page.next("call_open")).transcribes).toBe(false);
+      await page.next("call_open");
 
-      const key = { provider: "claude", key: VISITOR_KEY };
-      expect(keysChecked).toEqual([key]);
-      expect(agents[0]?.context.visitorKey).toEqual(key);
+      expect(keysChecked).toEqual([VISITOR_KEY]);
+      expect(agents[0]?.context).toMatchObject({ key: VISITOR_KEY, onVisitorKey: true });
     });
   });
 
@@ -1211,7 +1168,7 @@ describe("Given a server whose daily budget is spent", () => {
 
       await page.next("call_started");
       await until(() => agents[0]?.started === true);
-      expect(agents[0]?.context.visitorKey).toEqual({ provider: "claude", key: VISITOR_KEY });
+      expect(agents[0]?.context).toMatchObject({ key: VISITOR_KEY, onVisitorKey: true });
     });
   });
 });
@@ -1296,30 +1253,27 @@ describe("Given the page's files", () => {
   });
 });
 
-describe("Given a call on a visitor's Gemini key", () => {
+describe("Given a call on a visitor's key", () => {
   const SPOKEN = "Anna Testenko";
-  const KEYS = { claude: VISITOR_KEY, gemini: "AIza-visitor-key-for-this-test-only" };
   const PIECES = [Buffer.from([1, 0, 2, 0]), Buffer.from([3, 0])];
 
-  async function callOn(provider: "claude" | "gemini", options: TestServerOptions = {}) {
+  async function openCall(options: TestServerOptions = {}) {
     const started = await given(options);
     const page = await started.connect();
-    page.send({ type: "start_call", key: KEYS[provider], provider });
-    const { transcribes } = await page.next("call_open");
-    return { ...started, page, transcribes };
+    page.send({ type: "start_call", key: VISITOR_KEY });
+    await page.next("call_open");
+    return { ...started, page };
   }
 
   describe("when the page sends an utterance and asks for its text", () => {
     it("then it gets what the model wrote, and no log holds the words or the key", async () => {
       const asked: { key: string; pcm: Buffer }[] = [];
-      const { page, transcribes, logs, logText } = await callOn("gemini", {
+      const { page, logs, logText } = await openCall({
         transcribe: async (key, pcm) => {
           asked.push({ key, pcm });
           return SPOKEN;
         },
       });
-      expect(transcribes).toBe(true);
-
       for (const piece of PIECES) {
         page.sendRaw(piece);
         page.sendRaw(Buffer.alloc(0));
@@ -1331,16 +1285,16 @@ describe("Given a call on a visitor's Gemini key", () => {
         id: "u1",
         text: SPOKEN,
       });
-      expect(asked).toEqual([{ key: KEYS.gemini, pcm: Buffer.concat(PIECES) }]);
+      expect(asked).toEqual([{ key: VISITOR_KEY, pcm: Buffer.concat(PIECES) }]);
       expect(logs.some((line) => line.event === "speech_transcribed")).toBe(true);
       expect(logText()).not.toContain(SPOKEN);
-      expect(logText()).not.toContain(KEYS.gemini);
+      expect(logText()).not.toContain(VISITOR_KEY);
     });
   });
 
   describe("when the model fails", () => {
     it("then the page learns there is no text, and the call goes on", async () => {
-      const { page, agents, logs } = await callOn("gemini", {
+      const { page, agents, logs } = await openCall({
         transcribe: async () => {
           throw new Error("no");
         },
@@ -1359,7 +1313,7 @@ describe("Given a call on a visitor's Gemini key", () => {
   describe("when an utterance is longer than the limit", () => {
     it("then it is not sent to the model, and the next one is", async () => {
       const lengths: number[] = [];
-      const { page } = await callOn("gemini", {
+      const { page } = await openCall({
         transcribe: async (_key, pcm) => {
           lengths.push(pcm.length);
           return SPOKEN;
@@ -1382,7 +1336,7 @@ describe("Given a call on a visitor's Gemini key", () => {
   describe("when the page leaves while an utterance is being written down", () => {
     it("then the request is cancelled", async () => {
       const signals: AbortSignal[] = [];
-      const { page } = await callOn("gemini", {
+      const { page } = await openCall({
         transcribe: (_key, _pcm, signal) => {
           signals.push(signal);
           return new Promise(() => undefined);
@@ -1395,25 +1349,6 @@ describe("Given a call on a visitor's Gemini key", () => {
       page.close();
 
       await until(() => signals[0]?.aborted === true);
-    });
-  });
-
-  describe("when the key is for Claude instead", () => {
-    it("then the page is told not to record, and speech it sends goes nowhere", async () => {
-      let asked = 0;
-      const { page, transcribes } = await callOn("claude", {
-        transcribe: async () => {
-          asked += 1;
-          return SPOKEN;
-        },
-      });
-      expect(transcribes).toBe(false);
-
-      page.sendRaw(Buffer.concat(PIECES));
-      page.send({ type: "transcribe", id: "u1" });
-
-      expect(await page.next("transcribed")).toEqual({ type: "transcribed", id: "u1" });
-      expect(asked).toBe(0);
     });
   });
 });

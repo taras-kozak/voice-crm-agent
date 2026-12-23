@@ -5,10 +5,6 @@
 /** The access code's length: the configuration refuses a longer one, the page cannot send it. */
 export const MAX_ACCESS_CODE_LENGTH = 200;
 
-/** The model APIs a visitor may bring a key for. */
-export const MODEL_PROVIDERS = ["claude", "gemini"] as const;
-export type ModelProvider = (typeof MODEL_PROVIDERS)[number];
-
 /** A visitor's API key: printable characters only, no spaces. */
 export const VISITOR_KEY_RULE = {
   minLength: 20,
@@ -22,15 +18,4 @@ export function isWellFormedKey(key: string): boolean {
     key.length <= VISITOR_KEY_RULE.maxLength &&
     VISITOR_KEY_RULE.pattern.test(key)
   );
-}
-
-/**
- * Whose key this is by its first characters, or undefined when they do not tell. Google's older
- * keys start with `AIza`, the ones AI Studio makes since 2026 with `AQ.`.
- */
-export function providerOfKey(key: string): ModelProvider | undefined {
-  if (key.startsWith("sk-ant-")) {
-    return "claude";
-  }
-  return /^(AIza|AQ\.)/.test(key) ? "gemini" : undefined;
 }

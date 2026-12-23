@@ -82,17 +82,19 @@ Optional settings, set by hand:
 
 ```sh
 gh secret set GEMINI_API_KEY --env demo             # asks for the value
-gh secret set ANTHROPIC_API_KEY --env demo          # the same, for Claude
 gh variable set VIDEO_URL --env demo --body "https://…"
 gh variable set DAILY_TOKEN_BUDGET --env demo --body 2000000
 ```
 
-With neither key the server starts with no credential of its own, and every call needs the
-visitor's own key, for Claude or Gemini, entered on the page. With both, calls run on Gemini. Make
-the key for this demo alone and give it a spending limit at the provider: everyone who has the
+Without the key the server still starts, and every call needs the visitor's own key, entered on the
+page. Make the key for this demo alone and give it a spending limit at the provider: everyone who has the
 reviewers' link talks on it. A secret reaches the server with the next deploy: a push to `main`, or
 `gh workflow run deploy.yml`. On Gemini's free tier Google may read what is sent, and its terms ask
 for a paid key when people in the EEA, Switzerland or the UK use the demo.
+
+A demo that ran on `ANTHROPIC_API_KEY` needs `GEMINI_API_KEY` set before it deploys this version. The
+old secret is no longer read: without the new one the deploy still succeeds, and a call opens only on the
+visitor's own key. The old secret can be deleted.
 
 Because the environment accepts deploys from `main` only, a workflow on another branch cannot
 read its secrets.

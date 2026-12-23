@@ -16,10 +16,6 @@ const environmentSchema = z.object({
   ESPOCRM_URL: z.url().default("https://demo.us.espocrm.com/"),
   HOST: z.string().default("127.0.0.1"),
   PORT: integer(3000, 1, 65_535),
-  CLAUDE_MODEL: z.string().default("claude-opus-5-5"),
-  CLAUDE_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("low"),
-  // Adaptive thinking shares this limit with the reply; a turn that thinks past it is discarded.
-  CLAUDE_MAX_TOKENS: integer(16_000, 1024, 64_000),
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().default("gemini-3.5-flash-lite"),
   GEMINI_THINKING_LEVEL: z.enum(["minimal", "low", "medium", "high"]).default("minimal"),
@@ -45,10 +41,7 @@ export interface Config {
   espoUrl: string;
   host: string;
   port: number;
-  model: string;
-  effort: "low" | "medium" | "high" | "xhigh" | "max";
-  maxTokens: number;
-  /** The server's own key: calls without a visitor's key run on it, before any on Claude. */
+  /** The server's own key: calls without a visitor's key run on it. */
   geminiKey: string | undefined;
   geminiModel: string;
   geminiThinkingLevel: "minimal" | "low" | "medium" | "high";
@@ -135,9 +128,6 @@ export function loadConfig(environment: Record<string, string | undefined>): Con
     espoUrl: crmBase(values.ESPOCRM_URL),
     host: values.HOST,
     port: values.PORT,
-    model: values.CLAUDE_MODEL,
-    effort: values.CLAUDE_EFFORT,
-    maxTokens: values.CLAUDE_MAX_TOKENS,
     geminiKey: values.GEMINI_API_KEY,
     geminiModel: values.GEMINI_MODEL,
     geminiThinkingLevel: values.GEMINI_THINKING_LEVEL,

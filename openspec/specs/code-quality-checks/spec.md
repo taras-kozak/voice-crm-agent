@@ -72,5 +72,5 @@ Every check script SHALL pass on the repository before the agent change adds app
 
 #### Scenario: Running the default test suite without credentials
 
-- **WHEN** `pnpm test` runs with no `ANTHROPIC_API_KEY` and no network
+- **WHEN** `pnpm test` runs with no `GEMINI_API_KEY` and no network
 - **THEN** the suite completes, and no test is skipped for lack of credentials

@@ -4,7 +4,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { pageLocators as ids } from "../client/locators.ts";
 import { MICROPHONE } from "../client/messages.ts";
 import { OPENED_FORM_ACTION, similarSentence } from "../server/agent/read-back.ts";
-import { hold, startTestServer, until, type TestServer } from "../server/testing/harness.ts";
+import {
+  hold,
+  SERVER_KEY,
+  startTestServer,
+  until,
+  type TestServer,
+} from "../server/testing/harness.ts";
 import type { Transcribe } from "../server/transcriber.ts";
 import { buildPageAndBrowser, type BuiltPage } from "./page-harness.ts";
 import { RECOGNITION_STAND_IN, SPEECH_STAND_IN } from "./speech-stand-in.ts";
@@ -48,12 +54,12 @@ interface Asked {
 }
 
 /**
- * A call, on a Gemini key unless told otherwise, with a microphone that is quiet until the test makes a sound.
+ * A call on a visitor's key, with a microphone that is quiet until the test makes a sound.
  * `noise`: how loud the room is all the time, from 0 to 1.
  */
 async function callWith(
   transcribe: Transcribe,
-  { microphone = true, phone = false, noise = 0, geminiKey = true } = {},
+  { microphone = true, phone = false, noise = 0 } = {},
 ): Promise<{ page: Page; asked: Asked[]; texts: () => string[] }> {
   const asked: Asked[] = [];
   const started = await startTestServer({
@@ -94,11 +100,8 @@ async function callWith(
   `);
   const page = await context.newPage();
   await page.goto(`${started.address}/`);
-  if (geminiKey) {
-    await page.locator(`#${ids.ownKeyToggle}`).click();
-    await page.locator(`#${ids.providerGemini}`).check();
-    await page.locator(`#${ids.key}`).fill(GEMINI_KEY);
-  }
+  await page.locator(`#${ids.ownKeyToggle}`).click();
+  await page.locator(`#${ids.key}`).fill(GEMINI_KEY);
   await page.locator(`#${ids.startCall}`).click();
   await page.locator(`#${ids.interrupt}:enabled`).waitFor();
   await wait(SOME_AUDIO_MS);
@@ -202,7 +205,7 @@ afterEach(async () => {
   server = undefined;
 });
 
-describe("Given a call on a Gemini key in a desktop browser", () => {
+describe("Given a call in a desktop browser", () => {
   describe("when the browser mishears what the user says", () => {
     it("then the agent gets the text of the recording, and the transcript shows it", async () => {
       const { page, asked, texts } = await callWith(async () => RECORDED);
@@ -752,22 +755,25 @@ describe("Given a call on a Gemini key in a desktop browser", () => {
   });
 });
 
-describe("Given a call on a Gemini key that the user ended", () => {
+describe("Given a call on a visitor's key that the user ended", () => {
   describe("when the user speaks in a next call without the key", () => {
-    it("then the agent gets what the browser heard, and the page records nothing", async () => {
+    it("then the new call records with a track of its own, and its speech is written down on the server's key", async () => {
       const { page, asked } = await callWith(async () => RECORDED);
       await untilTracks(page, 1);
       await page.locator(`#${ids.endCall}`).click();
       await page.locator(`#${ids.startCall}`).click();
       await page.locator(`#${ids.interrupt}:enabled`).waitFor();
+      await untilListeningTo(page, 1);
+      await wait(SOME_AUDIO_MS);
 
+      await sound(page);
       await say(page, MISHEARD);
 
-      await until(() => server?.agents[1]?.received.includes(`user_text:${MISHEARD}`) === true);
+      await until(() => server?.agents[1]?.received.includes(`user_text:${RECORDED}`) === true);
       expect(
         await page.evaluate("window.microphoneTracks.map((track) => track.readyState)"),
       ).toEqual(["ended", "live"]);
-      expect(asked).toEqual([]);
+      expect(new Set(asked.map(({ key }) => key))).toEqual(new Set([SERVER_KEY]));
     });
   });
 });
@@ -775,7 +781,7 @@ describe("Given a call on a Gemini key that the user ended", () => {
 describe.each([
   { title: "a browser that gives no recording", options: { microphone: false } },
   { title: "a phone", options: { phone: true } },
-])("Given a call on a Gemini key in $title", ({ options }) => {
+])("Given a call in $title", ({ options }) => {
   describe("when the user speaks", () => {
     it("then the agent gets what the browser heard, and no recording is sent", async () => {
       const { page, asked, texts } = await callWith(async () => RECORDED, options);
@@ -785,25 +791,6 @@ describe.each([
       await until(() => texts().length === 1);
       expect(texts()).toEqual([MISHEARD]);
       expect(asked).toEqual([]);
-    });
-  });
-});
-
-describe("Given a call on the server's own key in a desktop browser", () => {
-  describe("when the user speaks", () => {
-    it("then the browser recognizes the sound without the computer's own, and no recording is sent", async () => {
-      const { page, asked, texts } = await callWith(async () => RECORDED, { geminiKey: false });
-
-      await sound(page);
-      await hear(page, MISHEARD);
-
-      await until(() => texts().length === 1);
-      expect(texts()).toEqual([MISHEARD]);
-      expect(asked).toEqual([]);
-      expect(await page.evaluate("window.cancellations")).toEqual(["all"]);
-      expect(
-        await page.evaluate("window.recognitionStandIn.track === window.microphoneTracks[0]"),
-      ).toBe(true);
     });
   });
 });

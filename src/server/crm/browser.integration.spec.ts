@@ -188,14 +188,7 @@ describe.runIf(process.platform === "linux")("Given a server with secrets of its
   describe("when it starts the browser", () => {
     it("then the browser gets the server's environment without them", async () => {
       const mark = "BROWSER_OF_THIS_TEST=yes";
-      const secrets = [
-        "ACCESS_CODE",
-        "ANTHROPIC_API_KEY",
-        "ANTHROPIC_AUTH_TOKEN",
-        "ANTHROPIC_CUSTOM_HEADERS",
-        "ANTHROPIC_IDENTITY_TOKEN",
-        "GEMINI_API_KEY",
-      ];
+      const secrets = ["ACCESS_CODE", "GEMINI_API_KEY"];
       vi.stubEnv("BROWSER_OF_THIS_TEST", "yes");
       for (const name of secrets) {
         vi.stubEnv(name, "a-secret-for-this-test-only");

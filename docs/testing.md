@@ -64,7 +64,7 @@ Only what lies outside the process is faked, and a fake is passed in, never patc
 
 | Edge                                 | Fake                                                        |
 | ------------------------------------ | ----------------------------------------------------------- |
-| The Claude API                       | A scripted model that answers each request from a list      |
+| The model                            | A scripted model that answers each request from a list      |
 | The Gemini API                       | A local HTTP server that streams prepared answers           |
 | The CRM in a browser                 | An in-memory CRM with the same interface as the real driver |
 | Time                                 | Vitest's fake timers                                        |
@@ -84,8 +84,8 @@ the driver against the public demo instead, and `pnpm check:agent` runs typed co
 through the real model. Neither runs in the hooks or in CI: one needs the network, the other
 costs tokens.
 
-The agent check needs a Claude credential (`ANTHROPIC_API_KEY` in `.env`, or `ant auth login`)
-and stops with a message when there is none. Its checks test two different things:
+The agent check needs a Gemini key (`GEMINI_API_KEY` in `.env`) and stops with a message when there
+is none. Its checks test two different things:
 
 - **The model.** The check sees every call of `save_contact` in the model's replies, refused by
   the Save gate or not: the agent must not try to save before the user's yes, on "Don't save it

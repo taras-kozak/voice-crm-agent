@@ -282,27 +282,22 @@ Text read from the CRM (account names, duplicate entries, search results, stored
 
 ### Requirement: Streaming tool loop
 
-Unless the call runs on a Gemini key, the agent SHALL call the Claude API with streaming, a tool definition for each driver action, adaptive thinking, the configured effort and a `max_tokens` limit, and SHALL run the tools a response requests, in order, before the next request. No tool SHALL start before its response has ended with `stop_reason: "tool_use"`. When the server-side fallback handed a response to another model partway through, the thinking and `tool_use` blocks before the last `fallback` block SHALL be left out: those tools do not run and the blocks are not sent back.
+The agent SHALL call the model with streaming and a tool definition for each driver action, and SHALL run the tools a response requests, in order, before the next request. No tool SHALL start before its response has ended as a complete one.
 
 #### Scenario: Tool turn
 
-- **WHEN** a response ends with `stop_reason: "tool_use"` and two `tool_use` blocks
-- **THEN** both tools run in order, and the next request carries one user message with exactly two `tool_result` blocks with matching ids
+- **WHEN** a complete response asks for two tools
+- **THEN** both tools run in order, and the next request carries one user message with exactly two results with matching ids
 
 #### Scenario: Refusal or truncation
 
-- **WHEN** a response ends with `stop_reason` `refusal` or `max_tokens`
+- **WHEN** the model refused, or a response was cut at the token limit
 - **THEN** no tool from that response runs, none of its `say` sentences is spoken, and the agent tells the user it could not finish that step
 
 #### Scenario: Reply without text or tools
 
-- **WHEN** a response ends its turn with no text and no `tool_use` block
+- **WHEN** a response ends its turn with no text and no tool
 - **THEN** the agent asks the user what to do next, and the empty reply is not added to the history
-
-#### Scenario: Model switch partway through a response
-
-- **WHEN** the server-side fallback handed a response to another model partway through, and the response holds a `tool_use` block before its `fallback` block and another one after it
-- **THEN** only the tool after the `fallback` block runs, the response is sent back without the first model's thinking and `tool_use` blocks, with the `fallback` block in its place, and the next user message holds one `tool_result`
 
 ### Requirement: Narrated actions
 
@@ -444,7 +439,7 @@ The agent SHALL cancel a save when the interruption arrives before the driver cl
 
 ### Requirement: Measured response time
 
-The agent SHALL log, for every turn that is not cut off by an interruption, the time from the server receiving the user's words to the start of the first request, to the first sentence sent for speech, and to the end of the turn. For every request to the model, one that failed or was stopped included, it SHALL log how it ended, how long it took and, on Gemini, how many times it was tried again and how many tokens the model spent on thinking, once the API reported them. The target is a median of 2 seconds or less from the server receiving the user's words to the first sentence sent for speech; the time speech recognition takes before that is not part of it.
+The agent SHALL log, for every turn that is not cut off by an interruption, the time from the server receiving the user's words to the start of the first request, to the first sentence sent for speech, and to the end of the turn. For every request to the model, one that failed or was stopped included, it SHALL log how it ended, how long it took, how many times it was tried again and how many tokens the model spent on thinking, once the API reported them. The target is a median of 2 seconds or less from the server receiving the user's words to the first sentence sent for speech; the time speech recognition takes before that is not part of it.
 
 #### Scenario: Timing in the agent check
 
@@ -453,7 +448,7 @@ The agent SHALL log, for every turn that is not cut off by an interruption, the 
 
 #### Scenario: Slow reply
 
-- **WHEN** a Gemini model was overloaded twice before it replied
+- **WHEN** the model was overloaded twice before it replied
 - **THEN** the log holds the time that request took, two new tries, and the tokens spent on thinking
 
 #### Scenario: No reply
@@ -461,9 +456,9 @@ The agent SHALL log, for every turn that is not cut off by an interruption, the 
 - **WHEN** a request to the model fails after its new tries, or the user speaks before it replied
 - **THEN** the log holds the time it took and the new tries, and says that it failed or was stopped
 
-### Requirement: The same loop on Gemini
+### Requirement: The loop on the Gemini API
 
-On a Gemini key, the visitor's or the server's, the agent SHALL run the same loop, instructions, tools and Save check on the Gemini API with streaming, the model from `GEMINI_MODEL`, the thinking level from `GEMINI_THINKING_LEVEL` ("minimal" unless set, since the user waits in silence while the model thinks) and a limit on output tokens. A reply SHALL go back in the next request with its parts unchanged, thought signatures included, and every tool result SHALL name the tool it answers. A reply that ended for any reason but `STOP`, or a conversation the API blocked, SHALL be discarded like a truncated one, and a stream that closed before a reason to finish arrived SHALL count as a failed request. A request the API could not take (408 or 5xx, or no connection) SHALL be tried again: up to three more times, after 0.5, 1.5 and 3 seconds, when the API answered so, and once in all when there was no connection. One refused for a spent quota SHALL NOT.
+On the call's key, the visitor's or the server's, the agent SHALL run its loop on the Gemini API with the model from `GEMINI_MODEL`, the thinking level from `GEMINI_THINKING_LEVEL` ("minimal" unless set, since the user waits in silence while the model thinks) and a limit on output tokens. A reply SHALL go back in the next request with its parts unchanged, thought signatures included, and every tool result SHALL name the tool it answers. A reply that ended for any reason but `STOP`, or a conversation the API blocked, SHALL be discarded like a truncated one, and a stream that closed before a reason to finish arrived SHALL count as a failed request. A request the API could not take (408 or 5xx, or no connection) SHALL be tried again: up to three more times, after 0.5, 1.5 and 3 seconds, when the API answered so, and once in all when there was no connection. One refused for a spent quota SHALL NOT.
 
 #### Scenario: Tool turn on Gemini
 
@@ -482,7 +477,7 @@ On a Gemini key, the visitor's or the server's, the agent SHALL run the same loo
 
 ### Requirement: A failed request says what helps
 
-When a request to the model fails, the agent SHALL say so in one short sentence that quotes nothing of the error, and SHALL listen again. On a visitor's key, for Claude or Gemini, the sentence SHALL tell a usage limit (429) from a refusal of the key or its account (400, 401, 402 or 403), and in both cases SHALL offer another key. For any other failure, for a request that Gemini reports as malformed (`INVALID_ARGUMENT` without a narrower reason, such as `API_KEY_INVALID`), and for every failure on the server's own credential, it SHALL ask the user to try again in a moment.
+When a request to the model fails, the agent SHALL say so in one short sentence that quotes nothing of the error, and SHALL listen again. On a visitor's key the sentence SHALL tell a usage limit (429) from a refusal of the key or its account (400, 401, 402 or 403), and in both cases SHALL offer another key. For any other failure, for a request that Gemini reports as malformed (`INVALID_ARGUMENT` without a narrower reason, such as `API_KEY_INVALID`), and for every failure on the server's own credential, it SHALL ask the user to try again in a moment.
 
 #### Scenario: Key without credit
 

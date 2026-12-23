@@ -1,7 +1,6 @@
 // The agent's tools: one per driver action, plus the read-back. Each input is described once,
 // as a zod schema; the definition sent to the model and the check before a tool runs both come
 // from it. The tool list is all the model can do in the CRM.
-import type { Anthropic } from "@anthropic-ai/sdk";
 import { z } from "zod";
 
 import { HIGHLIGHT_TARGETS, MAX_VALUE_LENGTH, RECORD_ID } from "../crm/types.ts";
@@ -118,13 +117,20 @@ export type ToolCall = {
   [Name in ToolName]: { name: Name; input: z.infer<(typeof toolSchemas)[Name]> };
 }[ToolName];
 
-function inputSchema(name: ToolName): Anthropic.Tool.InputSchema {
-  const { $schema: _dialect, ...schema } = z.toJSONSchema(toolSchemas[name]);
-  return { ...schema, type: "object" };
+interface ToolDefinition {
+  name: ToolName;
+  description: string;
+  /** JSON Schema. */
+  input_schema: Record<string, unknown>;
 }
 
-/** The tools as the Messages API takes them. */
-export const TOOL_DEFINITIONS: Anthropic.Tool[] = TOOL_NAMES.map((name) => ({
+function inputSchema(name: ToolName): Record<string, unknown> {
+  const { $schema: _dialect, ...schema } = z.toJSONSchema(toolSchemas[name]);
+  return schema;
+}
+
+/** What the model is told about each tool. */
+export const TOOL_DEFINITIONS: ToolDefinition[] = TOOL_NAMES.map((name) => ({
   name,
   description: DESCRIPTIONS[name],
   input_schema: inputSchema(name),

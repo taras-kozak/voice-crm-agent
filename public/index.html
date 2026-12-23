@@ -34,8 +34,8 @@
               there.
             </li>
             <li>
-              Speech recognition sends your audio to your browser's vendor, and to Google when the
-              agent runs on Gemini. What you say also goes to the model, Claude or Gemini.
+              Your audio goes to your browser's vendor and to Google, to be written down. What you
+              say also goes to Google's Gemini, the model behind the agent.
             </li>
             <li>Use <strong>invented contact details</strong> only. Headphones work best.</li>
           </ul>
@@ -60,40 +60,7 @@
           </div>
 
           <div id="key-panel" class="key" hidden>
-            <fieldset class="providers">
-              <legend>Model the agent runs on</legend>
-              <label
-                ><input
-                  id="provider-claude"
-                  type="radio"
-                  name="provider"
-                  autocomplete="off"
-                  aria-describedby="claude-notice"
-                  checked
-                />
-                Claude</label
-              >
-              <label
-                ><input
-                  id="provider-gemini"
-                  type="radio"
-                  name="provider"
-                  autocomplete="off"
-                  aria-describedby="gemini-notice"
-                />
-                Gemini</label
-              >
-            </fieldset>
-            <p id="claude-notice" class="hint">
-              Needs an account with API credit.
-              <a
-                href="https://platform.claude.com/settings/keys"
-                rel="noopener noreferrer"
-                target="_blank"
-                >Get a Claude key</a
-              >
-            </p>
-            <p id="gemini-notice" class="hint" hidden>
+            <p id="gemini-notice" class="hint">
               Google has a free tier. On it, Google may read what is sent and use it to improve its
               products, and its terms ask for a paid key in the EEA, Switzerland and the UK. In
               desktop Chrome or Edge, Google also gets recordings of what you say, to write it down.
@@ -102,14 +69,14 @@
                 >Get a Gemini key</a
               >
             </p>
-            <label for="model-key">Your API key</label>
+            <label for="model-key">Your Gemini API key</label>
             <input
               id="model-key"
               type="password"
               autocomplete="off"
               autocapitalize="off"
               spellcheck="false"
-              aria-describedby="start-message key-notice"
+              aria-describedby="start-message gemini-notice key-notice"
             />
             <p id="key-notice" class="hint">
               The key is sent to this server over HTTPS, used for this call only and not stored. Use

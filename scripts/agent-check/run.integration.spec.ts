@@ -161,8 +161,8 @@ async function runCheck({
   };
 
   const passed = await runAgentCheck({
-    config: { ...loadConfig({}), actionTimeoutMs: SEARCH_WINDOW_MS },
-    claude: { hasServerCredential: async () => true, checkKey: async () => "ok" },
+    config: { ...loadConfig({ GEMINI_API_KEY: "a-key" }), actionTimeoutMs: SEARCH_WINDOW_MS },
+    checkKey: async () => "ok",
     openCrm: async () => {
       if (crmDown) {
         return { ok: false, error: "The CRM did not open." };
@@ -399,7 +399,7 @@ describe.concurrent("Given the agent check", { timeout: 30_000 }, () => {
     });
   });
 
-  describe("when the Claude API refuses a request", () => {
+  describe("when the Gemini API refuses a request", () => {
     it("then the check fails, although the agent said something", async () => {
       const { passed, failed } = await runCheck({ script: { "filled in so far": [] } });
 

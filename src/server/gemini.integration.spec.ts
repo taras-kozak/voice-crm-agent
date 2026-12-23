@@ -5,7 +5,6 @@ import { text } from "node:stream/consumers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { geminiModel } from "./agent/gemini-model.ts";
-import { modelForCall } from "./agent/model-for.ts";
 import type { HistoryMessage } from "./agent/model.ts";
 import { SYSTEM_PROMPT } from "./agent/prompt.ts";
 import { TOOL_DEFINITIONS, TOOL_NAMES } from "./agent/tools.ts";
@@ -224,57 +223,6 @@ describe("Given the tools as Gemini gets them", () => {
   });
 });
 
-describe("Given one API address for each provider", () => {
-  describe.each([
-    {
-      provider: "gemini",
-      path: "/gemini/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse",
-    },
-    { provider: "claude", path: "/claude/v1/messages" },
-  ] as const)("when a call runs on a visitor's key for $provider", ({ provider, path }) => {
-    it("then its request goes there and nowhere else", async () => {
-      const { url, requests } = await givenApi({ status: 400, type: "INVALID_ARGUMENT" });
-      vi.stubEnv("ANTHROPIC_BASE_URL", `${url}/claude`);
-      const model = modelForCall(loadConfig({}), `${url}/gemini`)({ provider, key: KEY });
-
-      await outcomeOf(model.request([QUESTION]).reply);
-
-      expect(requests.map((request) => request.url)).toEqual([path]);
-    });
-  });
-});
-
-describe("Given a server with a Gemini key of its own", () => {
-  const SERVER_KEY = "AIza-server-key-for-this-test-only";
-
-  describe.each([
-    { title: "no key", visitor: undefined, used: SERVER_KEY },
-    { title: "a Gemini key", visitor: { provider: "gemini", key: KEY } as const, used: KEY },
-  ])("when a visitor brings $title", ({ visitor, used }) => {
-    it("then the call's requests carry the right key", async () => {
-      const { url, requests } = await givenApi({ chunks: [piece([{ text: "Hi" }], "STOP")] });
-      const modelFor = modelForCall(loadConfig({ GEMINI_API_KEY: SERVER_KEY }), url);
-
-      await modelFor(visitor).request([QUESTION]).reply;
-
-      expect(requests[0]?.headers["x-goog-api-key"]).toBe(used);
-    });
-  });
-
-  describe("when a visitor brings a Claude key", () => {
-    it("then the call's requests go to Claude with that key, never to Gemini", async () => {
-      const { url, requests } = await givenApi({ status: 400, type: "INVALID_ARGUMENT" });
-      vi.stubEnv("ANTHROPIC_BASE_URL", `${url}/claude`);
-      const modelFor = modelForCall(loadConfig({ GEMINI_API_KEY: SERVER_KEY }), `${url}/gemini`);
-
-      await outcomeOf(modelFor({ provider: "claude", key: KEY }).request([QUESTION]).reply);
-
-      expect(requests.map((request) => request.url)).toEqual(["/claude/v1/messages"]);
-      expect(requests[0]?.headers.authorization).toBe(`Bearer ${KEY}`);
-    });
-  });
-});
-
 describe("Given a call whose agent runs on Gemini", () => {
   describe("when the user speaks after a tool ran, and again after a request failed", () => {
     it("then the CRM moved, the user heard the reply, and every request keeps the turns in order", async () => {
@@ -291,7 +239,7 @@ describe("Given a call whose agent runs on Gemini", () => {
       server = await startTestServer({ model: modelAt(url) });
       const page = await server.connect();
       page.autoSpeak = true;
-      page.send({ type: "start_call", key: KEY, provider: "gemini" });
+      page.send({ type: "start_call", key: KEY });
       await page.sentence(1);
 
       page.send({ type: "user_text", text: "Create a contact" });
@@ -325,7 +273,7 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
     server = started;
     const page = await started.connect();
     page.autoSpeak = true;
-    page.send({ type: "start_call", key: KEY, provider: "gemini" });
+    page.send({ type: "start_call", key: KEY });
     await page.sentence(1);
     page.send({ type: "user_text", text: "Create a contact" });
     if (interruptWhen !== undefined) {
@@ -554,11 +502,19 @@ describe("Given a reply that does not end", () => {
     });
   });
 
-  describe("when the API closes the stream early", () => {
-    it("then the reply fails", async () => {
+  describe("when the API closes the stream early, and the agent then asks again", () => {
+    it("then the failed request still knows the tokens it used, and the next one starts from none", async () => {
       const { url } = await givenApi({ chunks: [started] });
+      const model = modelAt(url);
 
-      await expect(modelAt(url).request([QUESTION]).reply).rejects.toThrow();
+      const failed = model.request([QUESTION]);
+      await expect(failed.reply).rejects.toThrow();
+      const next = model.request([QUESTION]);
+      // Read before the next reply: it reports 12 too, and would hide a count both share.
+      const tokens = { failed: failed.tokensSoFar(), next: next.tokensSoFar() };
+      await expect(next.reply).rejects.toThrow();
+
+      expect(tokens).toEqual({ failed: 12, next: 0 });
     });
   });
 

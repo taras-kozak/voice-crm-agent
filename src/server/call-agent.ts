@@ -2,13 +2,6 @@
 // page's messages in; the agent answers through the port.
 import type { CrmDriver } from "./crm/types.ts";
 import type { EndReason } from "./protocol.ts";
-import type { ModelProvider } from "./start-call-limits.ts";
-
-/** An API key a call runs on, and the API it is for: the visitor's, or the server's own. */
-export interface VisitorKey {
-  readonly provider: ModelProvider;
-  readonly key: string;
-}
 
 /** What the agent may send to the page. */
 interface AgentPort {
@@ -22,8 +15,10 @@ export interface AgentContext {
   sessionId: string;
   driver: CrmDriver;
   port: AgentPort;
-  /** The visitor's own key for this call, when they brought one. */
-  visitorKey: VisitorKey | undefined;
+  /** The Gemini API key this call runs on. */
+  key: string;
+  /** The visitor brought that key, so its usage is not the server's to count. */
+  onVisitorKey: boolean;
   /** Asks the session to end the call, for a limit the agent watches (turns, budget). */
   requestEnd(reason: EndReason): void;
 }

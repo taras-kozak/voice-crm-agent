@@ -1,5 +1,5 @@
-// The edge between the agent and the Gemini API. The loop keeps the conversation in the shape
-// of the Claude Messages API; this file translates it to Gemini's on the way out and back.
+// The edge between the agent and the Gemini API. The loop keeps the conversation in blocks of its
+// own (`model.ts`); this file translates them to Gemini's parts on the way out and back.
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
@@ -143,7 +143,7 @@ function stopReasonOf(finishReason: string, content: readonly ContentBlock[]): s
   return content.some((block) => block.type === "tool_use") ? "tool_use" : "end_turn";
 }
 
-/** Streaming requests on the visitor's key. Tests point them elsewhere and wait less. */
+/** Streaming requests on the call's key. Tests point them elsewhere and wait less. */
 export function geminiModel(
   key: string,
   config: Config,

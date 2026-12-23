@@ -12,17 +12,10 @@ const MAX_REDIRECTS = 5;
 export const NAVBAR_CONTACTS = '#navbar a[href="#Contact"]';
 
 /**
- * What only the server and the Claude SDK read. Chromium would otherwise inherit them, and it opens
- * text written by strangers.
+ * What only the server reads. Chromium would otherwise inherit them, and it opens text written by
+ * strangers.
  */
-const SERVER_SECRETS = [
-  "ACCESS_CODE",
-  "ANTHROPIC_API_KEY",
-  "ANTHROPIC_AUTH_TOKEN",
-  "ANTHROPIC_CUSTOM_HEADERS",
-  "ANTHROPIC_IDENTITY_TOKEN",
-  "GEMINI_API_KEY",
-] as const;
+const SERVER_SECRETS = ["ACCESS_CODE", "GEMINI_API_KEY"] as const;
 
 interface CrmSession {
   context: BrowserContext;
