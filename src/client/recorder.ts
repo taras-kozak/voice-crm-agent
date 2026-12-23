@@ -1,5 +1,6 @@
-// Keeps the last seconds of the microphone, so an utterance can be cut out once the browser's
-// recognizer has noticed it. Nothing leaves the page from here.
+// Opens the microphone with the computer's own sound taken out of it, and keeps the last seconds,
+// so an utterance can be cut out once the browser's recognizer has noticed it. Nothing leaves the
+// page from here.
 import { MAX_UTTERANCE_MS, SAMPLE_RATE } from "../server/speech-audio.ts";
 
 const TAP_ADDRESS = "/build/audio-tap.js";
@@ -10,6 +11,15 @@ const LOWEST_SPEECH_LEVEL = 200;
 const HIGHEST_SPEECH_LEVEL = 600;
 /** A recording that began this much later than asked for lacks the first words. */
 const LATEST_START_MS = 1000;
+
+/**
+ * What to take out of the microphone, best first. The agent's voice is played by the system and not
+ * by the page, so only "all" removes it. On a Mac that needs the user's permission to record the
+ * system's sound: without it the browser ends the track, and the next one is tried.
+ */
+const ECHO_CANCELLATION = ["all", true] as const;
+
+type EchoCancellation = (typeof ECHO_CANCELLATION)[number];
 
 interface Piece {
   samples: Int16Array;
@@ -33,6 +43,8 @@ export function canRecord(scope: Navigator): boolean {
 }
 
 export class Recorder {
+  /** Another track took the place of one that ended, or none could be opened any more. */
+  private readonly trackChanged: () => void;
   private stream: MediaStream | undefined;
   private context: AudioContext | undefined;
   private pieces: Piece[] = [];
@@ -42,23 +54,75 @@ export class Recorder {
   /** Counts starts and stops: a start that a stop overtook releases what it opened. */
   private run = 0;
 
-  /** Never rejects: without a recording the browser's own text is used. */
-  async start(): Promise<void> {
+  constructor(trackChanged: () => void) {
+    this.trackChanged = trackChanged;
+  }
+
+  /** What the microphone hears without the computer's own sound; undefined when it is not open. */
+  get track(): MediaStreamTrack | undefined {
+    return this.stream?.getAudioTracks().find((track) => track.readyState === "live");
+  }
+
+  /** Never rejects: without a track the recognizer opens the microphone itself. */
+  async start(keepsSound: boolean): Promise<void> {
     this.stop();
+    await this.open(keepsSound, ECHO_CANCELLATION);
+  }
+
+  /** Releases the microphone and forgets what it heard. */
+  stop(): void {
+    this.run += 1;
+    this.close();
+  }
+
+  private async open(
+    keepsSound: boolean,
+    [echoCancellation, ...weaker]: readonly EchoCancellation[],
+  ): Promise<void> {
+    if (echoCancellation === undefined) {
+      return;
+    }
     const run = this.run;
+    let stream: MediaStream;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation, noiseSuppression: true, autoGainControl: true },
       });
-      if (run !== this.run) {
-        release(stream);
-        return;
+    } catch {
+      return;
+    }
+    if (run !== this.run) {
+      release(stream);
+      return;
+    }
+    this.stream = stream;
+    // Only the browser ends a track this way; `release` sends no event.
+    stream.getAudioTracks()[0]?.addEventListener("ended", () => {
+      if (this.stream === stream) {
+        this.reopen(keepsSound, weaker).catch(() => undefined);
       }
-      this.stream = stream;
+    });
+    if (keepsSound) {
+      await this.record(stream);
+    }
+  }
+
+  private async reopen(keepsSound: boolean, modes: readonly EchoCancellation[]): Promise<void> {
+    const run = this.run;
+    this.close();
+    await this.open(keepsSound, modes);
+    if (run === this.run) {
+      this.trackChanged();
+    }
+  }
+
+  /** Without a recording the browser's own text is used, so a failure here is none of the call. */
+  private async record(stream: MediaStream): Promise<void> {
+    try {
       const context = new AudioContext({ sampleRate: SAMPLE_RATE });
       this.context = context;
       await context.audioWorklet.addModule(TAP_ADDRESS);
-      if (run !== this.run) {
+      if (this.stream !== stream) {
         return;
       }
       const tap = new AudioWorkletNode(context, "audio-tap", { numberOfOutputs: 0 });
@@ -68,15 +132,11 @@ export class Recorder {
       tap.port.start();
       context.createMediaStreamSource(stream).connect(tap);
     } catch {
-      if (run === this.run) {
-        this.stop();
-      }
+      // The recognizer still listens to the stream.
     }
   }
 
-  /** Releases the microphone and forgets what it heard. */
-  stop(): void {
-    this.run += 1;
+  private close(): void {
     if (this.stream !== undefined) {
       release(this.stream);
     }

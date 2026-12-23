@@ -33,8 +33,12 @@ interface RunSaves {
 const saves: RunSaves = { ids: new Set(), unnamed: 0 };
 
 /** Saves, and keeps what the outcome says about a stored contact for the cleanup. */
-async function save(driver: EspoDriver, signal: AbortSignal): Promise<SaveOutcome> {
-  const outcome = await driver.save(signal);
+async function save(
+  driver: EspoDriver,
+  signal: AbortSignal,
+  known?: ReadonlySet<string>,
+): Promise<SaveOutcome> {
+  const outcome = await driver.save(signal, known);
   if (outcome.id !== undefined) {
     saves.ids.add(outcome.id);
   } else if (!outcome.ok && outcome.reason === "unknown") {
@@ -248,6 +252,13 @@ async function findAndMeetErrors(driver: EspoDriver, unique: string, id: string)
     await restore();
   }
   step(`with ${SLOW_LATENCY_MS} ms added to each request: duplicate, validation, leaving a form`);
+
+  unwrap(await driver.openContacts(never), "back to the list for a second contact");
+  unwrap(await driver.startNewContact(never), "a form like the first");
+  unwrap(await driver.fillForm({ firstName: "Hanna", lastName: unique }, never), "the same name");
+  const beside = await save(driver, never, new Set([id]));
+  check(beside.ok && beside.id !== id, `not saved beside the known one: ${JSON.stringify(beside)}`);
+  step("saved beside a contact the caller knows");
 
   unwrap(await driver.openContacts(never), "back to the list again");
   unwrap(await driver.startNewContact(never), "third form");

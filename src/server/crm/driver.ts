@@ -441,7 +441,7 @@ export class EspoDriver implements CrmDriver {
    * click is under way, a result that is not confirmed is `unknown`, never a plain failure: the
    * contact may be stored, and saving again could create it twice.
    */
-  async save(signal: AbortSignal): Promise<SaveOutcome> {
+  async save(signal: AbortSignal, known: ReadonlySet<string> = new Set()): Promise<SaveOutcome> {
     const wrongPage = this.requireCreateForm();
     if (wrongPage !== undefined) {
       return { ok: false, reason: "error", error: wrongPage.error };
@@ -460,7 +460,7 @@ export class EspoDriver implements CrmDriver {
     }
     try {
       await button.click();
-      return await this.afterClick(form);
+      return await this.afterClick(form, signal, known);
     } catch (error) {
       return {
         ok: false,
@@ -485,8 +485,20 @@ export class EspoDriver implements CrmDriver {
   }
 
   /** What the click on Save led to; a failure here leaves the save `unknown` (see `save`). */
-  private async afterClick(form: ContactSnapshot): Promise<SaveOutcome> {
-    const outcome = await this.saveOutcome();
+  private async afterClick(
+    form: ContactSnapshot,
+    signal: AbortSignal,
+    known: ReadonlySet<string>,
+  ): Promise<SaveOutcome> {
+    let outcome = await this.saveOutcome();
+    if (
+      outcome?.kind === "duplicate" &&
+      !signal.aborted &&
+      outcome.existing.every(({ id }) => known.has(id))
+    ) {
+      await this.saveAnyway();
+      outcome = await this.saveOutcome();
+    }
     if (outcome === undefined) {
       return {
         ok: false,
@@ -872,6 +884,13 @@ export class EspoDriver implements CrmDriver {
       };
     }
     return { ok: true, id, stored, differences: compareSnapshots(form, stored) };
+  }
+
+  /** Tells the duplicate dialog to create the contact beside the existing ones. */
+  private async saveAnyway(): Promise<void> {
+    const create = this.page.locator('.modal-dialog button[data-name="save"]');
+    await this.click(create);
+    await create.waitFor({ state: "hidden" });
   }
 
   /** The dialog stands before the record is created, so failing to close it is no `unknown`. */

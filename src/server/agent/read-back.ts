@@ -1,6 +1,12 @@
 // The sentence the user hears before a save. It is built here from the values the driver read
 // from the form, so the user confirms what the form holds and not what the model remembers.
-import { CONTACT_FIELDS, type ContactField, type ContactSnapshot } from "../crm/types.ts";
+import {
+  CONTACT_FIELDS,
+  type ContactField,
+  type ContactSnapshot,
+  type ContactSummary,
+} from "../crm/types.ts";
+import { cutText } from "./crm-text.ts";
 
 const SPOKEN_LABELS: Record<ContactField, string> = {
   firstName: "First name",
@@ -65,6 +71,19 @@ export function changesSentence(form: ContactSnapshot, heard: ContactSnapshot): 
   }
   const parts = changed.map(({ label, value }) => item(label, value === "" ? "now empty" : value));
   return `Here is what changed. ${parts.join(" ")}`;
+}
+
+/** The longest name or address of another contact that is said aloud: strangers write them. */
+const MAX_SPOKEN_LENGTH = 60;
+
+/** What the CRM warns about before a save; the save question follows it. */
+export function similarSentence(existing: readonly ContactSummary[]): string {
+  const [first, ...others] = existing;
+  const name = cutText(spoken(first?.name ?? ""), MAX_SPOKEN_LENGTH);
+  const email = cutText(spoken(first?.email ?? ""), MAX_SPOKEN_LENGTH);
+  const named = name === "" ? "a similar contact" : `a contact named ${name}`;
+  const more = others.length === 0 ? "" : `, and ${others.length} more like it`;
+  return `The CRM already has ${named}${email === "" ? "" : ` with the email ${email}`}${more}.`;
 }
 
 /** Empty fields are left out; an empty form is said to be empty. */

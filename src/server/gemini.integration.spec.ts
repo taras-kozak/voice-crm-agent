@@ -451,6 +451,20 @@ describe("Given an API that refuses a request", () => {
     });
   });
 
+  describe("when it stays overloaded for three tries", () => {
+    it("then the fourth gets the reply", async () => {
+      const overloaded = { status: 503, type: "UNAVAILABLE" };
+      const { url, requests } = await givenApi(overloaded, overloaded, overloaded, {
+        chunks: [piece([{ text: "Hi" }], "STOP")],
+      });
+
+      const reply = await modelAt(url).request([QUESTION]).reply;
+
+      expect(reply.stopReason).toBe("end_turn");
+      expect(requests).toHaveLength(4);
+    }, 15_000);
+  });
+
   describe("when the connection drops before an answer", () => {
     it("then the second try gets the reply", async () => {
       const { url, requests } = await givenApi(

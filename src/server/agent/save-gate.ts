@@ -14,6 +14,8 @@ export interface SaveGateState {
   begun: HeardReadBack | undefined;
   /** Every user message of the call, in the order received. */
   userMessages: string[];
+  /** The user knows that the CRM has a contact like this one, so "a new one" is this one. */
+  knowsSimilar: boolean;
   /**
    * True when the agent said nothing but the same values between the save question that ends the
    * heard read-back and the latest user message. The user may still have answered it in an earlier
@@ -79,6 +81,9 @@ const ANSWERS = [
   "i confirm",
   "i agree",
   "agreed",
+  "approved",
+  "i approve",
+  "i approve it",
   "its good",
   "it is correct",
   "it looks good",
@@ -280,12 +285,20 @@ const FILLER = /^(?:u+m+|uh|hm+)$/;
 const EXCLAMATION = /^(?:oh|ah|well)$/;
 const PLAIN_YES = /^(?:yes|yeah|yep|yup|sure)$/;
 
+/** What the recognizer makes of the words of an answer. */
+const HEARD_AS: Partial<Record<string, string>> = {
+  ok: "okay",
+  contacts: "contact",
+  contract: "contact",
+  contracts: "contact",
+};
+
 /** The words as the lists of phrases write them; the recognizer spells "okay" in several ways. */
 function plainWords(text: string): string[] {
   return wordsOf(text.replaceAll(SPELLED_OK, "ok").replaceAll(UH_UH, "no"))
     .filter((word) => !FILLER.test(word))
     .filter((word, index, all) => !EXCLAMATION.test(word) || !PLAIN_YES.test(all[index + 1] ?? ""))
-    .map((word) => (word === "ok" ? "okay" : word.replaceAll("'", "")));
+    .map((word) => HEARD_AS[word] ?? word.replaceAll("'", ""));
 }
 
 /**
@@ -382,6 +395,11 @@ function isOwnRequest(message: string, agentSentences: readonly string[]): boole
   const saidByAgent = [...REQUESTS, ...WEAK_REQUESTS]
     .map(plainWords)
     .filter((phrase) => containsSequence(words, phrase))
+    // "You can create the contact" is the user's, though the agent said "create" before.
+    .filter(
+      (phrase, _, all) =>
+        !all.some((other) => other.length > phrase.length && containsSequence(other, phrase)),
+    )
     .some((phrase) => others.some((sentence) => containsSequence(sentence, phrase)));
   return (
     !saidByAgent &&
@@ -392,6 +410,9 @@ function isOwnRequest(message: string, agentSentences: readonly string[]): boole
     )
   );
 }
+
+/** Said about the CRM's warning, "a new one" is the contact on the form. */
+const ANOTHER_ONE = /\b(?:(?:a|the) )?(?:another|new|second|separate) (?:contact|one)\b/gi;
 
 function refuse(reason: RefusalReason): SaveDecision {
   return { allowed: false, reason, message: MESSAGES[reason] };
@@ -416,8 +437,10 @@ function refuse(reason: RefusalReason): SaveDecision {
  *    or a piece of the question, returned by the microphone.
  *    A bare "yes" to another question, or an "okay" after a "no", is not permission to save.
  */
-export function checkSave(state: SaveGateState, quote: string): SaveDecision {
-  const { userMessages } = state;
+export function checkSave(state: SaveGateState, saidByUser: string): SaveDecision {
+  const said = (text: string) => (state.knowsSimilar ? text.replaceAll(ANOTHER_ONE, "it") : text);
+  const userMessages = state.userMessages.map(said);
+  const quote = said(saidByUser);
   const isCurrent = (readBack: HeardReadBack | undefined) =>
     readBack?.formVersion === state.formVersion;
   const heard = isCurrent(state.readBack) ? state.readBack : undefined;

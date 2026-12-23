@@ -5,7 +5,7 @@
 // note in the next user message says what they heard instead.
 import type { AgentContext, CallAgent, CreateAgent } from "../call-agent.ts";
 import type { Config } from "../config.ts";
-import type { ContactSnapshot, SaveOutcome } from "../crm/types.ts";
+import type { ContactSnapshot, ContactSummary, SaveOutcome } from "../crm/types.ts";
 import type { DailyBudget } from "../limits.ts";
 import type { Logger } from "../log.ts";
 import { describeApiError } from "../model-api.ts";
@@ -21,7 +21,13 @@ import {
   type ModelReply,
   type ModelRequest,
 } from "./model.ts";
-import { changesSentence, isEmptyForm, readBackSentence, SAVE_QUESTION } from "./read-back.ts";
+import {
+  changesSentence,
+  isEmptyForm,
+  readBackSentence,
+  SAVE_QUESTION,
+  similarSentence,
+} from "./read-back.ts";
 import { checkSave, permits, type SaveGateState } from "./save-gate.ts";
 import { heardNothingOf, SpeechTrack, type Sentence } from "./speech.ts";
 import {
@@ -109,6 +115,9 @@ const FORM_ACTIONS: ReadonlySet<ToolCall["name"]> = new Set<ToolCall["name"]>([
   "clear_account",
   "cancel_form",
 ]);
+
+/** Tools that can end with the save question, which the user answers next. */
+const ASKING_TOOLS: ReadonlySet<string> = new Set<ToolCall["name"]>(["read_back", "save_contact"]);
 
 const LIMIT_SENTENCES: Partial<Record<EndReason, string>> = {
   idle: "I haven't heard anything for a while, so I'm ending the call.",
@@ -237,6 +246,7 @@ class ContactAgent implements CallAgent {
     userMessages: [],
     answersSaveQuestion: false,
     agentSentences: [],
+    knowsSimilar: false,
   };
   /** Every sentence of the call sent for speech, in order. */
   private readonly said: string[] = [];
@@ -249,6 +259,8 @@ class ContactAgent implements CallAgent {
   private reading: Sentence | undefined;
   /** The last time the form was read aloud. */
   private lastReading: Reading | undefined;
+  /** The ids of the contacts like this one that the user has been told about. */
+  private readonly knownSimilar = new Set<string>();
   /** The question whether to save, asked last. */
   private saveQuestion: Sentence | undefined;
   /** How many messages the user had sent when it was asked. */
@@ -711,7 +723,7 @@ class ContactAgent implements CallAgent {
       if (
         asked !== undefined &&
         this.speech.lastSaid === asked &&
-        uses.at(-1)?.name === "read_back"
+        ASKING_TOOLS.has(uses.at(-1)?.name ?? "")
       ) {
         // The user has a question to answer: the results go to the model with that answer.
         this.phase = "speaking";
@@ -916,6 +928,8 @@ class ContactAgent implements CallAgent {
       if (call.name === "start_new_contact" || call.name === "cancel_form") {
         // What the user heard was about the contact they leave.
         this.heardForm = undefined;
+        this.knownSimilar.clear();
+        this.gate.knowsSimilar = false;
       }
     }
     const outcome = await this.act(call, signal);
@@ -1144,14 +1158,44 @@ class ContactAgent implements CallAgent {
         session: this.context.sessionId,
         ...(outcome.id === undefined ? {} : { id: outcome.id }),
       });
+    } else if (outcome.reason === "duplicate") {
+      return describeSave(outcome, await this.askAboutSimilar(outcome.existing ?? [], signal));
     }
     return describeSave(outcome);
+  }
+
+  /** Whether the user was told that the CRM has contacts like this one, and asked what to do. */
+  private async askAboutSimilar(
+    existing: readonly ContactSummary[],
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    await this.previousSentenceEnded(signal);
+    if (existing.length === 0 || signal.aborted) {
+      return false;
+    }
+    const told = this.say(similarSentence(existing));
+    this.reading = told;
+    await this.previousSentenceEnded(signal);
+    this.reading = undefined;
+    if (heardNothingOf(told)) {
+      return false;
+    }
+    // Cut off by "yes, create it": the user knows, and must not be told again.
+    for (const { id } of existing) {
+      this.knownSimilar.add(id);
+    }
+    this.gate.knowsSimilar = true;
+    if (signal.aborted) {
+      return false;
+    }
+    this.askAgain();
+    return true;
   }
 
   /** A save that throws may have clicked already, so its outcome is not known. */
   private async clickSave(signal: AbortSignal): Promise<SaveOutcome> {
     try {
-      return await this.context.driver.save(signal);
+      return await this.context.driver.save(signal, this.knownSimilar);
     } catch (error) {
       this.deps.log("tool_failed", {
         session: this.context.sessionId,

@@ -11,6 +11,7 @@ function afterReadBack(...said: string[]): SaveGateState {
     begun: undefined,
     userMessages: ["Create a contact called Anna Kovalenko", ...said],
     answersSaveQuestion: true,
+    knowsSimilar: false,
     agentSentences: ["Hi!", "Here is what the form holds. Last name: Testenko.", SAVE_QUESTION],
   };
 }
@@ -109,6 +110,7 @@ describe("checkSave", () => {
       begun: undefined,
       userMessages: ["Create a contact", "Save it"],
       answersSaveQuestion: false,
+      knowsSimilar: false,
       agentSentences: [],
     };
 
@@ -346,6 +348,9 @@ describe("checkSave", () => {
       "Please create it",
       "Create it now",
       "Can you save it",
+      "Yes, this is correct. Please create the contacts.",
+      "the contract, please. I approve you create the contract.",
+      "Create it anyway",
       "Can you please create the contact?",
       "I want you to create a contact",
       "Save it",
@@ -451,6 +456,25 @@ describe("checkSave", () => {
 
       expect(reasonFor({ ...state, readBack }, said)).not.toBe("allowed");
     });
+
+    it("allows a request that shares only a word with what the agent asked", () => {
+      const said = "Yeah, now you can create the contact.";
+      const state = overValues(said);
+      const agentSentences = [
+        ...state.agentSentences,
+        "Would you like me to open that record or create a new one?",
+      ];
+
+      expect(reasonFor({ ...state, agentSentences }, said)).toBe("allowed");
+    });
+
+    it.each(["Yes, create a new one", "Create a new contact anyway", "Please create another one"])(
+      "allows %j only when the user knows of a similar contact",
+      (said) => {
+        expect(reasonFor(overValues(said), said)).toBe("not_a_confirmation");
+        expect(reasonFor({ ...overValues(said), knowsSimilar: true }, said)).toBe("allowed");
+      },
+    );
 
     it("refuses a request the agent itself has just said", () => {
       const said = "Please create the contact";

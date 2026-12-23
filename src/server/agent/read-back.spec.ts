@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { CONTACT_FIELDS, type ContactField, type ContactSnapshot } from "../crm/types.ts";
-import { changesSentence, isEmptyForm, readBackSentence } from "./read-back.ts";
+import { changesSentence, isEmptyForm, readBackSentence, similarSentence } from "./read-back.ts";
 
 function form(fields: Partial<Record<ContactField, string>>, accounts: string[] = []) {
   const empty = Object.fromEntries(CONTACT_FIELDS.map((field) => [field, ""])) as Record<
@@ -53,6 +53,24 @@ describe("changesSentence", () => {
     expect(changesSentence(now, form({ firstName: "Anna", lastName: "Kovalenko" }))).toBe(
       undefined,
     );
+  });
+});
+
+describe("similarSentence", () => {
+  const anna = { id: "c1", name: "Anna Testenko", account: "", email: "anna@example.com" };
+
+  it("names the first contact, its email, and how many more there are", () => {
+    const sentence = similarSentence([anna, { ...anna, id: "c2" }, { ...anna, id: "c3" }]);
+
+    expect(sentence).toContain("Anna Testenko");
+    expect(sentence).toContain("anna@example.com");
+    expect(sentence).toContain("2 more");
+  });
+
+  it("does not read out a long text a stranger wrote as a name", () => {
+    const sentence = similarSentence([{ ...anna, name: "Buy now ".repeat(100), email: "" }]);
+
+    expect(sentence.length).toBeLessThan(120);
   });
 });
 

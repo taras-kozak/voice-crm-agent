@@ -323,6 +323,7 @@ describe("when one result holds the agent's voice and the user's", () => {
         begun: undefined,
         userMessages: [sent],
         answersSaveQuestion: true,
+        knowsSimilar: false,
         agentSentences: [READ_BACK, SAVE_QUESTION],
       },
       sent,

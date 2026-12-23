@@ -57,7 +57,10 @@ async function openPage(
   });
   server = started;
   context = await built.browser.newContext({ viewport: { width: 1440, height: 900 } });
-  await context.addInitScript(SPEECH_STAND_IN + recognition);
+  // The recognizer opens the microphone itself then, as in a browser that gives the page none.
+  await context.addInitScript(`${SPEECH_STAND_IN}${recognition}
+    navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error());
+  `);
   const page = await context.newPage();
   await page.goto(`${started.address}/`);
   if (start) {

@@ -1535,16 +1535,106 @@ describe("Given a form that was read back to the user", () => {
     });
   });
 
-  describe("when the CRM turns the save down as a duplicate and the model tries again", () => {
+  describe("when the CRM already has a contact like this one", () => {
+    const saves = (quote: string) =>
+      calls(toolUse("save_contact", { say: SAY, user_confirmation: quote }));
+
+    /** The user agreed to the read-back, and the server told them of the other contact. */
+    async function givenTold(...replies: ConstructorParameters<typeof ScriptedModel>) {
+      const model = new ScriptedModel(calls(toolUse("read_back", {})), saves("Yes"), ...replies);
+      const call = await openCall(model);
+      withAnnaOnTheForm(call.crm);
+      call.crm.saved.push({
+        id: "c0000000000000009",
+        contact: structuredClone(call.crm.form),
+      });
+      call.say("That's everything");
+      await call.page.sentence(3);
+      await wait(10);
+      call.say("Yes");
+      // The save's own sentence, what the CRM has, and the question.
+      const told = await call.page.sentence(5);
+      const question = await call.page.sentence(6);
+      await wait(10);
+      return { ...call, model, told, question };
+    }
+
+    it("then the server says which one, asks, and saves nothing yet", async () => {
+      const { crm, model, told, question } = await givenTold();
+
+      expect(told.text).toContain(ANNA.lastName);
+      expect(question.text).toBe(SAVE_QUESTION);
+      expect(crm.saved).toHaveLength(1);
+      expect(model.requests).toHaveLength(2);
+    });
+
+    it.each(["Yes", "Yes, create a new one anyway", "Now you can create the contact."])(
+      "then %j creates it beside the other one",
+      async (answer) => {
+        const { crm, say, requestNumber } = await givenTold(
+          saves(answer),
+          replies("Saved. Shall I open it?"),
+        );
+
+        say(answer);
+        await requestNumber(4);
+
+        expect(crm.saved).toHaveLength(2);
+      },
+    );
+
+    it("then a detail the user changes does not bring the same warning back", async () => {
+      const { crm, say, requestNumber } = await givenTold(
+        calls(
+          toolUse("fill_form", { say: SAY, fields: { emailAddress: "anna.testenko@example.com" } }),
+        ),
+        replies("Done."),
+        saves("Now you can create the contact."),
+        replies("Saved."),
+      );
+      say("Change the email to anna.testenko@example.com");
+      await requestNumber(4);
+      await wait(20);
+
+      say("Now you can create the contact.");
+      await requestNumber(6);
+
+      expect(crm.saved).toHaveLength(2);
+    });
+
+    it("then another new contact with that name is warned about again", async () => {
+      const { crm, say, requestNumber } = await givenTold(
+        calls(
+          toolUse("cancel_form", { say: SAY }),
+          toolUse("start_new_contact", { say: SAY }),
+          toolUse("fill_form", {
+            say: SAY,
+            fields: { firstName: ANNA.firstName, lastName: ANNA.lastName },
+          }),
+        ),
+        replies("Done."),
+        saves("Please create the contact"),
+      );
+      say("Start again with the same name");
+      await requestNumber(4);
+      await wait(20);
+
+      say("Please create the contact");
+      await until(() => crm.actions.filter((action) => action === "save").length === 2);
+      await wait(20);
+
+      expect(crm.saved).toHaveLength(1);
+    });
+
     it("then the same 'Yes' does not click Save twice", async () => {
-      const save = () => calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes" }));
       const model = new ScriptedModel(
         calls(toolUse("read_back", {})),
-        save(),
-        save(),
-        replies("A contact like this exists. What should I do?"),
+        calls(
+          toolUse("save_contact", { say: SAY, user_confirmation: "Yes" }),
+          toolUse("save_contact", { say: SAY, user_confirmation: "Yes" }),
+        ),
       );
-      const { crm, say, requestNumber, page } = await openCall(model);
+      const { crm, say, page } = await openCall(model);
       withAnnaOnTheForm(crm);
       crm.saved.push({ id: "c0000000000000009", contact: structuredClone(crm.form) });
       say("That's everything");
@@ -1552,7 +1642,8 @@ describe("Given a form that was read back to the user", () => {
       await wait(10);
 
       say("Yes");
-      await requestNumber(4);
+      await page.sentence(6);
+      await wait(20);
 
       expect(crm.actions.filter((action) => action === "save")).toHaveLength(1);
     });

@@ -61,8 +61,10 @@ async function callWith(
     ${microphone ? MICROPHONE_STAND_IN : "navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error());"}
     window.microphoneDelayMs = 0;
     window.microphoneTracks = [];
+    window.cancellations = [];
     const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     navigator.mediaDevices.getUserMedia = async (options) => {
+      window.cancellations.push(options.audio.echoCancellation);
       await new Promise((resolve) => { setTimeout(resolve, window.microphoneDelayMs); });
       const stream = await open(options);
       window.microphoneTracks.push(...stream.getTracks());
@@ -327,7 +329,60 @@ describe("Given a call on a Gemini key in a desktop browser", () => {
     });
   });
 
-  describe("when the user turns the microphone off, on and speaks before it records", () => {
+  describe("when the microphone is on", () => {
+    it("then the browser recognizes the sound without the computer's own", async () => {
+      const { page } = await callWith(async () => RECORDED);
+
+      expect(await page.evaluate("window.cancellations")).toEqual(["all"]);
+      expect(
+        await page.evaluate("window.recognitionStandIn.track === window.microphoneTracks[0]"),
+      ).toBe(true);
+    });
+  });
+
+  describe("when the system does not let the browser take its sound out", () => {
+    it("then the microphone opens in the plain way, and the user is heard through it", async () => {
+      const { page, texts } = await callWith(async () => RECORDED);
+
+      await page.evaluate(`{
+        const [track] = window.microphoneTracks;
+        track.stop();
+        track.dispatchEvent(new Event("ended"));
+      }`);
+      await pageUntil(
+        page,
+        "window.recognitionStandIn.state.running && window.recognitionStandIn.track === window.microphoneTracks[1]",
+      );
+      await hear(page, "create a contact");
+      await until(() => texts().length === 1);
+
+      expect(await page.evaluate("window.cancellations")).toEqual(["all", true]);
+    });
+
+    it("then the recognizer opens the microphone itself when that ends too", async () => {
+      const { page, texts } = await callWith(async () => RECORDED);
+      const end = (index: number) =>
+        page.evaluate(`{
+          const track = window.microphoneTracks[${String(index)}];
+          track.stop();
+          track.dispatchEvent(new Event("ended"));
+        }`);
+      await end(0);
+      await untilTracks(page, 1);
+
+      await end(1);
+      await pageUntil(
+        page,
+        "window.recognitionStandIn.state.running && window.recognitionStandIn.track === undefined",
+      );
+      await hear(page, "create a contact");
+      await until(() => texts().length === 1);
+
+      expect(texts()).toEqual(["create a contact"]);
+    });
+  });
+
+  describe("when the user turns the microphone off, on and speaks as soon as it opens", () => {
     it("then the agent gets all the browser heard, and the old microphone is released", async () => {
       const { page, asked, texts } = await callWith(async () => "Testenko.");
       const button = page.locator(`#${ids.microphone}`);
@@ -335,11 +390,8 @@ describe("Given a call on a Gemini key in a desktop browser", () => {
       await button.click();
       await untilTracks(page, 0);
       await button.click();
-      await hear(page, "the last name", "interim");
       await untilTracks(page, 1);
-      await new Promise((resolve) => {
-        setTimeout(resolve, 400);
-      });
+      await pageUntil(page, "window.recognitionStandIn.state.running");
 
       await hear(page, "the last name is Testenko");
 

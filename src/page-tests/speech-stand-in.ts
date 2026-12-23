@@ -153,7 +153,8 @@ export const RECOGNITION_STAND_IN = `
       this.onerror = null;
       this.onend = null;
     }
-    start() {
+    start(track) {
+      window.recognitionStandIn.track = track;
       results = [];
       state.starts += 1;
       if (state.blocked) {
