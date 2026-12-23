@@ -326,13 +326,13 @@ export class VoiceInput {
   sendTyped(text: string): void {
     this.sendNow();
     this.deps.transcript.add("user", text);
-    this.sendText(text);
+    this.sendText(text, true);
   }
 
-  private sendText(text: string): void {
+  private sendText(text: string, typed = false): void {
     // After another message the server no longer saves on the words before it.
     this.permittedAt = this.allowsSave(text) ? performance.now() : -Infinity;
-    this.deps.send({ type: "user_text", text });
+    this.deps.send({ type: "user_text", text, ...(typed ? { typed } : {}) });
   }
 
   /**

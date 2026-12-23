@@ -415,7 +415,7 @@ function echoStart(words: string[], said: string[]): number {
  * name Shevchenko" corrects a read-back and stays whole. After a sentence has ended, its echo is
  * cut only when it holds most of the sentence, as a late echo does. Nothing is cut when that would
  * leave only permission to save and the part before it is not the agent's sentence word for word:
- * it can hold the user's "never mind", and the Save check has to see it.
+ * it can hold the user's "never mind", and the model has to see it.
  */
 export function userWords(result: string, agent: AgentSpeech): string {
   const whole = isEcho(result, agent) ? "" : result;

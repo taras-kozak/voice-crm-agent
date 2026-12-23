@@ -127,7 +127,7 @@ The server SHALL decide in code what does not depend on meaning. `save_contact` 
 #### Scenario: Confirmation older than a correction
 
 - **WHEN** the user said "Yes, save it", the model then changed the first name, and calls `save_contact` with that quote
-- **THEN** the save does not run, and the `tool_result` says that the user does not know what the form holds now
+- **THEN** the save does not run, and the `tool_result` says that the user said it before the form held what it holds now
 
 #### Scenario: Correction that fails partway
 
@@ -190,12 +190,27 @@ When the CRM warns before a save that similar contacts exist, the agent SHALL sa
 
 ### Requirement: The agent's own words are no confirmation
 
-A confirmation can be the agent's own voice, returned by the microphone. The Save check SHALL refuse a message that is nothing but a piece of one sentence the agent sent for speech since the user knows the form: from its filling or its last reading on, or, when only the question was asked again, from that question on. Case, punctuation and the recognizer's "contract" for "contact" SHALL NOT matter. A message also counts as such a piece when it is what the sentence can sound like: "Wright" (also at the end of a name), "write" and "rite" as "right", "shore", "Shure" and "Schur" as "sure", "DeWitt" as "do it". One word of the question "Shall I create this contact?" alone SHALL pass, since "Create" is a whole answer to it. A message with a word more than the agent's SHALL pass. The `tool_result` of a refusal SHALL say that the message repeats the agent's own words. No refusal SHALL tell the model which words to ask for, since the agent would say them first. The system prompt SHALL tell the model never to ask whether to save itself and never to tell the user which words to say.
+A confirmation can be the agent's own voice, returned by the microphone. The Save check SHALL refuse a message that is nothing but a piece of what the agent sent for speech, one sentence after the other, since the user knows the form: from its filling or its last reading on, or, when only the question was asked again, from that question on, together with the sentence about a similar contact when that came right before it. Case, punctuation and the recognizer's "contract" for "contact" SHALL NOT matter. A message also counts as such a piece when it is what those words can sound like: "Wright" (also at the end of a name), "write" and "rite" as "right", "shore", "Shure" and "Schur" as "sure", "DeWitt" as "do it". One word of the question "Shall I create this contact?" alone SHALL pass, since "Create" is a whole answer to it. A message with a word more than the agent's SHALL pass, and so SHALL one the user typed: the page SHALL mark it as typed, since the microphone did not return it. The `tool_result` of a refusal SHALL say that the message repeats the agent's own words. No refusal SHALL tell the model which words to ask for, since the agent would say them first. The system prompt SHALL tell the model never to ask whether to save itself and never to tell the user which words to say.
 
 #### Scenario: Part of the save question comes back as an echo
 
 - **WHEN** the read-back and its "Shall I create this contact?" were heard to their end, the page then sends `user_text` "create this contact", and the model calls `save_contact` with that quote
 - **THEN** the save does not run, and the `tool_result` tells the model to ask through `read_back`
+
+#### Scenario: The end of the values comes back with the question
+
+- **WHEN** the agent read "Country: Germany." and asked "Shall I create this contact?", the page then sends `user_text` "Germany. Shall I create this contact?", and the model calls `save_contact` with that quote
+- **THEN** the save does not run
+
+#### Scenario: The warning about a similar contact comes back with the question
+
+- **WHEN** the agent said "The CRM already has a contact named Anna Testenko." and asked its save question, the page then sends `user_text` "contact named Anna Testenko. Shall I create this contact?", and the model calls `save_contact` with that quote
+- **THEN** no second contact is created
+
+#### Scenario: The user types the words of the question
+
+- **WHEN** the read-back and its question were heard to their end, the user types "Create this contact", and the model calls `save_contact` with that quote
+- **THEN** the driver saves the contact
 
 #### Scenario: The agent's own words come back as a confirmation
 

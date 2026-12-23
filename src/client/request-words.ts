@@ -81,8 +81,8 @@ const PLAIN_REQUESTS = [
   "save that",
 ];
 /**
- * Requests that count only beside a phrase above: "create this contact" is the end of the
- * read-back's question, and "create the contact" is how the recognizer may mishear it.
+ * Requests the page takes for the user's only beside a phrase above: "create this contact" is the
+ * end of the read-back's question, and "create the contact" is how the recognizer may mishear it.
  */
 const CREATE_REQUESTS = [
   "create",
@@ -243,7 +243,7 @@ function plainWords(text: string): string[] {
 
 /**
  * A clear request to create or save the contact, and nothing beside it that can be about a value.
- * Unlike a "yes" it needs no question before it.
+ * Unlike a "yes", the page takes it for the user's also when no question came before it.
  */
 export function asksToSave(text: string): boolean {
   const plain = plainWords(text);
