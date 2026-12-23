@@ -1141,7 +1141,6 @@ describe("Given a form that was read back to the user", () => {
       say("Thanks");
       await requestNumber(5);
       const [next, later] = model.requests.slice(3).map((request) => textOf(lastMessage(request)));
-      await server?.close();
       return { next: next ?? "", later: later ?? "" };
     }
 

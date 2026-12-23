@@ -457,6 +457,21 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
     }, 15_000);
   });
 
+  describe("when a slow request is refused after its copy went out, and the copy never answers", () => {
+    it("then the time limit ends the wait, and the refusal is what is reported", async () => {
+      const { url, requests } = await givenApi(
+        { status: 429, type: "RESOURCE_EXHAUSTED", afterMs: 2500 },
+        { silent: true },
+      );
+      const model = geminiModel(KEY, loadConfig({}), url, 3500);
+
+      const outcome = await outcomeOf(model.request([QUESTION]).reply);
+
+      expect(requests).toHaveLength(2);
+      expect(outcome).toMatchObject({ status: 429 });
+    }, 15_000);
+  });
+
   describe("when a slow request is refused after its copy went out, and the copy calls a tool", () => {
     it("then that call is the reply, and only the copy's tokens count", async () => {
       const args = { say: "Opening." };

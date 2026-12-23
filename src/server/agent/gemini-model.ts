@@ -309,8 +309,9 @@ export function geminiModel(
           const other = winner === first ? second : first;
           return { ...reply, tokens: reply.tokens + tokensGivenUp(other, reply.tokens) };
         } catch {
-          // Stopped, or neither can be used: then the first one says why, and both are billed.
-          signal.throwIfAborted();
+          // Stopped by the user, or neither can be used, also because the copy ran out of time:
+          // then the first one says why, and both are billed.
+          stop.signal.throwIfAborted();
           const reply = await first.reply;
           return { ...reply, tokens: reply.tokens + second.tokens() };
         } finally {
