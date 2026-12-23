@@ -153,6 +153,8 @@ interface Interruption {
   approximate: boolean;
   /** What the user said since, in order. */
   words: string[];
+  /** They went on after their own words, before any of the reply to those was spoken or done. */
+  isGoingOn: boolean;
   /** True once the wait for words ran out. */
   expired: boolean;
 }
@@ -234,7 +236,10 @@ function interruptionNote(interruption: Interruption): string {
   if (interruption.words.length === 0) {
     return `[The user interrupted; no words were recognized, so it may have been noise. Do not say that sentence again: go on with the next step or question, in a few words.${heard}]`;
   }
-  return `[The user interrupted.${heard}]\n${interruption.words.join(" ")}`;
+  const what = interruption.isGoingOn
+    ? "The user went on before you answered: these words belong to their last message, and correct it where they differ."
+    : `The user interrupted.${heard}`;
+  return `[${what}]\n${interruption.words.join(" ")}`;
 }
 
 class ContactAgent implements CallAgent {
@@ -269,6 +274,8 @@ class ContactAgent implements CallAgent {
    * interruption after it takes it back.
    */
   private consentStands = false;
+  /** Whether the request answers the user's words, with nothing done or said about them yet. */
+  private isAnswering = false;
   /** When the page last reported that the user speaks, about words that are not here yet. */
   private speakingAt = -Infinity;
   /** The form's values while they are read aloud. Cut off, they count as an interruption. */
@@ -331,8 +338,9 @@ class ContactAgent implements CallAgent {
     }
     if (this.phase === "requesting") {
       this.abortRequest();
-      this.interrupted(undefined, false);
+      this.interrupted(undefined, false).isGoingOn = this.isAnswering;
     }
+    this.isAnswering = true;
     if (this.phase === "speaking") {
       if (this.finalReply !== undefined && this.finalReply.sentence === undefined) {
         // The reply still waited for the previous sentence: the user never heard any of it.
@@ -497,7 +505,7 @@ class ContactAgent implements CallAgent {
 
   private interrupted(heard: string | undefined, approximate: boolean): Interruption {
     if (this.interruption === undefined) {
-      this.interruption = { heard, approximate, words: [], expired: false };
+      this.interruption = { heard, approximate, words: [], isGoingOn: false, expired: false };
     } else if (this.interruption.heard === undefined && heard !== undefined) {
       // The page sends the interruption first, but the words may come first too.
       this.interruption.heard = heard;
@@ -688,6 +696,7 @@ class ContactAgent implements CallAgent {
   }
 
   private async handleReply(reply: ModelReply): Promise<void> {
+    this.isAnswering = false;
     const message: HistoryMessage = { role: "assistant", content: reply.content };
     if (reply.stopReason === "tool_use") {
       this.history.push(message);

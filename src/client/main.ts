@@ -141,6 +141,7 @@ const voice = new VoiceInput({
   send,
   recordedText: (from) => transcription?.textSince(from),
   lastSound: () => (transcription === undefined ? undefined : recorder.lastSound),
+  hearsOnlyUser: () => recorder.hearsOnlyUser,
 });
 
 const Recognition = recognitionOf(window);

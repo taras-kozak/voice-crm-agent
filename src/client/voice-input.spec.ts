@@ -21,6 +21,8 @@ let recordings:
 let soundAt: number | undefined;
 /** How often the page stopped the agent's voice. */
 let stopped = 0;
+/** Whether the agent's voice is taken out of the microphone. */
+let hearsOnlyUser = false;
 let speaker: { speaking: boolean; current: string | undefined };
 
 beforeEach(() => {
@@ -29,6 +31,7 @@ beforeEach(() => {
   lines = [];
   recordings = undefined;
   soundAt = undefined;
+  hearsOnlyUser = false;
   const transcript = {
     add: (_kind: string, text: string) => {
       const line = { text, removed: false };
@@ -59,6 +62,7 @@ beforeEach(() => {
             recordings?.push({ from, at: performance.now(), answer: resolve });
           }),
     lastSound: () => soundAt,
+    hearsOnlyUser: () => hearsOnlyUser,
     send: (message) => {
       sent.push(message);
     },
@@ -1303,5 +1307,51 @@ describe("Given the agent's voice comes back through the microphone", () => {
     vi.advanceTimersByTime(DONE_MS);
 
     expect(recordings[0]?.from).toBe(heardAt - 1500);
+  });
+});
+
+describe("one word over the agent's voice", () => {
+  const ONE_WORD = "Testenko";
+
+  beforeEach(() => {
+    stopped = 0;
+    const sentence = "Here is what the form holds.";
+    speaker = Object.assign(speaker, { speaking: true, current: sentence });
+  });
+
+  it("stops the agent at once when the microphone hears the user alone", () => {
+    hearsOnlyUser = true;
+    soundAt = performance.now();
+
+    voice.interim(ONE_WORD, performance.now());
+
+    expect(stopped).toBe(1);
+  });
+
+  it("does not stop it when the microphone can hear the agent too", () => {
+    soundAt = performance.now();
+
+    voice.interim(ONE_WORD, performance.now());
+
+    expect(stopped).toBe(0);
+  });
+
+  it("does not stop it when the microphone heard no voice", () => {
+    hearsOnlyUser = true;
+    soundAt = performance.now();
+    vi.advanceTimersByTime(3000);
+
+    voice.interim(ONE_WORD, performance.now());
+
+    expect(stopped).toBe(0);
+  });
+
+  it("does not stop it for a word the agent is saying", () => {
+    hearsOnlyUser = true;
+    soundAt = performance.now();
+
+    voice.interim("form", performance.now());
+
+    expect(stopped).toBe(0);
   });
 });

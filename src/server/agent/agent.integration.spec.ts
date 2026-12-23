@@ -235,7 +235,9 @@ describe("Given a call that has just opened", () => {
       expect(whileSpeaking).toEqual({ actions: [], sentences: 1 });
       expect(crm.actions).toEqual(["fillForm"]);
       expect(crm.form.fields.firstName).toBe(CORRECTED);
-      expect(JSON.stringify(model.requests[1])).toContain(`No, ${CORRECTED}`);
+      const next = textOf(lastMessage(model.requests[1]));
+      expect(next).toContain(`No, ${CORRECTED}`);
+      expect(next).toContain("belong to their last message");
     });
 
     it("then the reply still runs when no words came of it", async () => {

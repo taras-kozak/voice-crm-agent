@@ -618,14 +618,15 @@ export function isShortAnswer(words: string): boolean {
 
 /**
  * Whether words that may still change are enough to stop the agent. One unfamiliar word can be
- * the agent's own, misheard; an answer such as "no" or "stop" is never too short.
+ * the agent's own, misheard, unless the microphone does not hear the agent (`isClean`). An answer
+ * such as "no" or "stop" is never too short.
  */
-export function interruptsAgent(words: string, agent: AgentSpeech): boolean {
+export function interruptsAgent(words: string, agent: AgentSpeech, isClean = false): boolean {
   const own = wordsOf(words);
   return (
     ownAnswerAt(own, agent) !== -1 ||
     (asksToSave(words) && isOwnRequest(words, own, agent)) ||
-    countUnfamiliar(own, agent) >= USER_WORDS
+    countUnfamiliar(own, agent) >= (isClean ? 1 : USER_WORDS)
   );
 }
 

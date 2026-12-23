@@ -280,7 +280,7 @@ The agent SHALL call the model with streaming and a tool definition for each dri
 
 ### Requirement: A reply waits while the user goes on speaking
 
-When the model's reply comes less than 1 second after the page last reported recognition activity, and no `user_text` followed that report, the agent SHALL NOT speak or act on the reply yet. When a `user_text` arrives, the reply SHALL be dropped and the next request SHALL hold those words. When none arrives and the page reported nothing for 1 second, the agent SHALL go on with the reply, since the sound can have been noise or the agent's own voice.
+When the model's reply comes less than 1 second after the page last reported recognition activity, and no `user_text` followed that report, the agent SHALL NOT speak or act on the reply yet. When a `user_text` arrives, the reply SHALL be dropped and the next request SHALL hold those words, marked as going on from the user's last message and correcting it. When none arrives and the page reported nothing for 1 second, the agent SHALL go on with the reply, since the sound can have been noise or the agent's own voice.
 
 #### Scenario: Correction right after a pause
 

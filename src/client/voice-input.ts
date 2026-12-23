@@ -85,6 +85,8 @@ export interface VoiceInputDeps {
   recordedText(from: number): Promise<string | undefined> | undefined;
   /** When the microphone last heard a sound; undefined when the page does not record it. */
   lastSound(): number | undefined;
+  /** Whether the agent's voice is taken out of the microphone. */
+  hearsOnlyUser(): boolean;
 }
 
 /** Whether a turn is sent though the user still speaks. */
@@ -235,7 +237,7 @@ export class VoiceInput {
       this.echoAt = now;
     }
     // What an earlier version of these words showed is not the user's, or out of date.
-    if (words === "" || (this.deps.speaker.speaking && !interruptsAgent(words, agent))) {
+    if (words === "" || (this.deps.speaker.speaking && !this.stopsAgent(words, agent))) {
       this.dropInterim();
       return;
     }
@@ -244,7 +246,7 @@ export class VoiceInput {
     const turn = this.turnWith(words);
     turn.holdsAgent ||= interrupted;
     turn.isUnsure = false;
-    if (interruptsAgent(words, agent)) {
+    if (this.stopsAgent(words, agent)) {
       this.holdAgent(turn);
     }
     if (turn.interim !== words) {
@@ -271,7 +273,7 @@ export class VoiceInput {
       return;
     }
     const isUnsure =
-      this.deps.speaker.speaking && this.canRecord() && !interruptsAgent(words, agent);
+      this.deps.speaker.speaking && this.canRecord() && !this.stopsAgent(words, agent);
     const interrupted = !isUnsure && this.bargeIn();
     const turn = this.turnWith(words);
     turn.holdsAgent ||= interrupted;
@@ -775,6 +777,16 @@ export class VoiceInput {
   /** Whether a save is likely to follow these words. */
   private allowsSave(text: string): boolean {
     return this.isFormOpen && (permits(text) || asksToSave(text));
+  }
+
+  /**
+   * With the agent taken out of the microphone, a voice in it is the user's, and one word is
+   * enough: the recognizer needs half a second or more for each.
+   */
+  private stopsAgent(words: string, agent: AgentSpeech): boolean {
+    const sinceSound = performance.now() - (this.deps.lastSound() ?? -Infinity);
+    const isClean = this.deps.hearsOnlyUser() && sinceSound <= LATE_WORDS_MS;
+    return interruptsAgent(words, agent, isClean);
   }
 
   /** Whether the agent was speaking and was stopped. */
