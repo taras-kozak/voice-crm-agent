@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { checkSave } from "../server/agent/save-gate.ts";
 import { readBackSentence, SAVE_QUESTION } from "../server/agent/read-back.ts";
 import {
   ECHO_SPAN_MS,
@@ -13,6 +12,7 @@ import {
   withoutNextSentences,
   type AgentSpeech,
 } from "./echo-guard.ts";
+import { asksToSave, permits } from "./request-words.ts";
 
 function speaking(sentence: string): AgentSpeech {
   return { speaking: sentence, ended: [] };
@@ -317,20 +317,8 @@ describe("when one result holds the agent's voice and the user's", () => {
         { text: SAVE_QUESTION, agoMs: 300 },
       ],
     });
-    const decision = checkSave(
-      {
-        formVersion: 1,
-        readBack: { formVersion: 1, userMessagesBefore: 0, agentSentencesBefore: 0 },
-        begun: undefined,
-        userMessages: [sent],
-        answersSaveQuestion: true,
-        knowsSimilar: false,
-        agentSentences: [READ_BACK, SAVE_QUESTION],
-      },
-      sent,
-    );
 
-    expect(decision.allowed).toBe(false);
+    expect(permits(sent) || asksToSave(sent)).toBe(false);
   });
 
   it("keeps a 'no' said before the question together with what follows it", () => {

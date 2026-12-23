@@ -500,7 +500,7 @@ A clear request to create or save the contact (`contact-agent`) that holds a wor
 #### Scenario: Short answer right after a question
 
 - **WHEN** the agent finished saying "Shall I create this contact?" and half a second later the recognizer returns the final result "create this contact"
-- **THEN** the result passes the guard and the server receives `user_text` "create this contact"; it is no permission to save (`contact-agent`, "The agent's own words are no confirmation")
+- **THEN** the result passes the guard and the server receives `user_text` "create this contact"; the server does not save on it (`contact-agent`, "The agent's own words are no confirmation")
 
 #### Scenario: User repeats part of the agent's words
 
@@ -520,7 +520,7 @@ A clear request to create or save the contact (`contact-agent`) that holds a wor
 #### Scenario: Refusal before the question and an okay after it
 
 - **WHEN** the agent asked "Shall I create this contact?" and the recognizer returns "no shall I create this contact okay" as one final result
-- **THEN** the server receives the whole of it, and the Save check refuses it
+- **THEN** the server receives the whole of it, so the model sees the refusal
 
 #### Scenario: Refusal with a word of the read-back
 

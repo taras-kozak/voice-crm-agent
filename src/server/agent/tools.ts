@@ -71,7 +71,7 @@ const toolSchemas = {
       .trim()
       .min(1)
       .max(300)
-      .describe("The user's own words that told you to save, quoted exactly."),
+      .describe("The words in the user's latest message that told you to save."),
   }),
   cancel_form: z.strictObject({ say }),
   find_contacts: z.strictObject({
@@ -102,9 +102,9 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   list_accounts:
     "List the names of the accounts in the CRM. Use it when select_account finds nothing for a name the user said.",
   read_back:
-    "Read the form's current values aloud to the user. The server builds the sentence from the form, then asks the user whether to save, so add nothing after it. Call it before save_contact, and again after any change to the form, unless the user has clearly asked you to create or save the contact since that change. When the user has already heard the form as it is now and did not object, only the question is asked.",
+    "Read the form's current values aloud to the user. The server builds the sentence from the form, then asks the user whether to save, so add nothing after it. Call it when the user has nothing more to add and has not asked for the save yet. When they already know the form as it is now, only the question is asked.",
   save_contact:
-    "Save the new contact. Runs only when the user, in their latest message, answered the question of read_back with a clear yes, or asked you to create or save the contact after the form was filled as it is now. When the CRM has a similar contact, the first call tells the user and asks them whether to create this one; the next call creates it. The result holds the stored record.",
+    "Save the new contact. Call it as soon as the user's latest message, in any words, agrees to the contact on the form or asks for it. Not when that message refuses, corrects, asks or answers something else. When the CRM has a similar contact, the first call tells the user and asks them whether to create this one; the next call creates it. The result holds the stored record.",
   cancel_form: "Leave the new contact form without saving.",
   find_contacts: "Search the Contacts list by name.",
   open_record: "Open a saved contact's page by its id.",
