@@ -109,7 +109,7 @@ interface Turn {
   from: number;
   /** What the agent had said by the first final words. */
   agent: AgentSpeech | undefined;
-  /** Whether it holds words that stop the agent, or a save on an earlier permission. */
+  /** Whether the agent was stopped for it since the last message the server got. */
   holdsAgent: boolean;
   /** The agent speaks on over words that can be its own: the text of their recording tells. */
   isUnsure: boolean;
@@ -702,7 +702,8 @@ export class VoiceInput {
     }
     const isStopped = this.holdSave(next.join(" "));
     if (turn !== undefined) {
-      turn.holdsAgent ||= isStopped;
+      // A stop before that message says nothing about a save on it.
+      turn.holdsAgent = isStopped;
     }
   }
 

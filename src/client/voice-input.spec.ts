@@ -185,6 +185,64 @@ describe("Given what the user says is written down from a recording", () => {
     expect(wordsAndStops()).toEqual(["Yes, save it."]);
   });
 
+  it.each(["interim", "final"] as const)(
+    "stops a save at a lone 'no' shown once, as an %s result",
+    (kind) => {
+      voice.sendTyped("Come on, just create it");
+
+      voice[kind]("no", performance.now());
+
+      expect(wordsAndStops()).toEqual(["Come on, just create it", "stop"]);
+    },
+  );
+
+  it("lets the agent go on after a 'no' when there was no form at the last message", () => {
+    voice.formOpen(false);
+    voice.sendTyped("Anna Testenko");
+    voice.formOpen(true);
+
+    voice.interim("no wait", performance.now());
+
+    expect(wordsAndStops()).toEqual(["Anna Testenko"]);
+  });
+
+  it("stops a save when the refusal still waits for its text too", async () => {
+    userSays("come on just create it");
+    userSays("no wait the last name is wrong");
+    expect(wordsAndStops()).toEqual([]);
+
+    recordings?.[0]?.answer("Come on, just create it.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(wordsAndStops()).toEqual(["Come on, just create it.", "stop"]);
+  });
+
+  it("stops the agent again when a message leaves between the first words and the 'no'", async () => {
+    voice.sendTyped("Yes, save it.");
+    userSays("come on just create it");
+    voice.interim("the last name", performance.now());
+
+    recordings?.[0]?.answer("Come on, just create it.");
+    await vi.advanceTimersByTimeAsync(0);
+    voice.interim("the last name no wait", performance.now());
+
+    expect(wordsAndStops().slice(-2)).toEqual(["Come on, just create it.", "stop"]);
+  });
+
+  it("does not stop a save for a 'no' that can be the agent's own", async () => {
+    soundAt = performance.now();
+    userSays("come on just create it");
+    speaker.speaking = true;
+    speaker.current = "There is no phone number yet.";
+    voice.final("is no cherry", performance.now());
+
+    recordings?.[0]?.answer("Come on, just create it.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(wordsAndStops()).toEqual(["Come on, just create it."]);
+    expect(lines.at(-1)?.removed).toBe(false);
+  });
+
   it("stops a save at the first refusal when only the model took the words before for a yes", () => {
     voice.sendTyped("Come on, just create it");
 
