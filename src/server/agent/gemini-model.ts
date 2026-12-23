@@ -326,11 +326,15 @@ export function geminiModel(
           stop.abort();
         },
         tokensSoFar: () => first.tokens() + (copy?.tokens() ?? 0),
-        effortSoFar: () => ({
-          retries: first.retries(),
-          thinkingTokens: answering.thinkingTokens() ?? copy?.thinkingTokens(),
-          ...(copy === undefined ? {} : { copy: answering === copy ? "answered" : "sent" }),
-        }),
+        effortSoFar: () => {
+          const thinking = [first, copy].flatMap((attempt) => attempt?.thinkingTokens() ?? []);
+          return {
+            retries: first.retries(),
+            thinkingTokens:
+              thinking.length === 0 ? undefined : thinking.reduce((sum, tokens) => sum + tokens),
+            ...(copy === undefined ? {} : { copy: answering === copy ? "answered" : "sent" }),
+          };
+        },
       };
     },
   };
