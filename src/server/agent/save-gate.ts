@@ -12,8 +12,8 @@ export interface SaveGateState {
   shown: ShownForm | undefined;
   /** Every user message of the call, in the order received. */
   userMessages: string[];
-  /** The latest user message was typed, so it cannot be a voice the microphone returned. */
-  latestTyped: boolean;
+  /** The page knows that the latest user message is not the agent's voice: typed, for one. */
+  latestNotEcho: boolean;
   /** Every sentence the agent sent for speech before the latest user message, in order. */
   agentSentences: readonly string[];
 }
@@ -115,7 +115,8 @@ function refuse(reason: RefusalReason): SaveDecision {
  * 1. the user knows the form as it is now;
  * 2. their latest message came after that;
  * 3. the model means that message, and not an earlier one;
- * 4. the message is not just a piece of what the agent has said since, unless the user typed it.
+ * 4. the message is not just a piece of what the agent has said since, unless the page
+ *    knows that it is no echo.
  */
 export function checkSave(state: SaveGateState, saidByUser: string): SaveDecision {
   const { shown, userMessages } = state;
@@ -133,7 +134,7 @@ export function checkSave(state: SaveGateState, saidByUser: string): SaveDecisio
     return refuse("not_latest");
   }
   const agentSentences = state.agentSentences.slice(shown.agentSentencesBefore);
-  return !state.latestTyped && isPieceOf(agentSentences, latest)
+  return !state.latestNotEcho && isPieceOf(agentSentences, latest)
     ? refuse("own_words")
     : { allowed: true };
 }

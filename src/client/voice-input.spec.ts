@@ -164,13 +164,96 @@ describe("Given what the user says is written down from a recording", () => {
   });
 
   it("tells the server which words were typed, and not said", () => {
+    agentSaid(LATER_QUESTION);
     userSays("create this contact");
     voice.sendTyped("Create this contact");
 
-    const typed = sent.flatMap((message) =>
-      message.type === "user_text" ? [message.typed === true] : [],
+    const marked = sent.flatMap((message) =>
+      message.type === "user_text" ? [message.notEcho === true] : [],
     );
-    expect(typed).toEqual([false, true]);
+    expect(marked).toEqual([false, true]);
+  });
+
+  describe("when the user repeats the agent's question some time after it", () => {
+    const WORDS = "create this contact";
+    const marks = () =>
+      sent.flatMap((message) =>
+        message.type === "user_text" ? [[message.text, message.notEcho === true]] : [],
+      );
+    /** The agent asks, and the browser first shows the words this long after the question. */
+    function repeatedAfter(ms: number): void {
+      agentSaid(LATER_QUESTION);
+      vi.advanceTimersByTime(ms);
+      voice.interim(WORDS, performance.now());
+    }
+    function ended(heardAt = performance.now()): void {
+      voice.final(WORDS, heardAt);
+      voice.interim("", performance.now());
+    }
+
+    it("tells the server that words first heard in silence are no echo", async () => {
+      repeatedAfter(2000);
+      soundAt = performance.now();
+      ended();
+      await vi.advanceTimersByTimeAsync(DONE_MS);
+      recordings?.[0]?.answer("Create this contact.");
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(marks()).toEqual([["Create this contact.", true]]);
+    });
+
+    it("does not when they were heard right after the question and ended late", async () => {
+      recordings = undefined;
+      repeatedAfter(500);
+      const heardAt = performance.now();
+      vi.advanceTimersByTime(1000);
+      ended(heardAt);
+      await vi.advanceTimersByTimeAsync(DONE_MS);
+
+      expect(marks()).toEqual([[WORDS, false]]);
+    });
+
+    it("does not when the microphone heard nothing since the question", async () => {
+      recordings = undefined;
+      soundAt = performance.now();
+      repeatedAfter(2000);
+      ended();
+      await vi.advanceTimersByTimeAsync(DONE_MS);
+
+      expect(marks()).toEqual([[WORDS, false]]);
+    });
+
+    it("does not when nothing tells when the words were heard", async () => {
+      recordings = undefined;
+      agentSaid(LATER_QUESTION);
+      vi.advanceTimersByTime(2000);
+      voice.final(WORDS, undefined);
+      await vi.advanceTimersByTimeAsync(DONE_MS);
+
+      expect(marks()).toEqual([[WORDS, false]]);
+    });
+
+    it("does not when the recording holds more words than the browser heard", async () => {
+      repeatedAfter(2000);
+      soundAt = performance.now();
+      ended();
+      await vi.advanceTimersByTimeAsync(DONE_MS);
+      recordings?.[0]?.answer("Shall I create this contact?");
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(marks()).toEqual([["Shall I create this contact?", false]]);
+    });
+
+    it("does not when the agent began to speak before the words ended", async () => {
+      recordings = undefined;
+      repeatedAfter(2000);
+      speaker.speaking = true;
+      speaker.current = LATER_QUESTION;
+      ended();
+      await vi.advanceTimersByTimeAsync(DONE_MS);
+
+      expect(marks()).toEqual([[WORDS, false]]);
+    });
   });
 
   it("stops the agent for a correction after a typed permission", () => {

@@ -249,7 +249,7 @@ class ContactAgent implements CallAgent {
     formVersion: 0,
     shown: undefined,
     userMessages: [],
-    latestTyped: false,
+    latestNotEcho: false,
     agentSentences: [],
   };
   /** Every sentence of the call sent for speech, in order. */
@@ -306,14 +306,14 @@ class ContactAgent implements CallAgent {
     );
   }
 
-  userText(text: string, typed: boolean): void {
+  userText(text: string, notEcho: boolean): void {
     if (this.phase === "ended") {
       return;
     }
     // The page reports what was heard of a sentence before the words that cut it off.
     this.learnSimilar();
     this.gate.userMessages.push(text);
-    this.gate.latestTyped = typed;
+    this.gate.latestNotEcho = notEcho;
     this.gate.agentSentences = [...this.said];
     this.consentStands = true;
     this.turn = { startedAt: Date.now(), requestAt: undefined, firstSentenceAt: undefined };

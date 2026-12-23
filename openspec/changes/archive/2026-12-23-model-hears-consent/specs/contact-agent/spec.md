@@ -151,7 +151,7 @@ When the CRM warns before a save that similar contacts exist, the agent SHALL sa
 
 ### Requirement: The agent's own words are no confirmation
 
-A confirmation can be the agent's own voice, returned by the microphone. The Save check SHALL refuse a message that is nothing but a piece of what the agent sent for speech, one sentence after the other, since the user knows the form: from its filling or its last reading on, or, when only the question was asked again, from the first sentence after the user's latest message on; when that question follows the sentence about a similar contact, from that sentence on. Case, punctuation and the recognizer's "contract" for "contact" SHALL NOT matter. A message also counts as such a piece when it is what those words can sound like: "Wright" (also at the end of a name), "write" and "rite" as "right", "shore", "Shure" and "Schur" as "sure", "DeWitt" as "do it". One word of the question "Shall I create this contact?" alone SHALL pass, since "Create" is a whole answer to it. A message with a word more than the agent's SHALL pass, and so SHALL one the user typed: the page SHALL mark it as typed, since the microphone did not return it. The `tool_result` of a refusal SHALL say that the message repeats the agent's own words. No refusal SHALL tell the model which words to ask for, since the agent would say them first. The system prompt SHALL tell the model never to ask whether to save itself and never to tell the user which words to say.
+A confirmation can be the agent's own voice, returned by the microphone. The Save check SHALL refuse a message that is nothing but a piece of what the agent sent for speech, one sentence after the other, since the user knows the form: from its filling or its last reading on, or, when only the question was asked again, from the first sentence after the user's latest message on; when that question follows the sentence about a similar contact, from that sentence on. Case, punctuation and the recognizer's "contract" for "contact" SHALL NOT matter. A message also counts as such a piece when it is what those words can sound like: "Wright" (also at the end of a name), "write" and "rite" as "right", "shore", "Shure" and "Schur" as "sure", "DeWitt" as "do it". One word of the question "Shall I create this contact?" alone SHALL pass, since "Create" is a whole answer to it. A message with a word more than the agent's SHALL pass, and so SHALL one the page marks as no echo. The page SHALL mark what the user typed, and spoken words when the browser first showed all of them more than a second after the agent's last voice, with the agent silent, unless it cannot tell when that was, the microphone, when the page records it, has heard no sound since that second, or the text of the recording holds more words than the browser showed. The `tool_result` of a refusal SHALL say that the message repeats the agent's own words. No refusal SHALL tell the model which words to ask for, since the agent would say them first. The system prompt SHALL tell the model never to ask whether to save itself and never to tell the user which words to say.
 
 #### Scenario: Part of the save question comes back as an echo
 
@@ -172,6 +172,16 @@ A confirmation can be the agent's own voice, returned by the microphone. The Sav
 
 - **WHEN** the user knows the form and asks where the last name is, the agent says "This is the last name." and asks its save question again, the page then sends `user_text` "This is the last name. Shall I create this contact?", and the model calls `save_contact` with that quote
 - **THEN** the save does not run
+
+#### Scenario: The user says the words of the question after a pause
+
+- **WHEN** the agent asked "Shall I create this contact?", the browser first shows "create this contact" two seconds after the question ended, the microphone heard a sound in that time, and the model calls `save_contact` with that quote
+- **THEN** the driver saves the contact
+
+#### Scenario: A slow recognizer returns the question
+
+- **WHEN** the browser first shows "create this contact" two seconds after the question ended, and the microphone has heard no sound since the question
+- **THEN** the page does not mark it, and the save does not run
 
 #### Scenario: The user types the words of the question
 

@@ -2673,7 +2673,7 @@ describe("Given a user who typed the words of the save question", () => {
       say("That's everything");
       await page.sentence(3);
 
-      page.send({ type: "user_text", text: typed, typed: true });
+      page.send({ type: "user_text", text: typed, notEcho: true });
       await requestNumber(3);
 
       expect(crm.saved).toHaveLength(1);
@@ -2718,7 +2718,7 @@ describe("Given a user who typed a line and then spoke", () => {
       );
       const { crm, say, requestNumber, page } = await openCall(model);
       withAnnaOnTheForm(crm);
-      page.send({ type: "user_text", text: "That's everything", typed: true });
+      page.send({ type: "user_text", text: "That's everything", notEcho: true });
       await page.sentence(3);
 
       say(echo);

@@ -11,7 +11,7 @@ function afterReading(said: string[], agentSentences = [VALUES, SAVE_QUESTION]):
     formVersion: 3,
     shown: { formVersion: 3, userMessagesBefore: 1, agentSentencesBefore: 1 },
     userMessages: ["Create a contact called Anna Testenko", ...said],
-    latestTyped: false,
+    latestNotEcho: false,
     agentSentences: ["Okay, who is the contact?", ...agentSentences],
   };
 }
@@ -85,8 +85,8 @@ describe("checkSave", () => {
       expect(reasonFor(afterReading([said], [sentence, SAVE_QUESTION]), said)).toBe("own_words");
     });
 
-    it("allows the words of the question when the user typed them", () => {
-      const state = { ...afterReading(["Create this contact"]), latestTyped: true };
+    it("allows the words of the question when the page knows they are no echo", () => {
+      const state = { ...afterReading(["Create this contact"]), latestNotEcho: true };
 
       expect(reasonFor(state, "Create this contact")).toBe("allowed");
     });
