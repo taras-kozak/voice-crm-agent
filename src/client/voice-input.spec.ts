@@ -142,6 +142,18 @@ function userSays(text: string): void {
   vi.advanceTimersByTime(DONE_MS);
 }
 
+describe("Given a browser that gives no recording", () => {
+  it("does not send a 'yes' that the user takes back more than a second later", () => {
+    voice.final("yes", performance.now());
+    vi.advanceTimersByTime(1400);
+    expect(wordsAndStops()).toEqual([]);
+
+    userSays("no wait the last name is wrong");
+
+    expect(wordsAndStops()).toEqual(["yes no wait the last name is wrong"]);
+  });
+});
+
 describe("Given what the user says is written down from a recording", () => {
   beforeEach(() => {
     recordings = [];
@@ -241,6 +253,20 @@ describe("Given what the user says is written down from a recording", () => {
 
     expect(wordsAndStops()).toEqual(["Come on, just create it."]);
     expect(lines.at(-1)?.removed).toBe(false);
+  });
+
+  it("does not stop a save for such a 'no' in a message that still waits for its text", async () => {
+    soundAt = performance.now();
+    userSays("come on just create it");
+    speaker.speaking = true;
+    speaker.current = "There is no phone number yet.";
+    userSays("is no cherry");
+    expect(recordings?.length).toBeGreaterThan(1);
+
+    recordings?.[0]?.answer("Come on, just create it.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(wordsAndStops()).toEqual(["Come on, just create it."]);
   });
 
   it("stops a save at the first refusal when only the model took the words before for a yes", () => {
@@ -679,11 +705,13 @@ describe("Given the microphone tells when the user is silent", () => {
     voice.interim(CONTACT, startedAt);
     await pass(800, true);
     voice.final(CONTACT, startedAt);
-    await pass(1400);
+    await pass(1250);
+    // With its text here, only the wait for the user still holds the message.
+    await answer(0, "Create a contact for Anna Testenko.");
+    await pass(150);
     expect(wordsAndStops()).toEqual([]);
 
     await pass(300);
-    await answer(0, "Create a contact for Anna Testenko.");
 
     expect(wordsAndStops()).toEqual(["Create a contact for Anna Testenko."]);
   });
