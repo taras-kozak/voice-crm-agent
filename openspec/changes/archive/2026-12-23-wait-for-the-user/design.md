@@ -7,3 +7,4 @@
 ## Risks
 
 - Every answer comes at least 0.8 seconds later than before, and a short one 1.5. When the browser shows a word more than a second after it was said, the wait begins anew from there.
+- When the agent begins to speak while a message still waits, its voice has more time to join that message: the message can end with a word or two of the agent's, or an answer of one word can be dropped as noise. It needs an echo that the microphone did not take out. Nothing wrong is saved: the agent asks again.

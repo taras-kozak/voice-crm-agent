@@ -449,6 +449,22 @@ describe("Given what the user says is written down from a recording", () => {
     expect(lines.at(-1)?.removed).toBe(false);
   });
 
+  it("does not stop a save for such a 'no' shown before the agent's next sentence began", async () => {
+    userSays("come on just create it");
+    agentSaid("There is no phone number yet.");
+    vi.advanceTimersByTime(300);
+    voice.interim("is no cherry", performance.now());
+    vi.advanceTimersByTime(100);
+    speaker.speaking = true;
+    speaker.current = "There is no email yet.";
+    soundAt = performance.now();
+
+    recordings?.[0]?.answer("Come on, just create it.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(wordsAndStops()).toEqual(["Come on, just create it."]);
+  });
+
   it("does not stop a save for such a 'no' in a message that still waits for its text", async () => {
     soundAt = performance.now();
     userSays("come on just create it");
