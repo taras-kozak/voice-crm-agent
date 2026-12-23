@@ -200,6 +200,17 @@ describe("Given what the user says is written down from a recording", () => {
     expect(wordsAndStops()).toEqual(["Yes, save it."]);
   });
 
+  it("takes back what still waits when the call ends, and sends nothing of it", async () => {
+    userSays("create a contact for Anna Testenko");
+
+    voice.reset();
+    recordings?.[0]?.answer("Create a contact for Anna Testenko.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(lines).toEqual([{ text: "create a contact for Anna Testenko", removed: true }]);
+    expect(wordsAndStops()).toEqual([]);
+  });
+
   it("sends what still waits before a typed line, and not once more after it", async () => {
     userSays("yes save it");
 
@@ -209,6 +220,33 @@ describe("Given what the user says is written down from a recording", () => {
 
     expect(wordsAndStops()).toEqual(["yes save it", "No, do not save it"]);
   });
+
+  it.each([
+    {
+      held: "the user's words",
+      recorded: "The last name is Testenko.",
+      sentOfIt: ["The last name is Testenko."],
+    },
+    { held: "only the agent", recorded: LATER_QUESTION, sentOfIt: [] },
+  ])(
+    "keeps to a recording that held $held when a typed line follows",
+    async ({ recorded, sentOfIt }) => {
+      userSays("create a contact for Anna");
+      agentSaid(LATER_QUESTION);
+      userSays("the last name is Teslanco");
+      recordings?.[1]?.answer(recorded);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(wordsAndStops()).toEqual([]);
+
+      voice.sendTyped("Her email is anna@example.com");
+
+      expect(wordsAndStops()).toEqual([
+        "create a contact for Anna",
+        ...sentOfIt,
+        "Her email is anna@example.com",
+      ]);
+    },
+  );
 
   it("sends two utterances of one result as one, written down from one recording", async () => {
     const heardAt = performance.now() + 5000;
@@ -268,6 +306,76 @@ describe("Given what the user says is written down from a recording", () => {
     vi.advanceTimersByTime(DONE_MS);
 
     expect(heardAt - (recordings?.[0]?.from ?? heardAt)).toBeGreaterThan(1000);
+  });
+
+  it.each([
+    {
+      before: "the user's last utterance",
+      saidBefore: () => {
+        voice.final("create a contact", performance.now());
+        voice.interim("", performance.now());
+      },
+      // After a shorter silence the two are one utterance, with one recording.
+      silenceMs: 800,
+      pauseMs: 300,
+    },
+    {
+      before: "the agent's last sentence",
+      saidBefore: () => {
+        agentSaid(LATER_QUESTION);
+      },
+      silenceMs: 500,
+      pauseMs: 0,
+    },
+  ])("does not record $before again", ({ saidBefore, silenceMs, pauseMs }) => {
+    vi.advanceTimersByTime(5000);
+    saidBefore();
+    const endedAt = performance.now();
+    vi.advanceTimersByTime(silenceMs);
+    const heardAt = performance.now();
+
+    voice.final("her email is anna@example.com", heardAt);
+
+    const from = recordings?.at(-1)?.from;
+    expect(from).toBeGreaterThanOrEqual(endedAt - pauseMs);
+    expect(from).toBeLessThan(heardAt);
+  });
+
+  it("records the user's first words when the agent's sentence ended after them", () => {
+    vi.advanceTimersByTime(5000);
+    const heardAt = performance.now();
+    vi.advanceTimersByTime(500);
+    agentSaid(LATER_QUESTION);
+
+    voice.final("her email is anna@example.com", heardAt);
+
+    expect(recordings?.at(-1)?.from).toBeLessThan(heardAt);
+  });
+
+  it.each([
+    {
+      end: "their text arrives",
+      endWait: () => {
+        recordings?.[0]?.answer("Create a contact.");
+      },
+    },
+    {
+      end: "the server takes no more words",
+      endWait: () => {
+        voice.dropAll();
+      },
+    },
+  ])("tells the server that words are on their way until $end", async ({ endWait }) => {
+    const activities = () => sent.filter((message) => message.type === "activity").length;
+    voice.final("create a contact", performance.now());
+    vi.advanceTimersByTime(3000);
+    const whileWaiting = activities();
+    expect(whileWaiting).toBeGreaterThanOrEqual(3);
+
+    endWait();
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(activities()).toBe(whileWaiting);
   });
 });
 

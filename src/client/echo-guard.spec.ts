@@ -561,11 +561,18 @@ describe("when the text comes from a recording", () => {
     expect(userWordsRecorded(recorded, "add a phone number", agent)).toBe("Add a phone number");
   });
 
-  it("keeps an answer made of the agent's words only", () => {
+  it.each([
+    ["heard most of it too", "great a new one"],
+    ["misheard most of it", "great an you one"],
+  ])("keeps an answer made of the agent's words only when the browser %s", (_title, heard) => {
     const question = ended("Should I open the existing one or create a new one?", 300);
 
-    expect(userWordsRecorded("Create a new one.", "great a new one", question)).toBe(
-      "Create a new one.",
+    expect(userWordsRecorded("Create a new one.", heard, question)).toBe("Create a new one.");
+  });
+
+  it("keeps a first word that the agent said too and the browser misheard", () => {
+    expect(userWordsRecorded("Testenko is wrong.", "destiny is wrong", agent)).toBe(
+      "Testenko is wrong.",
     );
   });
 
