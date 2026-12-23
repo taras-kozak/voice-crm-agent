@@ -34,8 +34,8 @@ interface ApiRequest {
 
 /** One answer: an error with its status and reason, or the pieces of a streamed reply. */
 type Answer =
-  /** `afterMs`: how long the API is silent first. */
-  | { status: number; type: string; reason?: string; afterMs?: number }
+  /** `afterMs`: how long the API is silent first. `bodyAfterMs`: how long the body takes then. */
+  | { status: number; type: string; reason?: string; afterMs?: number; bodyAfterMs?: number }
   /** `tail` is sent as it is, after the pieces. */
   | { chunks: object[]; staysOpen?: boolean; tail?: string; afterMs?: number }
   /** A whole body, as the Interactions API answers. */
@@ -89,6 +89,10 @@ async function givenApi(...answers: Answer[]): Promise<{ url: string; requests: 
       if ("status" in answer) {
         const { status, type, reason } = answer;
         response.writeHead(status, { "Content-Type": "application/json" });
+        if (answer.bodyAfterMs !== undefined) {
+          response.flushHeaders();
+          await sleep(answer.bodyAfterMs);
+        }
         const details = reason === undefined ? [] : [{ reason }];
         const error = { code: status, message: API_ERROR_TEXT, status: type, details };
         response.end(JSON.stringify(status === 200 ? { models: [] } : { error }));
@@ -501,23 +505,21 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
   });
 
   describe("when the agent stops a slow request while its copy is open", () => {
-    it("then the tokens both used so far are known, and what the copy thought", async () => {
+    it("then the tokens both used so far are known, and those spent on thinking", async () => {
       const { url } = await givenApi(
         // Begins well after the copy did.
-        { chunks: [piece([{ text: "Who" }], undefined, 7)], staysOpen: true, afterMs: 2600 },
+        { chunks: [piece([{ text: "Who" }], undefined, 7, 3)], staysOpen: true, afterMs: 2600 },
         { chunks: [piece([{ text: "Who" }], undefined, 12, 5)], staysOpen: true },
       );
       const open = modelAt(url).request([QUESTION]);
       const outcome = outcomeOf(open.reply);
-      await until(() => open.tokensSoFar() > 0);
-      const { thinkingTokens } = open.effortSoFar();
       await until(() => open.tokensSoFar() === 19);
 
       open.abort();
 
       expect(await outcome).not.toBe("replied");
       expect(open.tokensSoFar()).toBe(19);
-      expect(thinkingTokens).toBe(5);
+      expect(open.effortSoFar().thinkingTokens).toBe(8);
     }, 15_000);
 
     it("then a reply that ended before that and cannot be used is not given to it", async () => {
@@ -549,6 +551,21 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       expect(logged).toMatchObject({ outcome: "replied", retries: 1 });
       expect(logged?.["copy"]).toBeUndefined();
       expect(requests).toHaveLength(2);
+    }, 15_000);
+  });
+
+  describe("when it refuses the request at once, but the body of the refusal takes long", () => {
+    it("then no copy is sent, and the refusal is reported", async () => {
+      const { url, requests } = await givenApi({
+        status: 429,
+        type: "RESOURCE_EXHAUSTED",
+        bodyAfterMs: 2500,
+      });
+
+      const outcome = await outcomeOf(modelAt(url).request([QUESTION]).reply);
+
+      expect(requests).toHaveLength(1);
+      expect(outcome).toMatchObject({ status: 429, errorType: "RESOURCE_EXHAUSTED" });
     }, 15_000);
   });
 

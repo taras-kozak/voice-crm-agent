@@ -74,7 +74,13 @@ function errorIn(body: unknown, httpStatus: number): GeminiApiError | undefined 
   return new GeminiApiError(code ?? httpStatus, reason ?? status ?? "unknown");
 }
 
-async function send(url: string, key: string, init: RequestInit): Promise<Response> {
+/** `onRefused` runs as soon as the status is known: the body of a refusal may take longer. */
+async function send(
+  url: string,
+  key: string,
+  init: RequestInit,
+  onRefused?: () => void,
+): Promise<Response> {
   const response = await fetch(url, {
     ...init,
     // In a header, not in the address: an address ends up in logs. A redirect would carry the
@@ -85,13 +91,14 @@ async function send(url: string, key: string, init: RequestInit): Promise<Respon
   if (response.ok) {
     return response;
   }
+  onRefused?.();
   const answer: unknown = await response.json().catch(() => undefined);
   // The Interactions API puts the error into a list.
   const body: unknown = Array.isArray(answer) ? answer[0] : answer;
   throw errorIn(body, response.status) ?? new GeminiApiError(response.status, "unknown");
 }
 
-/** Told while a request is tried again: when a try failed, and when the next one goes out. */
+/** Told when a try failed, which may be more than once for one try, and when the next one goes out. */
 export interface RetryWatch {
   onFailure(): void;
   onRetry(): void;
@@ -108,7 +115,9 @@ async function sendPatiently(
   let lostConnection = false;
   for (const pause of RETRY_PAUSES_MS) {
     try {
-      return await send(url, key, { ...init, signal });
+      return await send(url, key, { ...init, signal }, () => {
+        watch.onFailure();
+      });
     } catch (error) {
       const answered = error instanceof GeminiApiError;
       const passing = answered ? RETRIED.has(error.status) : !lostConnection && !signal.aborted;
