@@ -192,6 +192,8 @@ describe.runIf(process.platform === "linux")("Given a server with secrets of its
         "ACCESS_CODE",
         "ANTHROPIC_API_KEY",
         "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_CUSTOM_HEADERS",
+        "ANTHROPIC_IDENTITY_TOKEN",
         "GEMINI_API_KEY",
       ];
       vi.stubEnv("BROWSER_OF_THIS_TEST", "yes");
@@ -200,11 +202,17 @@ describe.runIf(process.platform === "linux")("Given a server with secrets of its
       }
 
       const browser = await launchBrowser(loadConfig({}));
-      const seen = (await environments()).filter((text) => text.split("\0").includes(mark));
+      const started = (await environments())
+        .map((text) => text.split("\0"))
+        .filter((variables) => variables.includes(mark));
       await browser.close();
 
-      expect(seen).not.toEqual([]);
-      expect(seen.filter((text) => text.includes("a-secret-for-this-test-only"))).toEqual([]);
+      // Names only: a failure must not print the environment of whoever runs the test.
+      const held = started.map((variables) =>
+        secrets.filter((name) => variables.some((variable) => variable.startsWith(`${name}=`))),
+      );
+      expect(held.length).toBeGreaterThan(0);
+      expect(held.flat()).toEqual([]);
     });
   });
 });

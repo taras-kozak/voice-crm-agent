@@ -11,11 +11,16 @@ const MAX_REDIRECTS = 5;
 /** The navigation bar's link to Contacts: once it shows, the application has started. */
 export const NAVBAR_CONTACTS = '#navbar a[href="#Contact"]';
 
-/** What the server alone needs. Chromium would otherwise inherit them, and it opens strangers' text. */
+/**
+ * What only the server and the Claude SDK read. Chromium would otherwise inherit them, and it opens
+ * text written by strangers.
+ */
 const SERVER_SECRETS = [
   "ACCESS_CODE",
   "ANTHROPIC_API_KEY",
   "ANTHROPIC_AUTH_TOKEN",
+  "ANTHROPIC_CUSTOM_HEADERS",
+  "ANTHROPIC_IDENTITY_TOKEN",
   "GEMINI_API_KEY",
 ] as const;
 
