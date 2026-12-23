@@ -10,6 +10,7 @@ import {
   isSimilarWarning,
   OPENED_FORM_ACTION,
   readBackSentence,
+  savedRecordSentence,
   SAVED_ACTION,
   similarHeardEnough,
   similarSentence,
@@ -65,6 +66,12 @@ describe("changesSentence", () => {
     expect(changesSentence(now, form({ firstName: "Anna", lastName: "Kovalenko" }))).toBe(
       undefined,
     );
+  });
+});
+
+describe("savedRecordSentence", () => {
+  it("names the contact by whatever name was stored", () => {
+    expect(savedRecordSentence(form({ lastName: "Testenko" }))).toMatch(/ Testenko\.$/);
   });
 });
 

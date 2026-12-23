@@ -129,6 +129,19 @@ export function similarSentence(existing: readonly ContactSummary[], knowsOthers
   return `${similarName(existing, knowsOthers)}${email === "" ? "" : ` with the email ${email}`}${more}.`;
 }
 
+export function contactName({ fields }: ContactSnapshot): string {
+  return spoken(`${fields.firstName} ${fields.lastName}`);
+}
+
+/**
+ * Said as soon as the CRM stored the contact, without waiting for the model. It begins with "I've",
+ * not with the name: the page knows the echo of a misheard name only after such an opening.
+ */
+export function savedRecordSentence(stored: ContactSnapshot): string {
+  const name = contactName(stored);
+  return `I've saved ${name === "" ? "the contact" : name}.`;
+}
+
 /** Empty fields are left out; an empty form is said to be empty. */
 export function readBackSentence(form: ContactSnapshot): string {
   const parts = valuesOf(form)

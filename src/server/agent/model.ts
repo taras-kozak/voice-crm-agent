@@ -33,7 +33,12 @@ export interface ModelRequest {
    * request that was stopped or failed too. The thinking is `undefined` until the API reported
    * it, which it does only with a piece of the reply.
    */
-  effortSoFar(): { retries: number; thinkingTokens: number | undefined };
+  effortSoFar(): {
+    retries: number;
+    thinkingTokens: number | undefined;
+    /** Set when a slow request was sent a second time: whether the copy answered first. */
+    copy?: "sent" | "answered";
+  };
 }
 
 export interface Model {

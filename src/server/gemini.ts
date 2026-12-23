@@ -74,7 +74,13 @@ function errorIn(body: unknown, httpStatus: number): GeminiApiError | undefined 
   return new GeminiApiError(code ?? httpStatus, reason ?? status ?? "unknown");
 }
 
-async function send(url: string, key: string, init: RequestInit): Promise<Response> {
+/** `onRefused` runs as soon as the status is known: the body of a refusal may take longer. */
+async function send(
+  url: string,
+  key: string,
+  init: RequestInit,
+  onRefused?: () => void,
+): Promise<Response> {
   const response = await fetch(url, {
     ...init,
     // In a header, not in the address: an address ends up in logs. A redirect would carry the
@@ -85,10 +91,17 @@ async function send(url: string, key: string, init: RequestInit): Promise<Respon
   if (response.ok) {
     return response;
   }
+  onRefused?.();
   const answer: unknown = await response.json().catch(() => undefined);
   // The Interactions API puts the error into a list.
   const body: unknown = Array.isArray(answer) ? answer[0] : answer;
   throw errorIn(body, response.status) ?? new GeminiApiError(response.status, "unknown");
+}
+
+/** Told when a try failed, which may be more than once for one try, and when the next one goes out. */
+export interface RetryWatch {
+  onFailure(): void;
+  onRetry(): void;
 }
 
 /** Tries again while the API is overloaded, and once when the connection failed before an answer. */
@@ -97,22 +110,25 @@ async function sendPatiently(
   key: string,
   init: RequestInit,
   signal: AbortSignal,
-  onRetry: () => void,
+  watch: RetryWatch,
 ) {
   let lostConnection = false;
   for (const pause of RETRY_PAUSES_MS) {
     try {
-      return await send(url, key, { ...init, signal });
+      return await send(url, key, { ...init, signal }, () => {
+        watch.onFailure();
+      });
     } catch (error) {
       const answered = error instanceof GeminiApiError;
       const passing = answered ? RETRIED.has(error.status) : !lostConnection && !signal.aborted;
       if (!passing) {
         throw error;
       }
+      watch.onFailure();
       lostConnection ||= !answered;
     }
     await sleep(pause, undefined, { signal });
-    onRetry();
+    watch.onRetry();
   }
   return send(url, key, { ...init, signal });
 }
@@ -143,20 +159,22 @@ async function* events(body: ReadableStream<Uint8Array>): AsyncGenerator<string>
   }
 }
 
-/** Sends one request and yields the pieces of the reply as they arrive. */
+/**
+ * Sends one request and yields the pieces of the reply as they arrive. Without a `watch` a
+ * request that fails is not tried again.
+ */
 export async function* streamGemini(
   request: { apiUrl: string; key: string; model: string; body: object },
   signal: AbortSignal,
-  onRetry: () => void,
+  watch?: RetryWatch,
 ): AsyncGenerator<GeminiChunk> {
   const { apiUrl, key, model, body } = request;
-  const response = await sendPatiently(
-    `${apiUrl}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,
-    key,
-    { method: "POST", body: JSON.stringify(body) },
-    signal,
-    onRetry,
-  );
+  const url = `${apiUrl}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
+  const init = { method: "POST", body: JSON.stringify(body) };
+  const response =
+    watch === undefined
+      ? await send(url, key, { ...init, signal })
+      : await sendPatiently(url, key, init, signal, watch);
   if (response.body === null) {
     return;
   }

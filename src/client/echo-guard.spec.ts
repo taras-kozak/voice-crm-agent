@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { readBackSentence, SAVE_QUESTION } from "../server/agent/read-back.ts";
+import { readBackSentence, SAVE_QUESTION, savedRecordSentence } from "../server/agent/read-back.ts";
 import {
   ECHO_SPAN_MS,
   ECHO_TAIL_MS,
@@ -835,6 +835,31 @@ describe("when the agent hears its own sentence with a name in it", () => {
     "I've saved Yara slav Cossack",
   ])("does not stop for %j", (heard) => {
     expect(interruptsAgent(heard, speaking(SAVED))).toBe(false);
+  });
+
+  it.each([
+    { firstName: "Yaroslav", lastName: "Kozlenko", heard: "I've saved Jerry's love cause lenko" },
+    { firstName: "", lastName: "Kozlenko", heard: "I've saved cherry cossack" },
+    { firstName: "Anna", lastName: "Testenko", heard: "I've saved Anna test and" },
+  ])("does not stop the news of a save for $heard", ({ firstName, lastName, heard }) => {
+    const news = savedRecordSentence({
+      fields: {
+        firstName,
+        lastName,
+        emailAddress: "",
+        phoneNumber: "",
+        addressStreet: "",
+        addressCity: "",
+        addressState: "",
+        addressPostalCode: "",
+        addressCountry: "",
+        description: "",
+      },
+      accounts: [],
+    });
+
+    expect(interruptsAgent(heard, speaking(news))).toBe(false);
+    expect(userWords(heard, speaking(news))).toBe("");
   });
 
   it("does not stop for a sentence that begins with the name", () => {
