@@ -345,6 +345,11 @@ describe("Given the user began to speak before the agent did", () => {
       "Create a contact for Anna Testenko. I can create a",
       "Create a contact for Anna Testenko.",
     ],
+    [
+      "create contact Teslanco",
+      "Create a contact for Anna Testenko. I can create a contact for you.",
+      "Create a contact for Anna Testenko.",
+    ],
   ])("sends %j as the recording has it: %j", async (heard, recorded, words) => {
     recordings = [];
     const heardAt = performance.now();
@@ -353,6 +358,30 @@ describe("Given the user began to speak before the agent did", () => {
 
     voice.final(heard, heardAt);
     recordings[0]?.answer(recorded);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(userTexts()).toEqual([words]);
+  });
+
+  it.each([
+    [
+      "no wait",
+      "no wait I think the last name is Testenkova",
+      "No, wait. I think the last name is Testenkova.",
+    ],
+    [
+      "change it",
+      "change it the last claim his destiny cover",
+      "Change it. The last name is Testenkova.",
+    ],
+  ])("sends the whole recording of what they go on to say: %j, %j", async (begun, heard, words) => {
+    recordings = [];
+    const heardAt = performance.now();
+    voice.interim(begun, heardAt);
+    agentBegins(QUESTION);
+
+    voice.final(heard, heardAt);
+    recordings[0]?.answer(words);
     await vi.advanceTimersByTimeAsync(0);
 
     expect(userTexts()).toEqual([words]);

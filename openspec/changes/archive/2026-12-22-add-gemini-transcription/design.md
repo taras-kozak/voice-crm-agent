@@ -22,7 +22,7 @@ A text of half an utterance looks right and replaces the browser's whole one. So
 
 ### Words shown before the agent's voice are counted, not compared
 
-The recording can spell those words in another way, so the page keeps as many of its first words as the browser had shown, and up to three more. The agent's echo is cut only from a place where a sentence of the agent begins with its right first word: otherwise the user's last word, often a name, could go with it.
+The recording can spell those words in another way, or hold a few more. So the page only counts them, and looks for the agent's echo after that many words, or up to three words later. It cuts from a place where a sentence of the agent begins with its right first word: otherwise the user's last word, often a name, could go with it. The browser's version went through the same guard, so when the cut would leave fewer words than that version has, the whole text of the recording is sent.
 
 ### Desktop only
 
@@ -36,5 +36,5 @@ On phones the recognizer and a recording take the microphone from each other.
 - [A "yes, save it" with one more word that only the browser heard ("so yes save it") is sent as the browser heard it, and the save is refused] → the agent asks again; the extra word could have been a refusal.
 - [The user goes on speaking while an utterance becomes final] → the next one, when its first words were already shown, is sent as the browser heard it, and its first words can also stand at the end of the recording before it, so the agent can get them twice. Words that repeat are better than words that are lost, and the read-back lets the user hear a wrong value before the save.
 - [An echo the browser misheard becomes final in one result with the user's "yes, save it"] → the two are sent as one and the save is refused once; the agent asks again.
-- [Two noise words shown before the agent's voice, whose recording holds only the agent's sentence, or an echo whose first word the recording has wrong] → the sentence reaches the agent as a stray message; the save check refuses words of permission the agent said itself.
-- [What the user goes on to say while the agent begins, in the words the agent's sentence begins with, is cut from the recording] → the user says it again; permission to save is never what is left.
+- [An echo in the recording stays when noise was shown before the agent's voice, when the recording has fewer words than the browser's version or its first word of the echo wrong, or when the browser's version kept a misheard echo] → the agent's sentence reaches the agent as a stray message; the save check refuses words of permission the agent said itself.
+- [What the user goes on to say while the agent begins, in the words the agent's sentence begins with, is cut when the browser's version was cut there too] → the user says it again; permission to save is never what is left.

@@ -379,12 +379,26 @@ export function userWordsRecorded(
   const text =
     known === 0
       ? withoutLeadIn(userWords(recorded, agent), browserHeard, agent)
-      : userWordsBegunInSilence(recorded, echoAfter(recorded, known, agent), agent);
+      : withoutEchoAfter(recorded, browserHeard, agent, known);
   const refusalLost = refuses(browserHeard) && !refuses(text);
   const wordsLost = wordsOf(text).length < wordsOf(browserHeard).length;
   const doubtLost = wordsLost || browserHeard.includes("?");
   const onlyPermissionLeft = doubtLost && permits(text) && !permits(browserHeard);
   return refusalLost || onlyPermissionLeft ? browserHeard : text;
+}
+
+/**
+ * The recording without the echo after the known words. The browser's version went through the same
+ * rule: when it kept more words than the cut leaves, the cut took words of the user.
+ */
+function withoutEchoAfter(
+  recorded: string,
+  browserHeard: string,
+  agent: AgentSpeech,
+  known: number,
+): string {
+  const cut = userWordsBegunInSilence(recorded, echoAfter(recorded, known, agent), agent);
+  return wordsOf(cut).length < wordsOf(browserHeard).length ? recorded : cut;
 }
 
 /**
