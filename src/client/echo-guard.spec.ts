@@ -596,6 +596,21 @@ describe("when the text comes from a recording", () => {
     },
   );
 
+  it.each([
+    { heard: "please create the contact Anna", known: 4, recorded: "Please create the contact." },
+    { heard: "here is", known: 0, recorded: "Yes." },
+  ])("keeps $heard when the recording holds only a permission", ({ heard, known, recorded }) => {
+    const agent = speaking("Here is what the form holds. First name: Anna.");
+
+    expect(userWordsRecorded(recorded, heard, agent, known)).toBe(heard);
+  });
+
+  it("takes the recording's words when both hold a request", () => {
+    const heard = "please create the contact";
+
+    expect(userWordsRecorded("Save it.", heard, ended(SAVE_QUESTION, 300))).toBe("Save it.");
+  });
+
   it("takes the recording's permission when the browser misheard a word of it", () => {
     const agent = ended(SAVE_QUESTION, 300);
 
@@ -693,6 +708,38 @@ describe("when the recognizer misheard names in the agent's voice", () => {
     expect(userWords("and the last name is Kim", speaking("So the last name is Tim."))).toBe("Kim");
   });
 
+  it("keeps only the answer after a read-back that came back with a wrong word", () => {
+    const agent: AgentSpeech = {
+      speaking: undefined,
+      ended: [
+        {
+          text: "Here is what the form holds. First name: Anna. Last name: Savitsky. Phone: 555 0100.",
+          agoMs: 2000,
+        },
+        { text: SAVE_QUESTION, agoMs: 0 },
+      ],
+    };
+    const result =
+      "here is what the form told a first name Anna last name Savitsky phone 555 0100 yes and add a phone";
+
+    expect(userWords(result, agent)).toBe("yes and add a phone");
+  });
+
+  it("does not stop the agent for a name in the part of a sentence it did not get to", () => {
+    const agent: AgentSpeech = {
+      speaking: undefined,
+      ended: [{ text: "I've saved", whole: "I've saved Yaroslav Kozlenko.", agoMs: 0 }],
+    };
+
+    expect(interruptsAgent("I've saved cherry cossack", agent)).toBe(false);
+  });
+
+  it("does not stop the agent for its own number in words", () => {
+    expect(
+      interruptsAgent("the number is five five five", speaking("The number is 555 0100.")),
+    ).toBe(false);
+  });
+
   it("does not stop the agent for its own name, misheard", () => {
     expect(interruptsAgent("Tishiana Testenka", speaking(VALUES))).toBe(false);
   });
@@ -739,6 +786,18 @@ describe("when the user asks for the save over the agent's question", () => {
   ])("stops the agent for %j and keeps it whole", (request) => {
     expect(interruptsAgent(request, agent)).toBe(true);
     expect(userWords(request, agent)).toBe(request);
+  });
+
+  it("keeps a request made of the agent's words when they are in another order", () => {
+    const request = "can you create the contact";
+
+    expect(userWords(request, speaking("I will create the contact for you."))).toBe(request);
+  });
+
+  it("drops the agent's offer when its end came back twice", () => {
+    const heard = "I can create a contact for you create a contact";
+
+    expect(userWords(heard, speaking("I can create a contact for you."))).toBe("");
   });
 
   it.each(["shall I create this contact", "create this contact", "create the contact"])(
@@ -870,6 +929,7 @@ describe("when a recording ends with the agent's next sentence", () => {
     ["Shall I create this contact?", "", SAVE_QUESTION],
     ["Please create this contact", "Please create this contact", SAVE_QUESTION],
     ["Tatiana. I am saving Tishiana", "Tatiana.", "I'm saving Tetiana now."],
+    ["Add a phone.", "Add a phone.", "Phone is empty."],
   ])("takes %j for %j before %j", (recorded, own, next) => {
     expect(withoutNextSentences(recorded, [next])).toBe(own);
   });
@@ -880,6 +940,31 @@ describe("when the user corrects a value and agrees at once", () => {
 
   it.each(["last name Testenka yes", "city Odense yes"])("keeps the correction in %j", (said) => {
     expect(userWords(said, speaking(VALUES))).toBe(said);
+  });
+
+  it.each([
+    ["so the last name is Testenka yes", "So the last name is Testenko, right?"],
+    ["so the last name is Testenka please create the contact", "So the last name is Testenko."],
+    ["adding Olga Testenka yes", "Adding Olha Testenko now."],
+    ["Testenko yes", "Is the last name Testenko?"],
+  ])("keeps all of %j over %j", (said, sentence) => {
+    expect(userWords(said, speaking(sentence))).toBe(said);
+  });
+
+  it("keeps a correction before a yes when it cut the agent's question off", () => {
+    const said = "the last name is Testenka yes";
+    const agent: AgentSpeech = {
+      speaking: undefined,
+      ended: [
+        {
+          text: "The last name is Testenko,",
+          whole: "The last name is Testenko, right?",
+          agoMs: 0,
+        },
+      ],
+    };
+
+    expect(userWords(said, agent)).toBe(said);
   });
 
   it("keeps a correction before a request to create the contact", () => {

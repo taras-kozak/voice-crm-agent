@@ -605,10 +605,25 @@ export function userWordsRecorded(
       ? withoutLeadIn(userWords(recorded, agent), browserHeard, agent)
       : withoutEchoAfter(recorded, browserHeard, agent, known);
   const refusalLost = refuses(browserHeard) && !refuses(text);
-  const wordsLost = wordsOf(text).length < wordsOf(browserHeard).length;
+  const wordsLost =
+    wordsOf(text).length < wordsOf(withoutOpening(browserHeard, agent, known)).length;
   const doubtLost = wordsLost || browserHeard.includes("?");
   const onlyPermissionLeft = doubtLost && canSave(text) && !canSave(browserHeard);
   return refusalLost || onlyPermissionLeft ? browserHeard : text;
+}
+
+/**
+ * The browser's words without the first one or two of a sentence of the agent after the known ones:
+ * they are too few to be cut as an echo, and the recording did not lose them.
+ */
+function withoutOpening(browserHeard: string, agent: AgentSpeech, known: number): string {
+  const tokens = tokensOf(browserHeard);
+  const rest = wordsOf(tokens.slice(known).join(" "));
+  const isOpening =
+    known > 0 &&
+    rest.length < ECHO_START_WORDS &&
+    sentencesOf(agent).some((said) => rest.every((word, index) => word === said[index]));
+  return isOpening ? tokens.slice(0, known).join(" ") : browserHeard;
 }
 
 /**

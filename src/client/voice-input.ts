@@ -495,7 +495,7 @@ export class VoiceInput {
         text: this.deps.recordedText(turn.from, () => {
           // A single word was not enough to stop the agent, but it can be a correction. Over the
           // agent's voice its recording tells first.
-          if (!turn.isUnsure) {
+          if (!turn.isUnsure && !this.isInterimUnsure(turn)) {
             this.holdAgent(turn);
           }
         }),
@@ -504,13 +504,18 @@ export class VoiceInput {
     return turn.draft.text;
   }
 
+  /** Whether the words that may still change can be the agent's own, misheard. */
+  private isInterimUnsure(turn: Turn): boolean {
+    const { known, agent } = this.interimBegun(turn);
+    return turn.interim !== "" && this.canBeAgents(turn.interim, known, agent);
+  }
+
   private sendTurn(turn: Turn, record = true): void {
     this.endTurn();
     const agent = turn.agent ?? this.agentSpeech();
     const begun = this.interimBegun(turn);
     const known = turn.agent === undefined ? begun.known : turn.known;
-    const isInterimUnsure =
-      turn.interim !== "" && this.canBeAgents(turn.interim, begun.known, begun.agent);
+    const isInterimUnsure = this.isInterimUnsure(turn);
     if (turn.interim !== "" && !isInterimUnsure && this.bargeIn()) {
       // It had begun to speak over words too few to stop it.
       turn.holdsAgent = true;
@@ -675,7 +680,7 @@ export class VoiceInput {
       }
     }
     const rest = tokens.slice(known.length);
-    if (taken.begun === undefined || !isSoonAfter(taken.at)) {
+    if (taken.begun === undefined || !(isSoonAfter(taken.at) || this.isQuietSince(taken.at))) {
       return rest.join(" ");
     }
     // The echo of the sentence that was stopped for these words can still go on.
