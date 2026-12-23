@@ -1502,6 +1502,17 @@ describe("Given a form that was read back to the user", () => {
       },
     );
 
+    it("then the end of that sentence, returned with the question, creates nothing", async () => {
+      const echo = `named ${ANNA.firstName} ${ANNA.lastName}. ${SAVE_QUESTION}`;
+      const { crm, say, requestNumber, told } = await givenTold(saves(echo), replies("Pardon?"));
+
+      say(echo);
+      await requestNumber(4);
+
+      expect(told.text).toContain(`named ${ANNA.firstName} ${ANNA.lastName}`);
+      expect(crm.saved).toHaveLength(1);
+    });
+
     it("then a detail the user changes does not bring the same warning back", async () => {
       const { crm, say, requestNumber } = await givenTold(
         calls(
@@ -2170,6 +2181,28 @@ describe("Given a user who typed the words of the save question", () => {
       await requestNumber(3);
 
       expect(crm.saved).toHaveLength(1);
+    });
+  });
+});
+
+describe("Given a user who typed a line and then spoke", () => {
+  describe("when the spoken words repeat the save question", () => {
+    it("then nothing is saved, since they can be the agent's voice", async () => {
+      const echo = "create this contact";
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: echo })),
+        replies("Pardon?"),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      page.send({ type: "user_text", text: "That's everything", typed: true });
+      await page.sentence(3);
+
+      say(echo);
+      await requestNumber(3);
+
+      expect(crm.actions).not.toContain("save");
     });
   });
 });

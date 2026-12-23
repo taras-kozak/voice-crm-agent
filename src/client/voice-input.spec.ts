@@ -160,7 +160,6 @@ describe("Given what the user says is written down from a recording", () => {
 
   it("tells the server which words were typed, and not said", () => {
     userSays("create this contact");
-    vi.advanceTimersByTime(DONE_MS);
     voice.sendTyped("Create this contact");
 
     const typed = sent.flatMap((message) =>

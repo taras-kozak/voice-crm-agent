@@ -1123,12 +1123,15 @@ class ContactAgent implements CallAgent {
     this.askedAfter = this.gate.userMessages.length;
   }
 
-  /** Asks about a form the user knows. What was said before that is no echo of the answer. */
-  private askAgain(): void {
+  /**
+   * Asks about a form the user knows. An answer can hold the echo of the question, and of what
+   * the agent said right before it, from `agentSentencesBefore` on.
+   */
+  private askAgain(agentSentencesBefore = this.said.length): void {
     this.gate.shown = {
       formVersion: this.gate.formVersion,
       userMessagesBefore: this.gate.userMessages.length,
-      agentSentencesBefore: this.said.length,
+      agentSentencesBefore,
     };
     this.askToSave();
   }
@@ -1180,6 +1183,7 @@ class ContactAgent implements CallAgent {
     if (existing.length === 0 || signal.aborted) {
       return false;
     }
+    const sentencesBefore = this.said.length;
     const told = this.say(similarSentence(existing));
     this.reading = told;
     await this.previousSentenceEnded(signal);
@@ -1194,7 +1198,7 @@ class ContactAgent implements CallAgent {
     if (signal.aborted) {
       return false;
     }
-    this.askAgain();
+    this.askAgain(sentencesBefore);
     return true;
   }
 
