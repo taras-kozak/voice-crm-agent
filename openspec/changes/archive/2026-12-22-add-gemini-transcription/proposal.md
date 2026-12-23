@@ -6,7 +6,7 @@ The browser's speech recognition misheard almost every name and address in the f
 
 - On a visitor's Gemini key, Gemini writes down what the user says. The browser still notices when the user speaks, so an interruption is as fast as before.
 - Whenever Gemini gives no text, the browser's words are used.
-- "Yes", "no" and other answers of one or two words go to the agent at once.
+- "Yes", "no" and other answers of one or two words go to the agent at once, unless an earlier utterance is still being written down.
 - The page says that Google gets the recordings.
 
 ## Capabilities

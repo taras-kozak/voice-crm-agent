@@ -89,7 +89,7 @@ export class TypedCall {
   }
 
   type(text: string): void {
-    this.send({ type: "user_text", text, typed: true });
+    this.send({ type: "user_text", text, notEcho: true });
   }
 
   /** Waits until the server has sent nothing for this long. */

@@ -19,4 +19,5 @@ None.
 
 ## Impact
 
-- `src/server/agent/prompt.ts`, `src/server/agent/tool-results.ts`. No new dependency.
+- `src/server/agent/prompt.ts`, `src/server/agent/tool-results.ts`, `src/server/agent/agent.ts`, a reminder in `scripts/agent-check/run.ts`. No new dependency.
+- The open change `add-voice-contact-agent` holds the same requirement, so it changes with it.

@@ -27,8 +27,11 @@ const clientMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("user_text"),
     text: z.string().trim().min(1).max(MAX_USER_TEXT),
-    /** The user typed it. Without it, the text comes from the microphone. */
-    typed: z.boolean().optional(),
+    /**
+     * The words cannot be the agent's voice, returned by the microphone: the user typed them, or
+     * they were heard when the agent had been silent for a while.
+     */
+    notEcho: z.boolean().optional(),
   }),
   /** The user started talking over the agent; `spoken` is the part of the sentence they heard. */
   z.object({ type: z.literal("interrupt"), spoken: spokenText, approximate: z.boolean() }),
