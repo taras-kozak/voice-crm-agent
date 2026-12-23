@@ -211,7 +211,11 @@ const NOT_YET = new RegExp(
     "\\bi (?:(?:already|can|just|may|now) )*(?:create|save)\\b",
     "\\b(?:please|to|you|me|lets|can|could|may) (?:correct|confirm)\\b",
     "\\bcorrect (?:it|this|that|the)\\b",
-    "^(?:please )?correct (?:and|everything (?!is|looks|sounds))",
+    // "Everything is correct and" agrees, "so correct and" asks.
+    "^(?:(?:and|just|now|please|so|then) )*correct (?:please )?and\\b",
+    "(?<!\\b(?:all|is|its|thats) )\\bcorrect everything (?!is|looks|sounds)",
+    "\\bready to\\b",
+    "\\bwould it\\b",
     "\\bright (?:now )?(?:it|this|that|the)\\b",
     "\\b(?:create|save) (?:a|the) (?:correct|right)\\b",
     // One word is what the recognizer can make of a name: "Crete".
@@ -222,7 +226,9 @@ const NOT_YET = new RegExp(
 const ASKS_THE_AGENT = /\b(?:can|could) you (?:please )?(?:just )?(?:create|save)\b/;
 /** What "Shall I" can come back as: beside the rest of the question none of these is the user's. */
 export const SOUNDS_LIKE_SHALL_I = new Set(
-  "a all can could i just may now so sure that thats the then to well would".split(" "),
+  "a all can could i id i'd its ive just may now so sure that thats the then to well would".split(
+    " ",
+  ),
 );
 
 const anyOf = (phrases: string[]) => `(?:${phrases.join("|")})`;

@@ -374,6 +374,11 @@ describe("checkSave", () => {
       "Do I create it?",
       "Create it?",
       "Please create it 👎",
+      "Okay, correct everything and save it",
+      "So correct and save it",
+      "Correct, please, and save it",
+      "So this is ready to save",
+      "Would it save",
     ])("refuses %j, which is not only a request to save", (said) => {
       expect(reasonFor(overValues(said), said)).toBe("not_a_confirmation");
       expect(reasonFor(afterReadBack(said), said)).toBe("not_a_confirmation");
@@ -398,11 +403,12 @@ describe("checkSave", () => {
       "This is the contact, please create it",
       "I want to create the contact",
       "Correct, everything looks good, save it",
+      "Everything is correct and you can save it",
     ])("allows %j", (said) => {
       expect(reasonFor(overValues(said), said)).toBe("allowed");
     });
 
-    it.each(["So create this contact", "Just create this contact", "That create this contact"])(
+    it.each(["So create this contact", "Just create this contact", "I'd create this contact"])(
       "refuses %j after the question, which can be the question itself",
       (said) => {
         expect(reasonFor(afterReadBack(said), said)).not.toBe("allowed");

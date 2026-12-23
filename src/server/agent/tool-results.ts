@@ -10,7 +10,7 @@ import type {
   SaveOutcome,
 } from "../crm/types.ts";
 import { crmDataBlock } from "./crm-text.ts";
-import { SAVED_ACTION } from "./read-back.ts";
+import { FILLED_ACTION, SAVED_ACTION } from "./read-back.ts";
 
 export interface ToolOutcome {
   text: string;
@@ -87,7 +87,7 @@ export function describeFill(outcome: Extract<FillResult, { ok: true }>): ToolOu
   parts.push("The form now holds:");
   return {
     text: withData(parts.join(" "), { form: filledOf(outcome.form), notFilled: outcome.notFilled }),
-    action: filled.length > 0 ? `Filled ${fieldNames(filled)}` : undefined,
+    action: filled.length > 0 ? `${FILLED_ACTION} ${fieldNames(filled)}` : undefined,
   };
 }
 

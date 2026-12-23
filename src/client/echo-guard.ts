@@ -207,6 +207,12 @@ function isPieceOfAgent(
 /** How the agent opens a sentence about its own work. No correction of the user begins like that. */
 const AGENT_OPENING = /^(?:i (?:am|have|will|can)|here is) /;
 const OPENING_WORDS = 3;
+/** The user can begin a request or a correction where the name would come: these are no names. */
+const NEVER_A_NAME = new Set([
+  ...ANSWER_WORDS,
+  ...LABELS,
+  ..."please create save change correct add hold call can could you i it".split(" "),
+]);
 
 /**
  * The names, addresses and numbers in the agent's sentences: words the recognizer can write as any
@@ -252,7 +258,7 @@ function openingAsSaid(words: string[], agent: AgentSpeech): string[] {
       const heard = words[start + offset];
       if (
         heard === undefined ||
-        (!agrees(heard, word) && (!values.has(word) || ANSWER_WORDS.has(heard)))
+        (!agrees(heard, word) && (!values.has(word) || NEVER_A_NAME.has(heard)))
       ) {
         break;
       }
@@ -568,13 +574,31 @@ function withoutLeadIn(text: string, browserHeard: string, agent: AgentSpeech): 
 }
 
 /**
+ * The text without the start of what the agent went on to say: a recording made while the agent
+ * speaks on can end with its next sentence.
+ */
+export function withoutNextSentences(text: string, next: readonly string[]): string {
+  const tokens = text.split(/\s+/).filter((token) => token !== "");
+  const said = next.flatMap(wordsOf);
+  const cut = tokens.findIndex((_, start) => {
+    const rest = wordsOf(tokens.slice(start).join(" "));
+    return (
+      rest.length >= USER_WORDS &&
+      rest.every((word, index) => word === said[index] || isMisheard(word, said[index] ?? ""))
+    );
+  });
+  return cut === -1 ? text : tokens.slice(0, cut).join(" ");
+}
+
+/**
  * Whether the user asks for something in words close to the agent's question: "please create this
- * contact" over "Shall I create this contact?". The word the agent did not say tells them apart.
+ * contact" over "Shall I create this contact?", or "change the last name" over that name. The word
+ * the agent did not say tells them apart.
  */
 function isOwnRequest(result: string, words: string[], agent: AgentSpeech): boolean {
   const said = new Set(sentencesOf(agent).flat());
   return (
-    (words.includes("please") && !said.has("please")) ||
+    ["please", "change"].some((word) => words.includes(word) && !said.has(word)) ||
     (asksToSave(result) &&
       words.some(
         (word) => !said.has(word) && !(said.has("shall") && SOUNDS_LIKE_SHALL_I.has(word)),

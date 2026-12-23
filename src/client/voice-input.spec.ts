@@ -1167,6 +1167,17 @@ describe("Given the agent's voice comes back through the microphone", () => {
       expect(userTexts()).toEqual([]);
     });
 
+    it("does not take the agent's next sentence in the recording for the user's", async () => {
+      agentSaid("The first name is Tetiana.");
+      speaker.current = LATER_QUESTION;
+
+      recordings?.at(-1)?.answer("The first name is Tetiana. Shall I create this contact?");
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(stopped).toBe(0);
+      expect(userTexts()).toEqual([]);
+    });
+
     it.each([
       ["Tatiana.", "Tatiana."],
       [undefined, "Titanic"],
@@ -1177,6 +1188,47 @@ describe("Given the agent's voice comes back through the microphone", () => {
       expect(stopped).toBe(1);
       expect(userTexts()).toEqual([words]);
     });
+  });
+
+  it("does not interrupt the server after a yes for words that can be the agent's", async () => {
+    voice.sendTyped("Yes, that's right.");
+    recordings = [];
+    soundAt = performance.now();
+    speaker.speaking = true;
+    speaker.current = "The first name is Tetiana.";
+
+    voice.final("Titanic", performance.now());
+    vi.advanceTimersByTime(DONE_MS);
+    recordings.at(-1)?.answer("The first name is Tetiana.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(wordsAndStops()).toEqual(["Yes, that's right."]);
+  });
+
+  it.each([
+    { next: "the user's words", goOn: () => voice.interim("no wait", performance.now()) },
+    {
+      next: "more words that can be its own, in a pause of its voice",
+      goOn: () => {
+        speaker.speaking = false;
+        voice.final("Tishiana", performance.now());
+        speaker.speaking = true;
+      },
+    },
+  ])("stops the agent once when words that can be its own go on with $next", async ({ goOn }) => {
+    recordings = [];
+    soundAt = performance.now();
+    speaker.speaking = true;
+    speaker.current = "The first name is Tetiana.";
+    stopped = 0;
+    voice.final("Titanic", performance.now());
+
+    goOn();
+    vi.advanceTimersByTime(DONE_MS);
+    recordings.at(-1)?.answer("Tatiana, no wait.");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(stopped).toBe(1);
   });
 
   it("stops the agent at once without a recording", () => {
