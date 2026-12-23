@@ -380,7 +380,7 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       // One pause, less what a timer may be early.
       expect(logged?.["ms"]).toBeGreaterThanOrEqual(400);
       expect(logged?.["thinkingTokens"]).toBeUndefined();
-    });
+    }, 15_000);
   });
 });
 
@@ -402,6 +402,48 @@ describe("Given a reply that arrives in pieces", () => {
         { type: "text", text: "Who is Zoë Kovač?" },
       ]);
       expect(reply.tokens).toBe(30);
+    });
+  });
+
+  describe.each([
+    {
+      usage: "a count of thinking that grows",
+      first: { usageMetadata: { totalTokenCount: 20, thoughtsTokenCount: 5 } },
+      last: { usageMetadata: { totalTokenCount: 30, thoughtsTokenCount: 12 } },
+      thinkingTokens: 12,
+    },
+    {
+      usage: "a count of thinking at first only",
+      first: { usageMetadata: { totalTokenCount: 20, thoughtsTokenCount: 12 } },
+      last: { usageMetadata: { totalTokenCount: 30 } },
+      thinkingTokens: 12,
+    },
+    // The API leaves the count out when the model did not think.
+    {
+      usage: "tokens and no thinking",
+      first: { usageMetadata: { totalTokenCount: 20 } },
+      last: { usageMetadata: { totalTokenCount: 30 } },
+      thinkingTokens: 0,
+    },
+    {
+      usage: "no usage at all",
+      first: { usageMetadata: undefined },
+      last: { usageMetadata: undefined },
+      thinkingTokens: undefined,
+    },
+  ])("when they report $usage", ({ first, last, thinkingTokens }) => {
+    it(`then the count of thinking known at the end is ${thinkingTokens}`, async () => {
+      const { url } = await givenApi({
+        chunks: [
+          { ...piece([{ text: "Who is" }]), ...first },
+          { ...piece([{ text: " it?" }], "STOP"), ...last },
+        ],
+      });
+      const request = modelAt(url).request([QUESTION]);
+
+      await request.reply;
+
+      expect(request.effortSoFar?.().thinkingTokens).toBe(thinkingTokens);
     });
   });
 });
@@ -493,8 +535,12 @@ describe("Given a reply that does not end", () => {
   const started = piece([{ text: "Who" }], undefined, 12);
 
   describe("when the agent stops it", () => {
-    it("then it fails, the connection closes, and the tokens used so far are known", async () => {
-      const { url, requests } = await givenApi({ chunks: [started], staysOpen: true });
+    it("then it fails, the connection closes, and the tokens and the thinking so far are known", async () => {
+      const thought = {
+        ...started,
+        usageMetadata: { totalTokenCount: 12, thoughtsTokenCount: 5 },
+      };
+      const { url, requests } = await givenApi({ chunks: [thought], staysOpen: true });
       const open = modelAt(url).request([QUESTION]);
       const outcome = outcomeOf(open.reply);
       await until(() => open.tokensSoFar() > 0);
@@ -504,6 +550,7 @@ describe("Given a reply that does not end", () => {
       expect(await outcome).not.toBe("replied");
       await until(() => requests[0]?.closed === true);
       expect(open.tokensSoFar()).toBe(12);
+      expect(open.effortSoFar?.().thinkingTokens).toBe(5);
     });
   });
 
@@ -590,6 +637,21 @@ describe("Given an API that refuses a request", () => {
       expect(reply.stopReason).toBe("end_turn");
       expect(requests).toHaveLength(2);
     });
+  });
+
+  describe("when the connection drops after an overload, and drops again", () => {
+    it("then one more try follows the first drop, and none the second", async () => {
+      const { url, requests } = await givenApi(
+        { status: 503, type: "UNAVAILABLE" },
+        { drops: true },
+        { drops: true },
+        { chunks: [piece([{ text: "Hi" }], "STOP")] },
+      );
+
+      await expect(modelAt(url).request([QUESTION]).reply).rejects.toThrow();
+
+      expect(requests).toHaveLength(3);
+    }, 15_000);
   });
 
   describe("when the key's quota is spent", () => {
@@ -726,8 +788,9 @@ describe("Given an utterance of a visitor with a Gemini key", () => {
   function transcribeAt(
     url: string,
     onTokens: (tokens: number) => void = () => undefined,
+    signal = AbortSignal.any([]),
   ): Promise<string> {
-    return geminiTranscribe("gemini-transcribe-1", url)(KEY, PCM, AbortSignal.any([]), onTokens);
+    return geminiTranscribe("gemini-transcribe-1", url)(KEY, PCM, signal, onTokens);
   }
 
   describe("when it is written down", () => {
@@ -738,12 +801,18 @@ describe("Given an utterance of a visitor with a Gemini key", () => {
           status: "completed",
           steps: [
             { type: "user_input", content: [{ type: "audio" }] },
-            { type: "model_output", content: [{ type: "text", text: "Anna Testenko." }] },
+            {
+              type: "model_output",
+              content: [
+                { type: "text", text: "Anna Testenko." },
+                { type: "text", text: "Save it." },
+              ],
+            },
           ],
         },
       });
 
-      expect(await transcribeAt(url)).toBe("Anna Testenko.");
+      expect(await transcribeAt(url)).toBe("Anna Testenko. Save it.");
 
       const [request] = requests;
       expect(request).toMatchObject({
@@ -760,7 +829,14 @@ describe("Given an utterance of a visitor with a Gemini key", () => {
       const file = Buffer.from(input?.data ?? "", "base64");
       expect(input?.mime_type).toBe("audio/wav");
       expect(file.toString("latin1", 0, 4)).toBe("RIFF");
+      // Uncompressed samples of 16 bits, one channel, 16,000 a second.
+      expect(file.readUInt16LE(20)).toBe(1);
+      expect(file.readUInt16LE(22)).toBe(1);
       expect(file.readUInt32LE(24)).toBe(16_000);
+      expect(file.readUInt32LE(28)).toBe(32_000);
+      expect(file.readUInt16LE(32)).toBe(2);
+      expect(file.readUInt16LE(34)).toBe(16);
+      expect(file.readUInt32LE(40)).toBe(PCM.length);
       expect(file.subarray(44)).toEqual(PCM);
     });
   });
@@ -798,6 +874,20 @@ describe("Given an utterance of a visitor with a Gemini key", () => {
       expect(describeApiError(outcome)).toEqual({ errorType: "RESOURCE_EXHAUSTED", status: 429 });
       expect(String(outcome)).not.toContain(API_ERROR_TEXT);
       expect(requests).toHaveLength(1);
+    });
+  });
+
+  describe("when the request is cancelled before the API answers", () => {
+    it("then it fails and its connection closes", async () => {
+      const { url, requests } = await givenApi({ silent: true });
+      const cancelling = new AbortController();
+      const outcome = outcomeOf(transcribeAt(url, undefined, cancelling.signal));
+      await until(() => requests.length === 1);
+
+      cancelling.abort();
+
+      await until(() => requests[0]?.closed === true);
+      expect(await outcome).toEqual({ errorType: "AbortError", status: 0 });
     });
   });
 });

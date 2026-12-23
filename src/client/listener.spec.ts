@@ -44,6 +44,7 @@ beforeEach(() => {
     final: note(true),
     runEnded: () => undefined,
     failed: () => undefined,
+    listening: () => undefined,
   }).start();
 });
 

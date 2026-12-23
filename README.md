@@ -17,8 +17,8 @@ Without the code the server starts nothing. The page takes the code out of the a
 open the full link again after a reload.
 
 1. Open the link in **Chrome or Edge**. Other browsers may have no speech recognition, or one this
-   page was not tried with; typing always works. Headphones help: on speakers the microphone hears
-   the agent too.
+   page was not tried with; typing always works. Headphones help: on speakers the microphone can
+   still hear the agent.
 2. Press **Start call** and allow the microphone. On a Mac, Chrome may also ask to record the
    system's sound: allow it, so the agent does not hear itself.
 3. Say who the contact is. Use **invented details only**: the CRM is a public demo that anyone

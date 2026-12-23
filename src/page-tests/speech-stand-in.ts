@@ -128,12 +128,13 @@ export const NO_SPEECH_SYNTHESIS = `
  * and the words that were not final are replaced. `hearAll(parts, changedFrom)` replaces them
  * with several interim results and names the first that changed. `end()` ends the run as the browser does after a
  * silence, `fail(error)` ends it with an error, `block()` makes every start fail as it does
- * when the user refuses the microphone.
+ * when the user refuses the microphone. `state.overlaps` counts the runs that started while
+ * another one was still active.
  * Only the prefixed name exists: the bundled Chromium has both, some browsers just that one.
  */
 export const RECOGNITION_STAND_IN = `
 (() => {
-  const state = { starts: 0, running: false, blocked: false, settings: null };
+  const state = { starts: 0, overlaps: 0, running: false, blocked: false, settings: null };
   let active;
   let results = [];
   const resultOf = (text, isFinal) =>
@@ -163,6 +164,9 @@ export const RECOGNITION_STAND_IN = `
           this.onend?.();
         }, 0);
         return;
+      }
+      if (active !== undefined) {
+        state.overlaps += 1;
       }
       active = this;
       state.running = true;
