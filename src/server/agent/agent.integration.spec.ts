@@ -2185,6 +2185,32 @@ describe("Given a user who typed the words of the save question", () => {
   });
 });
 
+describe("Given a user who knows the form and asks where a field is", () => {
+  describe("when the agent's answer comes back together with the repeated save question", () => {
+    it("then nothing is saved, since both are the agent's voice", async () => {
+      const shown = "This is the last name.";
+      const echo = `${shown} ${SAVE_QUESTION}`;
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        calls(toolUse("highlight", { say: shown, target: "lastName" }), toolUse("read_back", {})),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: echo })),
+        replies("Pardon?"),
+      );
+      const { crm, say, requestNumber, page } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      say("That's everything");
+      await page.sentence(3);
+      say("Where is the last name?");
+      await page.sentence(5);
+
+      say(echo);
+      await requestNumber(4);
+
+      expect(crm.actions).not.toContain("save");
+    });
+  });
+});
+
 describe("Given a user who typed a line and then spoke", () => {
   describe("when the spoken words repeat the save question", () => {
     it("then nothing is saved, since they can be the agent's voice", async () => {

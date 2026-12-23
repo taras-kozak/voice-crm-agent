@@ -1125,9 +1125,9 @@ class ContactAgent implements CallAgent {
 
   /**
    * Asks about a form the user knows. An answer can hold the echo of the question, and of what
-   * the agent said right before it, from `agentSentencesBefore` on.
+   * the agent said right before it: since the user's latest message, or since the sentence given.
    */
-  private askAgain(agentSentencesBefore = this.said.length): void {
+  private askAgain(agentSentencesBefore = this.gate.agentSentences.length): void {
     this.gate.shown = {
       formVersion: this.gate.formVersion,
       userMessagesBefore: this.gate.userMessages.length,

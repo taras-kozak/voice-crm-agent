@@ -141,7 +141,7 @@ When the CRM warns before a save that similar contacts exist, the agent SHALL sa
 
 ### Requirement: The agent's own words are no confirmation
 
-A confirmation can be the agent's own voice, returned by the microphone. The Save check SHALL refuse a message that is nothing but a piece of what the agent sent for speech, one sentence after the other, since the user knows the form: from its filling or its last reading on, or, when only the question was asked again, from that question on, together with the sentence about a similar contact when that came right before it. Case, punctuation and the recognizer's "contract" for "contact" SHALL NOT matter. A message also counts as such a piece when it is what those words can sound like: "Wright" (also at the end of a name), "write" and "rite" as "right", "shore", "Shure" and "Schur" as "sure", "DeWitt" as "do it". One word of the question "Shall I create this contact?" alone SHALL pass, since "Create" is a whole answer to it. A message with a word more than the agent's SHALL pass, and so SHALL one the user typed: the page SHALL mark it as typed, since the microphone did not return it. The `tool_result` of a refusal SHALL say that the message repeats the agent's own words. No refusal SHALL tell the model which words to ask for, since the agent would say them first. The system prompt SHALL tell the model never to ask whether to save itself and never to tell the user which words to say.
+A confirmation can be the agent's own voice, returned by the microphone. The Save check SHALL refuse a message that is nothing but a piece of what the agent sent for speech, one sentence after the other, since the user knows the form: from its filling or its last reading on, or, when only the question was asked again, from the first sentence after the user's latest message on; when that question follows the sentence about a similar contact, from that sentence on. Case, punctuation and the recognizer's "contract" for "contact" SHALL NOT matter. A message also counts as such a piece when it is what those words can sound like: "Wright" (also at the end of a name), "write" and "rite" as "right", "shore", "Shure" and "Schur" as "sure", "DeWitt" as "do it". One word of the question "Shall I create this contact?" alone SHALL pass, since "Create" is a whole answer to it. A message with a word more than the agent's SHALL pass, and so SHALL one the user typed: the page SHALL mark it as typed, since the microphone did not return it. The `tool_result` of a refusal SHALL say that the message repeats the agent's own words. No refusal SHALL tell the model which words to ask for, since the agent would say them first. The system prompt SHALL tell the model never to ask whether to save itself and never to tell the user which words to say.
 
 #### Scenario: Part of the save question comes back as an echo
 
@@ -157,6 +157,11 @@ A confirmation can be the agent's own voice, returned by the microphone. The Sav
 
 - **WHEN** the agent said "The CRM already has a contact named Anna Testenko." and asked its save question, the page then sends `user_text` "contact named Anna Testenko. Shall I create this contact?", and the model calls `save_contact` with that quote
 - **THEN** no second contact is created
+
+#### Scenario: A sentence before the repeated question comes back with it
+
+- **WHEN** the user knows the form and asks where the last name is, the agent says "This is the last name." and asks its save question again, the page then sends `user_text` "This is the last name. Shall I create this contact?", and the model calls `save_contact` with that quote
+- **THEN** the save does not run
 
 #### Scenario: The user types the words of the question
 
