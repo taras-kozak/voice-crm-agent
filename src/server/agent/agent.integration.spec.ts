@@ -7,7 +7,7 @@ import {
   type TestServer,
   type TestServerOptions,
 } from "../testing/harness.ts";
-import { GeminiApiError } from "../model-api.ts";
+import { ModelApiError, type ApiErrorKind } from "../model-api.ts";
 import type { ClientMessage } from "../protocol.ts";
 import { calls, HeldReply, replies, ScriptedModel, toolUse } from "../testing/scripted-model.ts";
 import { WENT_ON } from "./agent.ts";
@@ -914,7 +914,7 @@ describe("Given a call that has just opened", () => {
     });
 
     it("then on a visitor's key the log holds the error's type and status, and not the key", async () => {
-      const error = new GeminiApiError(400, "FAILED_PRECONDITION");
+      const error = new ModelApiError("key", 400, "FAILED_PRECONDITION");
       const {
         page,
         say,
@@ -934,9 +934,10 @@ describe("Given a call that has just opened", () => {
   });
 
   describe("when the API answers a request with an error", () => {
-    /** What the user hears after this error, or after an API error with this status. */
-    async function heardAfter(answer: number | Error, key?: string): Promise<string | undefined> {
-      const error = typeof answer === "number" ? new GeminiApiError(answer, "refused") : answer;
+    /** What the user hears after an API error of this kind. */
+    async function heardAfter(kind: ApiErrorKind, key?: string): Promise<string | undefined> {
+      // One status for every kind: only the kind may decide.
+      const error = new ModelApiError(kind, 400, "refused");
       const { page, say } = await openCall(new ScriptedModel(error), { key });
       say("Create a contact");
       const { text } = await page.sentence(2);
@@ -945,35 +946,26 @@ describe("Given a call that has just opened", () => {
     }
 
     it("then a limit reached on the visitor's key sounds different from a fault of the API", async () => {
-      const fault = await heardAfter(500, VISITOR_KEY);
+      const fault = await heardAfter("unavailable", VISITOR_KEY);
 
-      expect(await heardAfter(429, VISITOR_KEY)).not.toBe(fault);
-      expect(await heardAfter(429)).toBe(fault);
+      expect(await heardAfter("quota", VISITOR_KEY)).not.toBe(fault);
+      expect(await heardAfter("quota")).toBe(fault);
     });
 
-    it.each([400, 401, 402, 403])(
-      "then a visitor's key refused with %d is named as the reason, and the server's own is not",
-      async (status) => {
-        const fault = await heardAfter(500, VISITOR_KEY);
-        const refused = await heardAfter(status, VISITOR_KEY);
+    it("then a visitor's key turned down is named as the reason, with its company, and the server's own is not", async () => {
+      const fault = await heardAfter("unavailable", VISITOR_KEY);
+      const refused = await heardAfter("key", VISITOR_KEY);
 
-        expect(refused).not.toBe(fault);
-        expect(refused).not.toBe(await heardAfter(429, VISITOR_KEY));
-        expect(await heardAfter(status)).toBe(fault);
-      },
-    );
+      expect(refused).toContain("Google");
+      expect(refused).not.toBe(fault);
+      expect(refused).not.toBe(await heardAfter("quota", VISITOR_KEY));
+      expect(await heardAfter("key")).toBe(fault);
+    });
 
-    it("then a request Gemini cannot read is not blamed on the visitor's key, and an account it turns down is", async () => {
-      const fault = await heardAfter(500, VISITOR_KEY);
-      const refused = await heardAfter(403, VISITOR_KEY);
+    it("then a request the API cannot read is not blamed on the visitor's key", async () => {
+      const fault = await heardAfter("unavailable", VISITOR_KEY);
 
-      const unreadable = new GeminiApiError(400, "INVALID_ARGUMENT");
-      const turnedDown = new GeminiApiError(400, "FAILED_PRECONDITION");
-      expect(await heardAfter(unreadable, VISITOR_KEY)).toBe(fault);
-      expect(await heardAfter(turnedDown, VISITOR_KEY)).toBe(refused);
-      // The narrower reason of an INVALID_ARGUMENT: a key revoked during the call.
-      const revoked = new GeminiApiError(400, "API_KEY_INVALID");
-      expect(await heardAfter(revoked, VISITOR_KEY)).toBe(refused);
+      expect(await heardAfter("malformed", VISITOR_KEY)).toBe(fault);
     });
   });
 

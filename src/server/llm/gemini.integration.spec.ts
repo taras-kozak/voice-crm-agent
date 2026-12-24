@@ -5,19 +5,20 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { geminiModel } from "./agent/gemini-model.ts";
-import type { HistoryMessage } from "./agent/model.ts";
-import { SYSTEM_PROMPT } from "./agent/prompt.ts";
-import { TOOL_DEFINITIONS, TOOL_NAMES } from "./agent/tools.ts";
-import { loadConfig } from "./config.ts";
-import { CONTACT_FIELDS, HIGHLIGHT_TARGETS } from "./crm/types.ts";
+import type { HistoryMessage } from "../agent/model.ts";
+import { SYSTEM_PROMPT } from "../agent/prompt.ts";
+import { TOOL_DEFINITIONS, TOOL_NAMES } from "../agent/tools.ts";
+import { CONTACT_FIELDS, HIGHLIGHT_TARGETS } from "../crm/types.ts";
+import { describeApiError, type ApiErrorKind } from "../model-api.ts";
+import { startTestServer, until, type TestServer } from "../testing/harness.ts";
+import { geminiModel } from "./gemini-model.ts";
 import { geminiKeyCheck, geminiTranscribe } from "./gemini.ts";
-import { describeApiError } from "./model-api.ts";
-import { startTestServer, until, type TestServer } from "./testing/harness.ts";
+import type { ModelSettings } from "./providers.ts";
 
 const KEY = "AIza-visitor-key-for-this-test-only";
 /** The text of every error the fake API answers with. */
 const API_ERROR_TEXT = "api-error-text-for-this-test-only";
+const SETTINGS: ModelSettings = { model: "gemini-3.5-flash-lite", reasoning: "minimal" };
 const QUESTION: HistoryMessage = {
   role: "user",
   content: [{ type: "text", text: "Create a contact" }],
@@ -130,8 +131,8 @@ function piece(
   };
 }
 
-function modelAt(url: string, environment: Record<string, string> = {}) {
-  return geminiModel(KEY, loadConfig(environment), url);
+function modelAt(url: string, settings: Partial<ModelSettings> = {}) {
+  return geminiModel(KEY, { ...SETTINGS, ...settings }, url);
 }
 
 /** The turns of the nth request (from 1). */
@@ -162,7 +163,7 @@ describe("Given a server set up with a Gemini model", () => {
     it("then the API gets the instructions, the user's words and every tool, with the key in a header only", async () => {
       const { url, requests } = await givenApi({ chunks: [piece([{ text: "Hi" }], "STOP")] });
 
-      await modelAt(url, { GEMINI_MODEL: "another-model" }).request([QUESTION]).reply;
+      await modelAt(url, { model: "another-model" }).request([QUESTION]).reply;
 
       expect(requests).toHaveLength(1);
       expect(requests[0]?.url).toBe("/models/another-model:streamGenerateContent?alt=sse");
@@ -180,12 +181,12 @@ describe("Given a server set up with a Gemini model", () => {
   });
 });
 
-describe("Given another thinking level in the environment", () => {
+describe("Given a model set to think more", () => {
   describe("when the agent requests a reply", () => {
     it("then the API gets that level", async () => {
       const { url, requests } = await givenApi({ chunks: [piece([{ text: "Hi" }], "STOP")] });
 
-      await modelAt(url, { GEMINI_THINKING_LEVEL: "high" }).request([QUESTION]).reply;
+      await modelAt(url, { reasoning: "high" }).request([QUESTION]).reply;
 
       expect(requests[0]?.body).toMatchObject({
         generationConfig: { thinkingConfig: { thinkingLevel: "HIGH" } },
@@ -467,7 +468,7 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
         { status: 429, type: "RESOURCE_EXHAUSTED", afterMs: 2500 },
         { silent: true },
       );
-      const model = geminiModel(KEY, loadConfig({}), url, 3500);
+      const model = geminiModel(KEY, SETTINGS, url, 3500);
 
       const outcome = await outcomeOf(model.request([QUESTION]).reply);
 
@@ -576,7 +577,7 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
         afterMs: 2500,
       });
 
-      await modelAt(url, { GEMINI_THINKING_LEVEL: "low" }).request([QUESTION]).reply;
+      await modelAt(url, { reasoning: "low" }).request([QUESTION]).reply;
 
       expect(requests).toHaveLength(1);
     }, 15_000);
@@ -902,6 +903,35 @@ describe("Given an API that refuses a request", () => {
       expect(requests).toHaveLength(1);
     });
   });
+
+  describe.each<{ status: number; type: string; reason?: string; kind: ApiErrorKind }>([
+    { status: 400, type: "INVALID_ARGUMENT", kind: "malformed" },
+    // The narrower reason of an INVALID_ARGUMENT: a key revoked during the call.
+    { status: 400, type: "INVALID_ARGUMENT", reason: "API_KEY_INVALID", kind: "key" },
+    { status: 400, type: "FAILED_PRECONDITION", kind: "key" },
+    { status: 401, type: "UNAUTHENTICATED", kind: "key" },
+    { status: 402, type: "PAYMENT_REQUIRED", kind: "key" },
+    { status: 403, type: "PERMISSION_DENIED", kind: "key" },
+    { status: 429, type: "RESOURCE_EXHAUSTED", kind: "quota" },
+    { status: 404, type: "NOT_FOUND", kind: "unavailable" },
+    { status: 501, type: "UNIMPLEMENTED", kind: "unavailable" },
+  ])("when it answers $status $type $reason", ({ kind, ...refusal }) => {
+    it(`then the agent learns that it means "${kind}"`, async () => {
+      const { url } = await givenApi(refusal);
+
+      await expect(modelAt(url).request([QUESTION]).reply).rejects.toMatchObject({ kind });
+    });
+  });
+
+  describe("when it stays overloaded", () => {
+    it("then the agent learns that the API is not available", async () => {
+      const { url } = await givenApi({ status: 503, type: "UNAVAILABLE" });
+
+      await expect(modelAt(url).request([QUESTION]).reply).rejects.toMatchObject({
+        kind: "unavailable",
+      });
+    }, 15_000);
+  });
 });
 
 describe("Given a visitor's Gemini key", () => {
@@ -1012,7 +1042,7 @@ describe("Given an API that never answers", () => {
       const { url } = await givenApi({ silent: true });
 
       const check = geminiKeyCheck(() => undefined, url, 50);
-      const reply = outcomeOf(geminiModel(KEY, loadConfig({}), url, 50).request([QUESTION]).reply);
+      const reply = outcomeOf(geminiModel(KEY, SETTINGS, url, 50).request([QUESTION]).reply);
 
       expect(await check(KEY, AbortSignal.any([]))).toBe("unreachable");
       expect(await reply).toEqual({ errorType: "TimeoutError", status: 0 });

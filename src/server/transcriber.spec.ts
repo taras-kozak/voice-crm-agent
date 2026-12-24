@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DailyBudget } from "./limits.ts";
-import { GeminiApiError } from "./model-api.ts";
+import { ModelApiError } from "./model-api.ts";
 import { MAX_UTTERANCE_MS, SAMPLE_RATE } from "./speech-audio.ts";
 import { Transcriber, type Transcribe } from "./transcriber.ts";
 
@@ -155,7 +155,7 @@ describe("Given a call that the server pays for", () => {
     ],
     [
       "nothing when the API refused the request",
-      () => Promise.reject(new GeminiApiError(429, "RESOURCE_EXHAUSTED")),
+      () => Promise.reject(new ModelApiError("quota", 429, "RESOURCE_EXHAUSTED")),
       0,
     ],
   ])("counts %s", async (_, transcribe, tokens) => {
