@@ -103,6 +103,10 @@ describe("unheardDetails", () => {
     ["Bob@Example.com", "bob at example dot com"],
     // The plus and the dot are signs of a regular expression too.
     ["bob+crm@example.com", "It is bob+crm@example.com"],
+    ["bob+crm@example.com", "bob plus crm at example dot com"],
+    // Here "plus" joins two addresses, so it is no part of the second.
+    ["bob@example.com", "anna at example dot com plus bob at example dot com"],
+    ["bob@example.com", "Mail bob at example dot com period Then call"],
   ])("takes %j as given for the next contact by %j", (emailAddress, said) => {
     expect(unheardDetails({ emailAddress }, before([said]))).toEqual([]);
   });
@@ -116,6 +120,10 @@ describe("unheardDetails", () => {
     ["bob.t@example.com", "bobxt@example.com"],
     ["a.testenko@example.com", "anna.testenko@example.com"],
     ["testenko@example.com", "anna dot testenko at example dot com"],
+    ["testenko@example.com", "anna underscore testenko at example dot com"],
+    ["testenko@example.com", "anna dash testenko at example dot com"],
+    ["bob@example.com", "bob at example dot com point ua"],
+    ["p@example.com", "Pat example dot com"],
   ])("does not take %j as given for the next contact by %j", (emailAddress, said) => {
     expect(unheardDetails({ emailAddress }, before([said]))).toEqual(["email address"]);
   });

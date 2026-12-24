@@ -27,9 +27,10 @@ const SPOKEN_SIGNS: Partial<Record<string, string>> = {
   ".": "dot|point|period",
   _: "underscore",
   "-": "dash|hyphen|minus",
+  "+": "plus",
 };
 /** What stands right before an address when it is only the end of a longer one. */
-const LONGER_BEFORE = String.raw`(?<![\p{L}\p{N}@._%+-]|\s(?:dot|point|period|underscore|dash|hyphen|minus)\s+)`;
+const LONGER_BEFORE = String.raw`(?<![\p{L}\p{N}._%+-]|\s(?:dot|point|period|underscore|dash|hyphen|minus)\s+)`;
 /** The same after it. "Period" can end the sentence there, and "at" can lead to a company. */
 const LONGER_AFTER = String.raw`(?![\p{L}\p{N}@_]|[.-][\p{L}\p{N}]|\s+(?:dot|point)\s+[\p{L}\p{N}])`;
 const DIGIT_WORDS = [
