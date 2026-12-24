@@ -74,6 +74,8 @@ Only what lies outside the process is faked, and a fake is passed in, never patc
 Internal modules run for real: the session, the limits, the protocol schemas, the agent loop, the
 Save gate. `vi.mock` on a module of this repository is not used. A behaviour that cannot be
 reached without one is a design problem, and the design is changed so a fake can be passed in.
+One spec replaces the global `fetch`: `providers.integration.spec.ts` proves which request the settings
+lead to, and a company's address is no setting.
 
 The real driver against the real CRM is not part of the suite: a hand-made copy of EspoCRM's
 pages would prove little. The browser's own guard is, because it does not depend on EspoCRM: it

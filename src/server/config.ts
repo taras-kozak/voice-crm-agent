@@ -24,7 +24,7 @@ function integer(defaultValue: number, min: number, max: number) {
 function readModelName(value: string, context: z.RefinementCtx, orElse = ""): ModelName {
   const slash = value.indexOf("/");
   const provider = value.slice(0, Math.max(slash, 0));
-  const model = value.slice(slash + 1);
+  const model = value.slice(slash + 1).trim();
   if (!isProviderId(provider) || model === "") {
     context.addIssue({
       code: "custom",
