@@ -39,7 +39,7 @@ export class CallSlots {
 }
 
 const HOUR_MS = 3_600_000;
-/** A call counts for at least this long, so opening and closing many costs as much as one. */
+/** A call counts for at least this long, so many short calls use up the half hour too. */
 const SHORTEST_CALL_MS = 10_000;
 
 interface AddressCall {
