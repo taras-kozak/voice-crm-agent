@@ -194,11 +194,19 @@ describe.runIf(process.platform === "linux")("Given a server with secrets of its
         vi.stubEnv(name, "a-secret-for-this-test-only");
       }
 
-      const browser = await launchBrowser(loadConfig({}));
-      const started = (await environments())
+      // Chromium overwrites its environment there soon after the start: it is read meanwhile.
+      const seen: string[] = [];
+      let isStarting = true;
+      const launch = launchBrowser(loadConfig({})).finally(() => {
+        isStarting = false;
+      });
+      while (isStarting) {
+        seen.push(...(await environments()));
+      }
+      await (await launch).close();
+      const started = seen
         .map((text) => text.split("\0"))
         .filter((variables) => variables.includes(mark));
-      await browser.close();
 
       // Names only: a failure must not print the environment of whoever runs the test.
       const held = started.map((variables) =>
