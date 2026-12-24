@@ -778,7 +778,8 @@ describe("Given a reply that does not end", () => {
       const { url, requests } = await givenApi({ chunks: [thought], staysOpen: true });
       const open = modelAt(url).request([QUESTION]);
       const outcome = outcomeOf(open.reply);
-      await until(() => open.tokensSoFar() > 0);
+      // Until the API reports a count, the request counts for an estimate.
+      await until(() => open.tokensSoFar() === 12);
 
       open.abort();
 
@@ -790,8 +791,8 @@ describe("Given a reply that does not end", () => {
   });
 
   describe("when the API closes the stream early, and the agent then asks again", () => {
-    it("then the failed request still knows the tokens it used, and the next one starts from none", async () => {
-      const { url } = await givenApi({ chunks: [started] });
+    it("then the failed request still knows the tokens it used, and the next one starts from an estimate of its own", async () => {
+      const { url, requests } = await givenApi({ chunks: [started] });
       const model = modelAt(url);
 
       const failed = model.request([QUESTION]);
@@ -801,7 +802,9 @@ describe("Given a reply that does not end", () => {
       const tokens = { failed: failed.tokensSoFar(), next: next.tokensSoFar() };
       await expect(next.reply).rejects.toThrow();
 
-      expect(tokens).toEqual({ failed: 12, next: 0 });
+      // Four characters for one token, of everything that was sent.
+      const estimate = Math.ceil(JSON.stringify(requests[1]?.body).length / 4);
+      expect(tokens).toEqual({ failed: 12, next: estimate });
     });
   });
 
