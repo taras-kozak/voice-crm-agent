@@ -11,9 +11,9 @@
 
 ### Requirement: Shared editor and contribution conventions
 
-The repository SHALL include `.editorconfig` (UTF-8, LF, final newline, 2-space indent), a pull request template with the sections What Changed, Why This Change and How to Test (the headings `.coderabbit.yaml` reads), a `LICENSE` file, and a matching `license` field in `package.json`.
+The repository SHALL include `.editorconfig` (UTF-8, LF, final newline, 2-space indent), a `LICENSE` file, and a matching `license` field in `package.json`.
 
-#### Scenario: A contributor opens a pull request
+#### Scenario: A contributor opens a file in an editor
 
-- **WHEN** a pull request is created on GitHub
-- **THEN** its description starts from the template, with the What Changed, Why This Change and How to Test headings
+- **WHEN** the editor reads `.editorconfig`
+- **THEN** it saves the file as UTF-8 with LF line ends, a final newline and an indent of 2 spaces

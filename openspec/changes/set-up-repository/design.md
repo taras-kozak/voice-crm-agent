@@ -42,7 +42,7 @@ Done and archived as `2026-12-22-set-up-repository-ci`: the CI workflow with pin
 
 ### Documents written for their readers
 
-The README and `docs/definition-of-done.md` are done and archived as `2026-12-24-set-up-repository-documents`. `CLAUDE.md` for AI agents: commands, supply-chain rules, commit and pull request conventions, configuration rules and end-of-work checks. The pull request template uses the headings CodeRabbit reads (What Changed, Why This Change, How to Test).
+The README and `docs/definition-of-done.md` are done and archived as `2026-12-24-set-up-repository-documents`. `CLAUDE.md` for AI agents: commands, supply-chain rules, commit and pull request conventions, configuration rules and end-of-work checks. The pull request template is done and archived as `2026-12-24-look-at-new-packages`.
 
 ## Risks / Trade-offs
 

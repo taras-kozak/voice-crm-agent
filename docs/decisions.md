@@ -275,6 +275,8 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   without any change of ours, and its fix may have to wait three days, so blocking would stop unrelated work. Rejected:
   osv-scanner, one more tool for the same lockfile; running it before every push, where only one person sees it.
   [Plan][audit]
+- **A person looks at every new package.** The tools do not ask whether a package should be here at all, so the pull
+  request template does: who publishes it, how many downloads, what it does. [Plan][new-packages]
 - **CI on every pull request except drafts, with pinned actions.** Without it a failing test could be merged unseen. A filter
   for `main` would miss pull requests that stand on each other. [Plan][ci]
 - **Dependabot, not Renovate.** It is built into GitHub; Renovate needs an app to be installed. [Plan][ci]
@@ -310,6 +312,7 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [main]: ../openspec/changes/add-voice-contact-agent/design.md
 [setup]: ../openspec/changes/set-up-repository/design.md
 [switchable]: ../openspec/changes/switchable-model/design.md
+[new-packages]: ../openspec/changes/archive/2026-12-24-look-at-new-packages/proposal.md
 [audit]: ../openspec/changes/archive/2026-12-24-audit-dependencies/proposal.md
 [agent-check]: ../openspec/changes/archive/2026-12-21-add-voice-contact-agent-agent-check/design.md
 [agent-loop]: ../openspec/changes/archive/2026-12-21-add-voice-contact-agent-agent-loop/design.md

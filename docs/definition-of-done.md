@@ -46,6 +46,8 @@ What a pull request needs before it is merged. CodeRabbit applies this file to e
 
 - A new or updated package has an exact version, at least 3 days old, from the registry. Its install
   scripts stay off unless the pull request says why they are needed.
+- For every new name in `pnpm-lock.yaml`, also one that another package brings in, the pull request says
+  who publishes it, how many downloads it has and what it does here.
 - The policy in `pnpm-workspace.yaml` is not loosened to make an install pass. Two exceptions: a
   security update younger than 3 days gets a `minimumReleaseAgeExclude` entry for that exact version, with
   a comment, removed once the version is 3 days old; a `trustPolicyExclude` entry has a

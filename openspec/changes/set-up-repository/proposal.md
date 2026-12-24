@@ -13,7 +13,7 @@ This repository is a take-home demo for a hiring team that will read the code as
 - Add Git hooks with husky: commit messages checked by commitlint (Conventional Commits); a pre-push hook running format check, lint, dependency check, typecheck and tests.
 - Add a GitHub Actions workflow that runs the same checks on every pull request, with read-only permissions and actions pinned to commit SHAs. (Done, archived.)
 - Add Dependabot for npm and GitHub Actions, weekly and grouped, with a 3-day cooldown that matches the pnpm release-age rule for version updates, and a documented way to handle a security update that is younger. (Done, archived.)
-- Add repository documents: a README for reviewers, `docs/definition-of-done.md` and `.env.example` (done, archived); `CLAUDE.md` with rules for AI agents working in the repo, `.editorconfig`, a pull request template with the headings CodeRabbit reads, and a license.
+- Add repository documents: a README for reviewers, `docs/definition-of-done.md` and `.env.example` (done, archived); `CLAUDE.md` with rules for AI agents working in the repo, `.editorconfig`, and a license.
 
 ## Capabilities
 
@@ -24,7 +24,6 @@ This repository is a take-home demo for a hiring team that will read the code as
 ### Modified Capabilities
 
 - `repository-docs`: adds the rules for AI agents and the shared conventions to the spec that `2026-12-24-set-up-repository-documents` created.
-- `dependency-supply-chain`: adds vulnerability reporting to the spec that `2026-12-21-set-up-repository-dependencies-and-checks` created.
 
 ## Impact
 
