@@ -61,13 +61,16 @@ On a machine you keep, an AppArmor profile can take the place of the second comm
 limit on for other programs. Follow option 2 of [Chromium's
 instructions](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md),
 which are written for a Chromium you built yourself, with two changes. Name the profile
-`playwright-chromium`, and give it the path of Playwright's two programs, in quotes:
+`playwright-chromium`, and put this line, quotes included, in place of the first one, which sets
+the path. Unlike theirs, it has no slash before `@{HOME}`: that value starts with a slash already,
+and a path that starts with two matches no program.
 
 ```sh
-export CHROMIUM_BUILD_PATH='/@{HOME}/.cache/ms-playwright/chromium{,_headless_shell}-*/chrome*/chrome{,-headless-shell}'
+export CHROMIUM_BUILD_PATH='@{HOME}/.cache/ms-playwright/chromium{,_headless_shell}-*/chrome*/chrome{,-headless-shell}'
 ```
 
-The profile goes by path, so any program that can write to that folder can use the exception too.
+The profile goes by path, so any program that can write to `~/.cache/ms-playwright` can use the
+exception too.
 
 ### What to try
 
