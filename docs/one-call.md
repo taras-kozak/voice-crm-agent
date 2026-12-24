@@ -115,9 +115,9 @@ next.
    [save-gate.ts](../src/server/agent/save-gate.ts) before it clicks. `SaveGate` follows the whole call: the
    agent tells it what was said and when the form changed. `check` then asks: did the user speak after they
    saw the form as it is now, are these their latest words, are they more than a piece of what the agent has
-   just said, and were they not used for a try before? The question about the agent's words is skipped when
-   the page knows they were no echo. `save` adds one rule of its own: after a save that was never confirmed
-   there is no second try.
+   just said, and were they not used for a try before, nor followed by an interruption? The question about the
+   agent's words is skipped when the page knows they were no echo. `save` adds one rule of its own: after a
+   save that was never confirmed there is no second try.
 4. `save` in `crm/driver.ts` clicks Save, reads the stored record back and compares it with the form.
 5. Only then does the agent say that the contact is saved. When the CRM already has a similar contact, nothing
    is saved yet: `askAboutSimilar` in `agent.ts` tells the user and asks what to do. That sentence is marked

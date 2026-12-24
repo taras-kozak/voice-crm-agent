@@ -44,8 +44,8 @@ try, at the lowest cost to keep.
 
 - **File:** `*.spec.ts`, structured Arrange / Act / Assert.
 - **Target:** a function that returns a predictable result from its inputs and has an input space
-  worth spanning: the echo guard, the confirmation check, the environment parser, the record id
-  check.
+  worth spanning: the echo guard, the environment parser, the record id check. The save check
+  (`SaveGate`) is tested the same way: a test tells it what happened in the call, and reads the answer.
 
 ### Where to start
 

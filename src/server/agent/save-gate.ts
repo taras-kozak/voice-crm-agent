@@ -114,7 +114,7 @@ export class SaveGate {
   private formVersion = 0;
   /** Every user message of the call, in the order received. */
   private readonly messages: string[] = [];
-  /** Every sentence of the call sent for speech, in order. */
+  /** The sentences sent for speech, in order, without the greeting and the goodbye. */
   private readonly sentences: string[] = [];
   /** How many of them were sent before the latest user message: only those can be its echo. */
   private beforeLatest = 0;
@@ -156,7 +156,10 @@ export class SaveGate {
     this.formVersion += 1;
   }
 
-  /** The user knows the form as it was at that moment, and what they say after it can allow a save. */
+  /**
+   * The user knows the form as it was at that moment, and what they say after it can allow a save.
+   * Its count of sentences may be of an earlier moment, when an echo of those can still arrive.
+   */
   userKnowsForm(since: Moment): void {
     this.knownSince = since;
   }
