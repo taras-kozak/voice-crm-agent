@@ -3,13 +3,23 @@ import type { EndReason, ServerMessage } from "../server/protocol.ts";
 
 type Refusal = Extract<
   ServerMessage["type"],
-  "denied" | "busy" | "key_required" | "key_rejected" | "budget_spent"
+  | "denied"
+  | "busy"
+  | "address_open"
+  | "address_time"
+  | "key_required"
+  | "key_rejected"
+  | "budget_spent"
 >;
 
 export const REFUSALS: Record<Refusal, string> = {
   denied:
     "This link is incomplete, so the call cannot start. The full link, with its access code, is in the application.",
   busy: "Every place for a call is taken right now. If you just ended a call, try again in a few seconds; otherwise in a few minutes.",
+  address_open:
+    "A call from your network is already open, and each network gets one at a time. If you just ended a call, try again in a few seconds.",
+  address_time:
+    "Your network has used its half hour of calls for this hour, so that others can try the demo too. Please try again later.",
   key_required:
     "This demo has no model credit of its own right now. To talk to the agent, enter your own Gemini API key below.",
   key_rejected:

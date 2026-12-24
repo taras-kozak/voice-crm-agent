@@ -11,7 +11,7 @@ import type { Model, ModelFor } from "../../src/server/agent/model.ts";
 import type { Config } from "../../src/server/config.ts";
 import type { CrmCall, OpenCrm } from "../../src/server/crm/call.ts";
 import type { ActionResult, ContactSnapshot, CrmDriver } from "../../src/server/crm/types.ts";
-import { CallSlots, DailyBudget } from "../../src/server/limits.ts";
+import { AddressCalls, CallSlots, DailyBudget } from "../../src/server/limits.ts";
 import type { Logger } from "../../src/server/log.ts";
 import type { CheckKey } from "../../src/server/model-api.ts";
 import { createCallServer } from "../../src/server/server.ts";
@@ -577,6 +577,7 @@ export async function runAgentCheck(given: AgentCheckDeps): Promise<boolean> {
     config,
     log: check.events.log,
     slots: new CallSlots(1),
+    addressCalls: new AddressCalls(),
     budget,
     checkKey: deps.checkKey,
     transcribe: async () => "",
