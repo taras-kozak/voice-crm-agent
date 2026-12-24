@@ -2,13 +2,13 @@
 
 ## Purpose
 
-The GitHub Actions workflow that runs the check scripts on every pull request, and its security settings.
+The GitHub Actions workflow that runs the check scripts on every pull request and before every deploy, and its security settings.
 
 ## Requirements
 
 ### Requirement: Pull requests run the checks
 
-A GitHub Actions workflow SHALL run on every pull request that is not a draft, whatever branch it targets (opened, synchronized, reopened, marked ready for review) and on manual dispatch. It SHALL install with the frozen lockfile, install the Chromium build that the locked `playwright` version expects, let Chromium's sandbox start on the runner, and run `format:check`, `lint`, `deps:check`, `typecheck` and `test`, then build the page with `build:client` when the branch has that script; any failure SHALL fail the workflow.
+A GitHub Actions workflow SHALL run on every pull request that is not a draft, whatever branch it targets (opened, synchronized, reopened, marked ready for review) and on manual dispatch. It SHALL install with the frozen lockfile, install the Chromium build that the locked `playwright` version expects, let Chromium's sandbox start on the runner, and run `format:check`, `lint`, `deps:check`, `typecheck`, `build:client` and `test`. The tests SHALL run in parts, side by side with the other checks. One last job named `checks` SHALL pass only when every other job passed: it is the check that a merge into `main` requires.
 
 #### Scenario: A ready pull request with a lint warning
 
@@ -18,12 +18,12 @@ A GitHub Actions workflow SHALL run on every pull request that is not a draft, w
 #### Scenario: A failing test
 
 - **WHEN** a test fails
-- **THEN** the workflow fails and the build does not run
+- **THEN** the `checks` job fails, the other parts still run to their end, and the report of the failed part can be downloaded from the run
 
 #### Scenario: The page does not build
 
-- **WHEN** every check passes and `build:client` fails
-- **THEN** the workflow fails on the build step
+- **WHEN** `build:client` fails
+- **THEN** the `checks` job fails, whatever the tests say
 
 #### Scenario: A stacked pull request
 
@@ -33,7 +33,12 @@ A GitHub Actions workflow SHALL run on every pull request that is not a draft, w
 #### Scenario: A draft pull request
 
 - **WHEN** a pull request is still a draft
-- **THEN** the checks job is skipped until it is marked ready for review
+- **THEN** every job is skipped until it is marked ready for review
+
+#### Scenario: A draft is marked ready
+
+- **WHEN** a draft is marked ready for review and its checks still run
+- **THEN** no skipped check named `checks` stands on its commit, so it cannot be merged yet
 
 ### Requirement: Toolchain in CI matches local development
 
@@ -51,14 +56,23 @@ The workflow SHALL read the Node version from `.nvmrc` and the pnpm version from
 
 ### Requirement: The workflow runs with least privilege and pinned actions
 
-The workflow SHALL declare `permissions: contents: read` only, SHALL pin every third-party action to a full commit SHA with the version in a comment, SHALL set a job timeout (`timeout-minutes`), and SHALL cancel an older run of the same pull request when a new commit arrives (`cancel-in-progress: true`).
+The workflow SHALL declare `permissions: contents: read` only, SHALL pin every third-party action to a full commit SHA with the version in a comment, SHALL set a job timeout (`timeout-minutes`), and SHALL cancel an older run of the same pull request when a new commit arrives (`cancel-in-progress`). The checks of a deploy SHALL NOT be cancelled by another run.
 
 #### Scenario: The workflow file is inspected
 
-- **WHEN** `.github/workflows/checks.yml` is read
+- **WHEN** `.github/workflows/checks.yml` and the action it uses, `.github/actions/setup/action.yml`, are read
 - **THEN** every `uses:` of a third-party action is a 40-character commit SHA followed by a comment with its version
 
 #### Scenario: A new commit arrives while the checks run
 
 - **WHEN** a commit is pushed to a pull request whose previous run has not finished
 - **THEN** the previous run is cancelled
+
+### Requirement: The demo is deployed only from a checked main
+
+The deploy SHALL run the same checks on the commit it is about to send, and SHALL NOT start when one of them fails. This holds for a push to `main` and for a deploy started by hand.
+
+#### Scenario: Two pull requests that pass alone and fail together
+
+- **WHEN** both are merged and a test fails on the resulting `main`
+- **THEN** nothing is sent to the machine, and the demo stays on the version it had

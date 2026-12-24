@@ -1,10 +1,11 @@
 # Deploying the demo
 
 The demo runs on one machine: the server in a container, and Caddy in front of it for HTTPS.
-A push to `main` deploys it through `.github/workflows/deploy.yml`.
+A push to `main` deploys it through `.github/workflows/deploy.yml`, once the checks have passed on
+what was pushed. A deploy started by hand waits for them too.
 
 ```
-push to main ─▶ GitHub Actions ──SSH (deploy key, pinned host key)──▶ machine
+push to main ─▶ checks ─▶ deploy ──SSH (deploy key, pinned host key)──▶ machine
                   sources as a tar.gz, then the .env                    │
                                                                         ▼
                                               docker compose build, then up --wait
@@ -71,7 +72,8 @@ of the repository on GitHub:
 
 The last lines it prints are the demo's address, `https://<host>/`. The demo is open to everyone
 who has it. The limits on calls and the daily token budget bound what strangers can use; to stop
-calls on the server's key at once, set `DAILY_TOKEN_BUDGET` to `0` and deploy. The deploy does not pass
+calls on the server's key, set `DAILY_TOKEN_BUDGET` to `0` and deploy; to stop them at once, without
+waiting for the checks, revoke the key at Google. The deploy does not pass
 `ACCESS_CODE` on: a secret with that name on GitHub has no effect and can be deleted.
 
 Give people the lasting link instead, <https://taras-kozak.github.io/voice-crm-agent/>: it stays the
