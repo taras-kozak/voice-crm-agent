@@ -72,13 +72,13 @@ Done and archived as `2026-12-21-add-voice-contact-agent-voice-speech` and `2026
 
 ### A link for the reviewers
 
-The task's first step is "we'll try your demo", without the maintainer present, so the submission is a link. Calls without a visitor's key run on the server's key, when it has one (see "Whose key pays"). A spending cap bounds what they use; an access code can also limit who may call:
+People try the demo on their own, without the maintainer present, so it has to open from a link. Calls without a visitor's key run on the server's key, when it has one (see "Whose key pays"). A spending cap bounds what they use; an access code can also limit who may call:
 
 - An access code, optional and not set on the hosted demo since `2026-12-24-open-demo`: the maintainer opened it to everyone, on a free Gemini key. With `ACCESS_CODE` set, `start_call` must carry the code; a wrong or missing one gets `denied` and no browser starts. The code travels in the link's fragment (`https://<host>/#code=<code>`): the reviewer clicks once and types nothing, and a fragment is not sent to the server or kept in a proxy's log. The page reads it, sends it in `start_call` and removes it from the address bar. The code is 20 characters or more from a random generator, compared in constant time; at that length guessing is not a practical attack, so there is no lockout to build.
 - A spending cap. The daily token budget stops every call on the server's credential when it is spent (calls on a visitor's key go on); the page then says so and shows the recorded video (`VIDEO_URL`), so a reviewer who arrives late still sees the three scenarios. The key used for the demo is one made for it, with its own spending limit at the provider where the account allows one, so the cap does not rest on this server's code alone.
 
 The public address must be HTTPS: browsers give the microphone and speech recognition only to a secure page. The allowed origin is set to that address.
-Alternative: repository and video only, each reviewer running it with their own key. Rejected: four setup steps and a paid key stand between a reviewer and the first screening step. A link without a code was first rejected, because strangers who find it spend the budget up to the cap every day; with a free key that costs no money, and the maintainer chose it.
+Alternative: repository and video only, each reviewer running it with their own key. Rejected: four setup steps and a paid key stand between a reviewer and the first call. A link without a code was first rejected, because strangers who find it spend the budget up to the cap every day; with a free key that costs no money, and the maintainer chose it.
 
 ### Whose key pays
 
@@ -161,7 +161,7 @@ Alternative: unit tests per module with its neighbours mocked. Rejected: they pi
 - [Strangers use the open demo] → the caps on calls and the daily budget bound what they use; a budget of 0 stops calls on the server's key with the next deploy.
 - [The budget runs out, or the server has no credential, when a reviewer arrives] → the page says so and offers the field for the reviewer's own key; when the budget is spent it also shows the video.
 - [A reviewer will not paste a key into a stranger's page] → the video and the local run remain; the code that handles the key is short and open to read, and the page says what happens to it.
-- [The machine is reclaimed or down when a reviewer opens the link] → the video link is in the submission too; the link is checked the day the form is sent and every few days after.
+- [The machine is reclaimed or down when a reviewer opens the link] → there is a video too; the link is checked every few days.
 - [Text in the shared demo written to steer the agent] → CRM text in a data block, a fixed tool list, the Save gate and the navigation limits in code.
 - [The user's real details end up in a public CRM] → the notice before the call; the README repeats it.
 - [The model takes something else for consent, or misses a real one] → the Save gate holds the facts in code (since `2026-12-23-model-hears-consent` no word list), and the agent asks again when it cannot tell; a refused save is cheap, a wrong one is not.
@@ -194,7 +194,7 @@ New code only. Rollback is reverting the pull requests; nothing else depends on 
 
   State on 2026-12-21: the ARM shape was out of capacity in AD-1 and AD-2, and the machine that exists is a `VM.Standard.E5.Flex` (x86_64, 1 OCPU, 12 GB, Oracle Linux 9) in AD-3. It is not Always Free: it runs on the trial's credits, costs the maintainer nothing, and stops when the trial ends, about 30 days after sign-up. The maintainer keeps it for the trial and the ARM machine is tried again from time to time; when one is created, the deploy moves to it and this one is deleted. Docker and Compose are installed, and ports 80 and 443 are open in the security list and in the machine's firewall. The points above about the ARM image apply to the later machine only.
 
-- Oracle may reclaim an Always Free machine that stays idle for 7 days (processor, network and memory all under 20%). A demo that waits for reviewers is idle. The link is checked on the day the form is sent and every few days after, and the video is in the submission in any case.
+- Oracle may reclaim an Always Free machine that stays idle for 7 days (processor, network and memory all under 20%). A demo that waits for reviewers is idle. The link is checked every few days, and there is a video in any case.
 - The daily token budget is counted in memory and starts again when the server restarts. The provider's spending limit on the key is the cap that holds across restarts. Keeping the count in a store is not built.
 - Closed: which credential the hosted demo uses. Since `2026-12-24-open-demo` it is a free Gemini key, open to every visitor; a visitor can also bring their own (see "Whose key pays").
 - What daily budget fits that credential. `check:agent` gives the tokens one call costs; the default of 2 million tokens a day is a placeholder until then, and it should stay below what the free key's own quota allows in a day.
