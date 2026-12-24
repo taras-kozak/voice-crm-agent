@@ -29,7 +29,7 @@ The page tries for 30 seconds from the moment it notices, about 10 seconds after
 
 ### The agent does not learn of the outage
 
-It goes on with the actions it began, and its sentences wait for a report as long as they do for a page that sends none. Its sentences are spoken after the return. Nothing is saved unheard: a save needs a read-back that the page reported as heard and the user's answer to it.
+It goes on with the actions it began, and its sentences wait for a report as long as they do for a page that sends none. Its sentences are spoken after the return. The rule for a save stays as it was: the user has seen the form as it is now, filled on the screen or read back, and then said yes.
 
 ### Speech that was being written down
 
