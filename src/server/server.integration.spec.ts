@@ -178,6 +178,18 @@ describe("Given a local server without an access code", () => {
     });
   });
 
+  // Links sent out while the demo had a code still carry it.
+  describe("when a page starts a call with the code of an old link", () => {
+    it("then the call opens", async () => {
+      const { connect } = await given();
+      const page = await connect();
+
+      page.send({ type: "start_call", code: ACCESS_CODE });
+
+      expect(await page.next("call_started")).toBeDefined();
+    });
+  });
+
   describe("when a page on another origin opens the socket", () => {
     it("then the upgrade is refused with 403 and no session exists", async () => {
       const { connect, crmCalls, logs } = await given();

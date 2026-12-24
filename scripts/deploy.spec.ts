@@ -410,6 +410,22 @@ describe("Given the script that connects a machine to GitHub", () => {
     return run("connect-github.sh", ["admin@machine", demoHost, ...sshOptions], env);
   }
 
+  // Runs the workflow's first step on what GitHub holds. As on GitHub, a value that nobody stored
+  // is empty.
+  async function checkSettings(): Promise<number | null> {
+    const workflow = await readFile(join(repository, ".github/workflows/deploy.yml"), "utf8");
+    const [job = "", step = ""] = workflow.split(/^ {6}- /m);
+    const [header = "", script = ""] = step.split("run: |\n");
+    const env: Record<string, string> = { PATH: process.env["PATH"] ?? "" };
+    for (const [, name = "", kind, stored = ""] of `${job}${header}`.matchAll(
+      /^ +(\w+): \$\{\{ (secrets|vars)\.(\w+) \}\}$/gm,
+    )) {
+      const folder = kind === "secrets" ? "secret" : "variable";
+      env[name] = (await fileInHome(`github/${folder}/${stored}`)) ?? "";
+    }
+    return spawnSync("bash", ["-c", script], { env }).status;
+  }
+
   function publicKeyIn(text: string | undefined): string | undefined {
     return /ssh-ed25519 [A-Za-z0-9+/=]+/.exec(text ?? "")?.[0];
   }
@@ -494,6 +510,15 @@ if [[ -n "\${body+set}" ]]; then printf '%s' "$body"; else cat; fi >"$HOME/githu
     it("then the printed address is the demo that GitHub will deploy", async () => {
       expect(connect({}).stdout).toContain(`https://${SETTINGS.DEMO_HOST}/\n`);
       expect(await fileInHome("github/variable/DEMO_HOST")).toBe(SETTINGS.DEMO_HOST);
+    });
+
+    it("then the workflow's check of its settings passes with what was stored", async () => {
+      // Nothing is stored yet, so only an empty or missing step could pass here.
+      expect(await checkSettings()).not.toBe(0);
+
+      expect(connect({}).status).toBe(0);
+
+      expect(await checkSettings()).toBe(0);
     });
   });
 
