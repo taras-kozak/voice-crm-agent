@@ -121,8 +121,8 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
 
 - **The voice narrates the screen.** Every tool that changes the screen carries a `say` sentence.
   The sentence is spoken when the action starts, and the next action waits for it, for a limited
-  time, so what you hear is what you see. Text a model writes between tool calls cannot be used
-  for this: on this model it comes back as thinking, not as text.
+  time, so what you hear is what you see. Text the model writes next to a tool call is not spoken,
+  and the next request tells it so.
 - **A slow request is sent twice.** Many of Gemini's replies are there in one to two seconds, but
   some hang for seven to nine. After two silent seconds the same request goes out again, and the
   first complete reply that can be used wins. It costs some extra tokens, and does not help when
@@ -139,9 +139,10 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
 - **Say it all at once.** The browser cuts speech at every pause. The page waits 1.5 seconds of
   silence for the rest, and longer after "her email is". So "Create Anna Testenko, her email is ...,
   and save it" reaches the agent as one message. "Yes" and "no" wait too, since a correction can
-  follow. When the user said nothing like an email address or a phone number, the server refuses one
-  the agent fills in, and the agent asks. It does not compare the value: the read-back does that
-  with the user.
+  follow. When the user said nothing like an email address or a phone number for this contact, the
+  server refuses one the agent fills in, and the agent asks. What was said for an earlier contact
+  counts only when it holds the value itself. For this one the value is not compared: the user sees
+  it on the form, and hears it in the read-back.
 - **An interruption is honest.** The page stops the voice at once and reports how much of the
   sentence was spoken. The agent's history only grows: a note records what the user heard of its
   answer, and the tool results say which actions ran.
@@ -177,7 +178,8 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   container too, with Playwright's seccomp profile instead of `--no-sandbox`.
 
 The reasoning behind each, with the alternatives that were rejected, is in
-`openspec/changes/` (the open plan and, under `archive/`, one folder per slice that was built).
+`openspec/changes/` (the open plan and, under `archive/`, one folder per slice that was built). What was
+tried against the real services, and what came of it, is in [docs/what-we-tried.md](docs/what-we-tried.md).
 
 ## Limits
 
@@ -198,8 +200,9 @@ The reasoning behind each, with the alternatives that were rejected, is in
   took from 0.6 to 9 seconds, and in one test call six of seven took longer than two. The user then
   waits in silence. No request was refused for a spent quota, and writing down speech, on another
   Gemini model, stayed under about a second, so the likely cause is load on the model. To see
-  whether a pause was Gemini's, look at `ms` in the `model_request` lines of the server's log. What
-  could help, none of it built or tried: sending the second request to another model, or Google's paid
+  whether a pause was Gemini's, look at `ms` in the `model_request` lines of the server's log. Two
+  ways out [were tried](docs/what-we-tried.md) and are not in the code: another Gemini model for the
+  second request answered badly, and the demo's key does not get Google's paid
   [priority tier](https://ai.google.dev/gemini-api/docs/priority-inference). An ordinary paid key
   lifts the quota, but Google promises no faster replies for it.
 - **Response time is not measured yet.** The target is a first spoken sentence within 2 seconds
@@ -258,7 +261,8 @@ watches for new security releases of Node either. All of that is left to whoever
 | `pnpm build:client` | Bundles the page                                                                                                          |
 
 The integration tests drive the server through a real WebSocket and the built page in Chromium,
-the way their real callers do. [docs/testing.md](docs/testing.md) says how tests are chosen here.
+the way their real callers do. [docs/testing.md](docs/testing.md) says how tests are chosen here, and
+[docs/definition-of-done.md](docs/definition-of-done.md) what a pull request needs before it is merged.
 
 ## Deploying
 

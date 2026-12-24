@@ -4,7 +4,7 @@ Each PR archives the requirements its group completes, so the specs in `main` gr
 
 - Group 1: none; its findings go into `design.md`.
 - Group 2: every `crm-browser-driver` requirement.
-- Group 3: `call-session` "One isolated browser per call", "Live screen stream", "Validated messages", "Connections come from the page", "Configuration from the environment", "Local by default", "Calls need the access code", "A visitor may bring their own Claude key" and "Static files stay inside the public folder"; `voice-interface` "Call page layout", "The call starts on the user's action", "The access code comes from the link" and "Field for the visitor's own Claude key".
+- Group 3: `call-session` "One isolated browser per call", "Live screen stream", "Validated messages", "Connections come from the page", "Configuration from the environment", "Local by default", "Calls need the access code", "A visitor may bring their own key" and "Static files stay inside the public folder"; `voice-interface` "Call page layout", "The call starts on the user's action", "The access code comes from the link" and "Field for the visitor's own key".
 - Group 4: every `contact-agent` requirement except the two of group 7; `call-session` "Limits on sessions and cost" and "No secrets reach the client", which need the agent's spoken endings and its API errors. A read-back "heard to its end" is complete here for typed calls: the text-only speaker of group 3 reports every sentence.
 - Group 5: `voice-interface` "Speech recognition and synthesis", "Speech progress is reported", "Barge-in stops speech locally", "Echo guard", "Transcript" and "Keyboard-operable controls".
 - Group 6: `call-session` "The browser sandbox stays on", whose scenario runs in the container.
@@ -13,9 +13,12 @@ Each PR archives the requirements its group completes, so the specs in `main` gr
 ## 1. Voice spike
 
 - [x] 1.1 Add a throwaway page under `scripts/voice-spike/`: it speaks a sentence, listens at the same time, and shows interim and final results, boundary events, the voice in use (`localService` or not) and every recognition `end` and `error`
-- [ ] 1.2 Run it in Chrome on laptop speakers and on headphones: record how often the agent's own speech comes back as a result, how late its final result arrives, and whether talking over the agent is recognized; on speakers, speak "Shall I create this contact?" in silence several times and record whether an echo final comes back split into its last words ("create this contact"), since such an echo passes the echo guard's tail and reaches the agent as text; the Save gate refuses it whatever the result
-- [ ] 1.3 Record which voices send boundary events, and after how long recognition ends by itself
-- [ ] 1.4 Write the findings in the PR and decide with the maintainer: browser speech as designed, or the Deepgram upgrade; set the echo guard's tail length, its "mostly" threshold, and for a result that spans several sentences the ten seconds it looks back and the four words in a row, from the measured delays and overlaps; if split echoes occurred, decide whether the tail rule must drop them too, since each costs a turn; decide also whether a correction made mostly of the agent's words, which the guard drops now while the agent speaks ("the contact is Hanna Kovalenko" over "The contact is Anna Kovalenko"; an interim "no, Hanna" in one result with the echo before it), must pass; update `design.md` and the voice-interface spec where the findings change them
+
+Tasks 1.2 to 1.4 (measure echo, boundary events and restarts on the page, then choose the speech service) are closed without a run of the page: real calls answered the main question first.
+
+- Browser recognition misheard names and addresses, so Gemini writes the speech down on the call's key: `2026-12-22-add-gemini-transcription`. Deepgram was not needed.
+- On loudspeakers the agent heard itself. The echo guard was changed after those calls: `2026-12-22-fix-voice-echo` and `2026-12-23-hear-only-the-user`.
+- Never measured: which voices send boundary events, and after how long recognition ends by itself.
 
 ## 2. Browser driver and live check
 
@@ -29,15 +32,15 @@ Done and archived in two slices. `2026-12-21-add-voice-contact-agent-call-server
 
 Done and archived in two slices. `2026-12-21-add-voice-contact-agent-agent-tools`: the tool schemas, the read-back sentence, the Save check and the data block. `2026-12-21-add-voice-contact-agent-agent-loop`: the system prompt, the streaming loop with narration, the read-back and Save tools, interruption handling, the turn cap, the budget count and the timing log, tested through the call server with a scripted model.
 
-The agent check (`pnpm check:agent`) is archived as `2026-12-21-add-voice-contact-agent-agent-check`. It has not met the real model yet.
+The agent check (`pnpm check:agent`) is archived as `2026-12-21-add-voice-contact-agent-agent-check`. It has not been run with the real model yet; calls on the hosted demo have.
 
 - [ ] 4.11 Run `pnpm check:agent` with a Gemini key; record the transcript, the timings and the token usage in a pull request; where a reply marked `read` is wrong or the API refuses a request, change the prompt or the request and run again; set the default daily budget from the tokens one call costs
 
 ## 5. Voice
 
-Done and archived in two slices. `2026-12-21-add-voice-contact-agent-voice-speech`: speech output. `2026-12-21-add-voice-contact-agent-voice-recognition`: speech recognition, barge-in by voice, the echo guard and the microphone control. The echo guard's share of words that counts as "mostly" (0.7) is the spike page's default and its one-second tail a choice of that slice; neither they nor the two numbers for results that span several sentences (ten seconds, four words in a row) are measured until task 1.4 sets them.
+Done and archived in two slices. `2026-12-21-add-voice-contact-agent-voice-speech`: speech output. `2026-12-21-add-voice-contact-agent-voice-recognition`: speech recognition, barge-in by voice, the echo guard and the microphone control. The echo guard's share of words that counts as "mostly" (0.7) is the spike page's default and its one-second tail a choice of that slice; neither they nor the two numbers for results that span several sentences (ten seconds, four words in a row) were measured. Later slices changed the guard after real calls.
 
-- [ ] 5.7 Run the reviewer scenarios by voice in Chrome, on speakers and on headphones (create two contacts in one call, correct a name before Save, correct it while the agent types in silence, say "wait" as the cursor reaches Save, ask a question halfway, cough over the agent), measure the time from the user's last word to audible speech, and attach a recording to the PR
+- [ ] 5.7 Run the reviewer scenarios by voice in Chrome, on speakers and on headphones (create two contacts in one call, correct a name before Save, correct it while the agent types in silence, say "wait" as the cursor reaches Save, ask a question halfway, cough over the agent), measure the time from the user's last word to audible speech, and attach a recording to the PR. Done so far: two contacts in one call on the hosted demo, both stored as the user said them (2026-12-24)
 
 ## 6. Documents, packaging and the reviewers' link
 
@@ -46,9 +49,12 @@ Done and archived as `2026-12-21-add-voice-contact-agent-deploy`: the Dockerfile
 - [x] 6.1 Fill the README's architecture, decisions and limitations sections, with the diagram from `design.md` and the known limits (Chrome and Edge for voice, shared public demo and invented details only, headphones, no edit after Save); the measured response time is 6.9
 - [ ] 6.4b Try again to create the Always Free `VM.Standard.A1.Flex` machine until one is available, checking the shape on the created machine and not only in the form; then move the deploy to it, switch the host name, the allowed origin and the reviewers' link to the new machine's sslip.io name, and delete the trial machine before the trial ends
 - [ ] 6.5 Record a video of the three reviewer scenarios and put its address in `VIDEO_URL`
-- [ ] 6.6 Set the daily budget from the tokens one call costs in `check:agent`; the maintainer creates a Gemini key for the demo alone, sets its spending limit at the provider where the account allows one, and adds it as the `GEMINI_API_KEY` secret of the deploy environment
-- [ ] 6.7 The maintainer runs `deploy/connect-github.sh` and the first deploy from `main`; then, from another network, confirm that the link opens a call by voice and that a spent budget shows the video; then confirm that a call without a visitor's key runs on the server's Gemini key (already confirmed on 2026-12-22: the image builds and starts on the machine, Chromium runs with its sandbox, and a call without the code gets `denied`)
-- [x] 6.8 Write the README's "Try it" section: the reviewers' link and how to use one's own Claude key on it, and the local run in three commands with the ways to provide a Claude credential; what a call costs in tokens is 6.9
+- [x] 6.6 Give the hosted demo a Gemini key of its own as the `GEMINI_API_KEY` secret of the deploy environment. It is a free key, so there is no spending limit to set at the provider
+- [ ] 6.6b Set the daily budget from the tokens one call costs in `check:agent` (after 4.11)
+- [x] 6.7 Run `deploy/connect-github.sh` and the first deploy from `main`; then confirm that the link opens a call by voice, and that a call without a visitor's key runs on the server's Gemini key (both confirmed on 2026-12-24)
+- [ ] 6.7b Confirm that a spent budget shows the video (after 6.5)
+- [ ] 6.7c Confirm that the link opens a call by voice from another network; the call of 6.7 does not say which network it came from
+- [x] 6.8 Write the README's "Try it" section: the reviewers' link and how to use one's own key on it, and the local run in three commands; what a call costs in tokens is 6.9
 - [ ] 6.9 After `check:agent` has run with a credential (4.11): put the server's response time (from receiving the text to sending the first sentence) and the tokens one call costs into the README's "What a call costs" and "Limits" sections, in place of "not measured yet"; after the runs by voice (5.7), the same for the headphones limit and for the time from the user's last word to audible speech, which is what the 2-second target is about
 
 ## 7. Save rules the plan gained while the agent was built

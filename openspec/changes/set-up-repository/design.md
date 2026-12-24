@@ -1,6 +1,6 @@
 ## Context
 
-The repository holds a voice-driven agent that operates EspoCRM's public demo, built as a job application demo. The reviewers will clone it, run it, and read the code. It has dependencies, an OpenSpec setup, the pnpm supply-chain policy (PR #1), a CodeRabbit review config, `.coderabbit.yaml` (PR #3), and the code quality checks, done and archived as `2026-12-21-set-up-repository-dependencies-and-checks`. The CI workflow and the Dependabot config are done and archived as `2026-12-22-set-up-repository-ci`. Hooks and documents are still open. There is no source code yet: the agent is planned in a separate change.
+The repository holds a voice-driven agent that operates EspoCRM's public demo, built as a job application demo. The reviewers will clone it, run it, and read the code. It has dependencies, an OpenSpec setup, the pnpm supply-chain policy (PR #1), a CodeRabbit review config, `.coderabbit.yaml` (PR #3), and the code quality checks, done and archived as `2026-12-21-set-up-repository-dependencies-and-checks`. The CI workflow and the Dependabot config are done and archived as `2026-12-22-set-up-repository-ci`. Hooks and some of the documents are still open. When this change began there was no source code: the agent is planned in a separate change.
 
 The setup chosen here is a set of tools that work together and are fast on a small project: pnpm supply-chain policy, oxfmt, type-aware oxlint, knip, husky with commitlint, and a pre-push hook with an informational `pnpm audit`, for a single-package Node project.
 
@@ -42,11 +42,11 @@ Done and archived as `2026-12-22-set-up-repository-ci`: the CI workflow with pin
 
 ### Documents written for their readers
 
-`README.md` in English for reviewers. `CLAUDE.md` for AI agents: commands, supply-chain rules, commit and pull request conventions, configuration rules and end-of-work checks. `docs/definition-of-done.md` lists what a pull request needs before merge; `.coderabbit.yaml` already points its knowledge base at this path. The pull request template uses the headings CodeRabbit reads (What Changed, Why This Change, How to Test). All start in this change; the agent change fills in the architecture and limitations sections.
+The README and `docs/definition-of-done.md` are done and archived as `2026-12-24-set-up-repository-documents`. `CLAUDE.md` for AI agents: commands, supply-chain rules, commit and pull request conventions, configuration rules and end-of-work checks. The pull request template uses the headings CodeRabbit reads (What Changed, Why This Change, How to Test).
 
 ## Risks / Trade-offs
 
-- [Pre-push takes longer as tests grow] → keep `pnpm test` offline and unit-level; live EspoCRM and Claude checks stay in separate scripts.
+- [Pre-push takes longer as tests grow] → keep `pnpm test` offline and unit-level; live EspoCRM and model checks stay in separate scripts.
 - [Dependabot pull requests can conflict with the pnpm policy, e.g. a version losing provenance, or a security update younger than 3 days] → the install in CI fails with `TRUST_DOWNGRADE` or `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`; the maintainer decides, as the policy requires.
 - [Pinned action SHAs are harder to read] → each pin carries the version in a comment, and Dependabot updates both.
 
