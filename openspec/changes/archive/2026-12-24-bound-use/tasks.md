@@ -14,4 +14,4 @@
 
 ## 4. Checks
 
-- [ ] 4.1 Tests for each scenario of the change
+- [x] 4.1 Tests for each scenario of the change
