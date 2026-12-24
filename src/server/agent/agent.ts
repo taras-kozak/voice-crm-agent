@@ -299,6 +299,8 @@ class ContactAgent implements CallAgent {
   private consentStands = false;
   /** How many user messages came before the first one about the contact in progress. */
   private messagesBeforeContact = 0;
+  /** The message that emptied the form: it ends the contact only if a new one is started next. */
+  private emptiedBy: number | undefined;
   /** Email addresses and phone numbers accepted so far: given once, they are not made up. */
   private readonly acceptedDetails: string[] = [];
   /** Whether the user's last words are being answered, with nothing said about them yet. */
@@ -1078,6 +1080,9 @@ class ContactAgent implements CallAgent {
     if (call.name === "start_new_contact" && (await this.holdsUnsaved())) {
       return { text: this.saveUnconfirmed ? FORM_MAY_BE_STORED : FORM_NOT_SAVED, isError: true };
     }
+    if (call.name === "start_new_contact" && !this.unsavedForm && this.emptiedBy !== undefined) {
+      this.contactLeft(this.emptiedBy);
+    }
     if (call.name === "fill_form" || call.name === "start_new_contact") {
       const unheard = this.unheardIn(call.input.fields ?? {});
       if (unheard.length > 0) {
@@ -1109,7 +1114,11 @@ class ContactAgent implements CallAgent {
     const wasUnsaved = this.unsavedForm;
     const outcome = await this.act(call, signal);
     if (wasUnsaved && !this.unsavedForm) {
-      this.contactLeft(latestMessage);
+      if (call.name === "fill_form") {
+        this.emptiedBy = latestMessage;
+      } else {
+        this.contactLeft(latestMessage);
+      }
     }
     // The action had started, so a failure after the interruption says nothing of what it did.
     return outcome.isError === true && signal.aborted
@@ -1139,6 +1148,7 @@ class ContactAgent implements CallAgent {
    */
   private contactLeft(latestMessage: number): void {
     this.messagesBeforeContact = Math.max(0, latestMessage);
+    this.emptiedBy = undefined;
   }
 
   /**

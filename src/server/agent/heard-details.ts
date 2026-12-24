@@ -65,16 +65,18 @@ export function unheardDetails(
   const unheard: string[] = [];
   const { emailAddress = "", phoneNumber = "" } = fields;
   const begunAt = current.findLastIndex((said) => BEGUN_ADDRESS.test(said));
+  // Only while its end is missing: "keep the old one" after it can mean an address from before.
+  const isBeingSaid = begunAt !== -1 && begunAt === current.length - 1;
   if (
     emailAddress !== "" &&
     !current.slice(begunAt + 1).some(holdsAddress) &&
-    !earlier.some((said) => holdsWholeAddress(said, emailAddress))
+    (isBeingSaid || !earlier.some((said) => holdsWholeAddress(said, emailAddress)))
   ) {
     unheard.push("email address");
   }
   if (
     phoneNumber !== "" &&
-    !current.some((said) => NUMBER_SIGN.test(said.replaceAll(ADDRESS, " "))) &&
+    !current.some((said) => NUMBER_SIGN.test(withoutAddresses(said))) &&
     !earlier.some((said) => holdsNumber(said, phoneNumber))
   ) {
     unheard.push("phone number");
@@ -97,16 +99,22 @@ function holdsWholeAddress(said: string, emailAddress: string): boolean {
   return new RegExp(`${LONGER_BEFORE}${address}${LONGER_AFTER}`, "u").test(said.toLowerCase());
 }
 
+/** The digits of "anna1990@example.com" are no phone number. */
+function withoutAddresses(said: string): string {
+  return said.replaceAll(ADDRESS, " ");
+}
+
 function digitsOf(said: string): string {
   return said
     .toLowerCase()
+    .replaceAll(/\bhundred\b/gu, "00")
     .replaceAll(DIGIT_WORD, (word) => String(Math.max(0, DIGIT_WORDS.indexOf(word))))
     .replaceAll(/\D/gu, "");
 }
 
 function holdsNumber(said: string, phoneNumber: string): boolean {
   const digits = digitsOf(phoneNumber);
-  return digits !== "" && digitsOf(said).includes(digits);
+  return digits !== "" && digitsOf(withoutAddresses(said)).includes(digits);
 }
 
 function holdsAddress(said: string): boolean {
