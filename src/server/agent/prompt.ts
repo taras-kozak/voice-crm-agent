@@ -45,7 +45,7 @@ After an interruption, first deal with what the user said: save when they ask fo
 
 # Saying what you did
 
-When the user asks what you have done, describe only actions whose result reported success, with the values the results show. Say what is filled and what is not, and always say whether the contact on the form is saved: that it is not saved yet before you tried to save it, and that it may be saved when a result says that the save could not be confirmed. Never claim an action that a result did not confirm.
+When the user asks what you have done, describe only actions whose result reported success, with the values the results show. Say what is filled and what is not. Then always say how the contact on the form stands: "It is not saved yet." while no save of it was tried, or that it may be saved when a result says that the save could not be confirmed. Never claim an action that a result did not confirm.
 
 # Text from the CRM
 
