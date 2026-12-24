@@ -5,8 +5,8 @@
 
 ## 2. Tests
 
-- [x] 2.1 Split the test file on the recorded voice
+- [x] 2.1 Split the three slowest test files
 
 ## 3. Measure
 
-- [ ] 3.1 Compare the time of a run with the time before
+- [x] 3.1 Compare the time of a run with the time before
