@@ -1424,7 +1424,7 @@ describe("Given a user who does not wait for replies", () => {
       const model = new ScriptedModel(...held);
       const { page, say } = await openCall(model, {
         config: { maxTurns },
-        agentTiming: { stoppedPauseMs: 60 },
+        agentTiming: { stoppedPauseMs: 300 },
       });
 
       for (let message = 0; message <= maxTurns; message += 1) {
@@ -1433,7 +1433,7 @@ describe("Given a user who does not wait for replies", () => {
 
       expect((await page.next("call_ended")).reason).toBe("turns");
       // Past the pause that was running as the call ended.
-      await wait(100);
+      await wait(400);
       expect(model.requests).toHaveLength(2);
       expect(model.aborted).toBe(2);
     });

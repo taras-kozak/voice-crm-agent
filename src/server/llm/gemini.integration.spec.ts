@@ -131,6 +131,9 @@ function piece(
   };
 }
 
+/** A piece of a reply that says neither how many tokens it took nor that the reply ended. */
+const UNCOUNTED = { candidates: [{ content: { role: "model", parts: [{ text: "Who" }] } }] };
+
 function modelAt(url: string, settings: Partial<ModelSettings> = {}) {
   return geminiModel(KEY, { ...SETTINGS, ...settings }, url);
 }
@@ -416,6 +419,22 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
     }, 15_000);
   });
 
+  describe("when a slow request ends without a count before its copy is answered", () => {
+    it("then the copy's reply is used, and the first request counts for the estimate", async () => {
+      const { url, requests } = await givenApi(
+        { chunks: [UNCOUNTED], afterMs: 2500 },
+        // The first request ends before this.
+        { chunks: [piece([{ text: "Hi" }], "STOP", 30)], afterMs: 1000 },
+      );
+
+      const reply = await modelAt(url).request([QUESTION]).reply;
+
+      expect(requests).toHaveLength(2);
+      expect(reply.content).toContainEqual({ type: "text", text: "Hi" });
+      expect(reply.tokens).toBe(30 + estimateOf(requests[0]));
+    }, 15_000);
+  });
+
   describe("when the copy of a slow request ends without a reply that can be used", () => {
     it.each([
       ["cut at the token limit", piece([{ text: "H" }], "MAX_TOKENS", 5)],
@@ -450,6 +469,19 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
 
       expect(reply.stopReason).toBe("max_tokens");
       expect(reply.tokens).toBe(35);
+    }, 15_000);
+
+    it("then a copy that ended without a count counts for the estimate", async () => {
+      const { url, requests } = await givenApi(
+        { chunks: [piece([{ text: "H" }], "MAX_TOKENS", 30)], afterMs: 2600 },
+        { chunks: [UNCOUNTED] },
+      );
+
+      const reply = await modelAt(url).request([QUESTION]).reply;
+
+      expect(requests).toHaveLength(2);
+      expect(reply.stopReason).toBe("max_tokens");
+      expect(reply.tokens).toBe(30 + estimateOf(requests[1]));
     }, 15_000);
   });
 
@@ -820,8 +852,7 @@ describe("Given a reply that does not end", () => {
 
   describe("when the API closes the stream before it reported a count", () => {
     it("then the failed request counts for the estimate", async () => {
-      const uncounted = { candidates: [{ content: { role: "model", parts: [{ text: "Who" }] } }] };
-      const { url, requests } = await givenApi({ chunks: [uncounted] });
+      const { url, requests } = await givenApi({ chunks: [UNCOUNTED] });
       const request = modelAt(url).request([QUESTION]);
 
       await expect(request.reply).rejects.toThrow();
@@ -1133,7 +1164,8 @@ describe("Given an API that never answers", () => {
       const { url, requests } = await givenApi({ silent: true });
 
       const check = geminiKeyCheck(() => undefined, url, 50);
-      const request = geminiModel(KEY, SETTINGS, url, 50).request([QUESTION]);
+      // Longer, so that the request surely reaches the API within it.
+      const request = geminiModel(KEY, SETTINGS, url, 500).request([QUESTION]);
       const reply = outcomeOf(request.reply);
 
       expect(await check(KEY, AbortSignal.any([]))).toBe("unreachable");

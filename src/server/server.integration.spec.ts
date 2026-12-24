@@ -314,7 +314,7 @@ describe("Given a local server without an access code", () => {
       await until(() => agents[0]?.received.length === 1);
       send(6);
 
-      expect(await page.closed).toBe(1008);
+      expect(await Promise.race([page.closed, sleep(2000)])).toBe(1008);
       await until(() => logs.some((line) => line.event === "call_closed"));
       expect(logs.filter((line) => line.event === "message_ignored")).toHaveLength(20);
       expect(agents[0]?.closed).toBe(true);
@@ -434,7 +434,7 @@ describe("Given a local server without an access code", () => {
 
       page.sendRaw(Buffer.from([1, 0]));
 
-      expect(await page.closed).toBe(1008);
+      expect(await Promise.race([page.closed, sleep(2000)])).toBe(1008);
       expect(crmCalls).toHaveLength(0);
     });
   });
