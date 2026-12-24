@@ -178,7 +178,8 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   container too, with Playwright's seccomp profile instead of `--no-sandbox`.
 
 The reasoning behind each, with the alternatives that were rejected, is in
-`openspec/changes/` (the open plan and, under `archive/`, one folder per slice that was built).
+`openspec/changes/` (the open plan and, under `archive/`, one folder per slice that was built). What was
+tried against the real services, and what came of it, is in [docs/what-we-tried.md](docs/what-we-tried.md).
 
 ## Limits
 

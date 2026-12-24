@@ -35,6 +35,8 @@ What a pull request needs before it is merged. CodeRabbit applies this file to e
 ## Documents
 
 - The README, `docs/` and `openspec/specs/` describe what the code does after the change.
+- The result of a trial against a real service (a model, the CRM, a browser) is in
+  [what-we-tried.md](what-we-tried.md), with its date, also when it led to no change.
 - Each environment variable the server reads is in `.env.example`, with a comment and a safe value.
 - A finished part of an OpenSpec change is archived in the pull request that finishes it.
 
