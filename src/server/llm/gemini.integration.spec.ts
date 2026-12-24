@@ -131,6 +131,12 @@ function piece(
   };
 }
 
+/** The piece, with the tier the API says it handled the request on. */
+function servedOn(tier: unknown, chunk: object): object {
+  const { usageMetadata } = chunk as { usageMetadata: object };
+  return { ...chunk, usageMetadata: { ...usageMetadata, serviceTier: tier } };
+}
+
 function modelAt(url: string, settings: Partial<ModelSettings> = {}) {
   return geminiModel(KEY, { ...SETTINGS, ...settings }, url);
 }
@@ -335,7 +341,12 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
     it("then the same request goes out once more, and the user hears the reply to that one once", async () => {
       const { url, requests } = await givenApi(
         { silent: true },
-        { chunks: [piece([{ text: "Hi" }], "STOP", 30, 12)] },
+        {
+          chunks: [
+            servedOn("standard", piece([{ text: "H" }])),
+            piece([{ text: "i" }], "STOP", 30, 12),
+          ],
+        },
       );
 
       const { logged, page } = await firstRequest(url);
@@ -345,6 +356,7 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
         outcome: "replied",
         retries: 0,
         copy: "answered",
+        copyTier: "standard",
         thinkingTokens: 12,
       });
       expect(requests).toHaveLength(2);
@@ -356,15 +368,20 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       expect(page.said().filter(({ text: said }) => said === "Hi")).toHaveLength(1);
     }, 15_000);
 
-    it("then the request that was given up counts as much as the reply", async () => {
+    it("then the request that was given up counts as much as the reply, whose tier may be unreadable", async () => {
       const { url } = await givenApi(
         { silent: true },
-        { chunks: [piece([{ text: "Hi" }], "STOP", 30)] },
+        // A number where the API promises a word. The tier is only for the log; the reply still holds.
+        { chunks: [servedOn(7, piece([{ text: "Hi" }], "STOP", 30))] },
       );
 
-      const reply = await modelAt(url).request([QUESTION]).reply;
+      const request = modelAt(url).request([QUESTION]);
+      const reply = await request.reply;
 
       expect(reply.tokens).toBe(60);
+      expect(reply.content).toContainEqual({ type: "text", text: "Hi" });
+      expect(request.effortSoFar()).toMatchObject({ copy: "answered" });
+      expect(request.effortSoFar()).not.toHaveProperty("copyTier");
     }, 15_000);
 
     it("then both requests stop when the user speaks", async () => {
@@ -409,6 +426,25 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       expect(requests).toHaveLength(2);
       expect(reply.content).toContainEqual({ type: "text", text: "Hi" });
       expect(reply.tokens).toBe(30);
+    }, 15_000);
+  });
+
+  describe("when the API refuses the copy of a slow request because of its tier", () => {
+    it("then the user hears the reply to the first request, and no error", async () => {
+      const { url, requests } = await givenApi(
+        { chunks: [servedOn("standard", piece([{ text: "Hi" }], "STOP"))], afterMs: 2600 },
+        { status: 400, type: "INVALID_ARGUMENT" },
+      );
+
+      const { logged, page } = await firstRequest(url);
+
+      expect((await page.sentence(2)).text).toBe("Hi");
+      expect(logged).toMatchObject({ outcome: "replied", copy: "sent" });
+      // The tier the first request ran on is not the copy's.
+      expect(logged).not.toHaveProperty("copyTier");
+      expect(server?.logs.map(({ event }) => event)).not.toContain("model_error");
+      expect(requests).toHaveLength(2);
+      expect(requests[1]?.body["service_tier"]).toBe("priority");
     }, 15_000);
   });
 
@@ -522,6 +558,7 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       expect(await outcome).not.toBe("replied");
       expect(open.tokensSoFar()).toBe(19);
       expect(open.effortSoFar().thinkingTokens).toBe(8);
+      expect(open.effortSoFar()).not.toHaveProperty("copyTier");
     }, 15_000);
 
     it("then a reply that ended before that and cannot be used is not given to it", async () => {
@@ -549,13 +586,14 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       const { url, requests } = await givenApi(
         answer,
         // Slow, so that a copy sent by mistake does not answer before the new try goes out.
-        { chunks: [piece([{ text: "Hi" }], "STOP")], afterMs: 800 },
+        { chunks: [servedOn("standard", piece([{ text: "Hi" }], "STOP"))], afterMs: 800 },
       );
 
       const { logged } = await firstRequest(url);
 
       expect(logged).toMatchObject({ outcome: "replied", retries: 1 });
       expect(logged?.["copy"]).toBeUndefined();
+      expect(logged).not.toHaveProperty("copyTier");
       expect(requests).toHaveLength(2);
     }, 15_000);
   });
@@ -585,6 +623,7 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       await modelAt(url, { reasoning: "low" }).request([QUESTION]).reply;
 
       expect(requests).toHaveLength(1);
+      expect(requests[0]?.body).not.toHaveProperty("service_tier");
     }, 15_000);
   });
 
@@ -898,6 +937,12 @@ describe("Given an API that refuses a request", () => {
 
       expect(reply.stopReason).toBe("end_turn");
       expect(requests).toHaveLength(4);
+      expect(requests.map(({ body }) => body["service_tier"])).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      ]);
     }, 15_000);
   });
 
