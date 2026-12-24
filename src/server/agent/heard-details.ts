@@ -22,12 +22,16 @@ const NUMBER_SIGN =
   /(?:(?:\d|\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|double|triple)\b)[\s,.()+-]*){3}/iu;
 
 /** What people say for the signs of an address. */
-const SPOKEN_SIGNS: readonly [RegExp, string][] = [
-  [/\s+at\s+/gu, "@"],
-  [/\s+(?:dot|point|period)\s+/gu, "."],
-  [/\s+underscore\s+/gu, "_"],
-  [/\s+(?:dash|hyphen|minus)\s+/gu, "-"],
-];
+const SPOKEN_SIGNS: Partial<Record<string, string>> = {
+  "@": "at",
+  ".": "dot|point|period",
+  _: "underscore",
+  "-": "dash|hyphen|minus",
+};
+/** What stands right before an address when it is only the end of a longer one. */
+const LONGER_BEFORE = String.raw`(?<![\p{L}\p{N}@._%+-]|\s(?:dot|point|period|underscore|dash|hyphen|minus)\s+)`;
+/** The same after it. "Period" can end the sentence there, and "at" can lead to a company. */
+const LONGER_AFTER = String.raw`(?![\p{L}\p{N}@_]|[.-][\p{L}\p{N}]|\s+(?:dot|point)\s+[\p{L}\p{N}])`;
 const DIGIT_WORDS = [
   "zero",
   "one",
@@ -82,18 +86,14 @@ export function unheardDetails(
  * address that only ends or begins like it is another one: "a.testenko@" is not "anna.testenko@".
  */
 function holdsWholeAddress(said: string, emailAddress: string): boolean {
-  const written = SPOKEN_SIGNS.reduce(
-    (text, [spoken, sign]) => text.replaceAll(spoken, sign),
-    said.toLowerCase(),
-  );
+  const spelled = Array.from(emailAddress.toLowerCase().replaceAll(/\s+/gu, ""), (character) => {
+    const written = RegExp.escape(character);
+    const spoken = SPOKEN_SIGNS[character];
+    return spoken === undefined ? written : String.raw`(?:${written}|(?<=\s)(?:${spoken})(?=\s))`;
+  });
   // Spaces can stand anywhere in an address that was spelled out.
-  const spelled = Array.from(emailAddress.toLowerCase().replaceAll(/\s+/gu, ""), (character) =>
-    RegExp.escape(character),
-  ).join(String.raw`\s*`);
-  return new RegExp(
-    String.raw`(?<![\p{L}\p{N}@._%+-])${spelled}(?![\p{L}\p{N}@_]|[.-][\p{L}\p{N}])`,
-    "u",
-  ).test(written);
+  const address = spelled.join(String.raw`\s*`);
+  return new RegExp(`${LONGER_BEFORE}${address}${LONGER_AFTER}`, "u").test(said.toLowerCase());
 }
 
 function digitsOf(said: string): string {
