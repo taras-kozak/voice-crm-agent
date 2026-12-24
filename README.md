@@ -208,6 +208,41 @@ The reasoning behind each, with the alternatives that were rejected, is in
 - **The daily budget is counted in memory**, so a restart resets it. The key's own
   spending limit is the cap that does not depend on this server.
 
+## Why the versions are what they are
+
+Most of these choices look arbitrary until you know what they protect against. The settings are in
+`pnpm-workspace.yaml` unless another file is named.
+
+- **Node 26.15.1, and nothing older.** That release fixes
+  [CVE-2026-143945](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability):
+  memory corruption in `JSON.parse`, rated critical, in 26.0.0 through 26.15.0. Node 22 and 24 are
+  not affected. This server parses JSON that arrives over a WebSocket from anyone who opens the page.
+  `engines` in `package.json` is a floor (`>=26.15.1`), and `engineStrict: true` makes
+  `pnpm install` fail on anything older. `.nvmrc` holds the exact version CI uses, the `Dockerfile`
+  repeats it, and `scripts/image-versions.spec.ts` fails if the two differ.
+- **Exact versions, no carets.** The lockfile holds what gets installed. An exact version in
+  `package.json` also means that a direct dependency changes only when someone edits that line.
+  `saveExact: true` writes them so, and `pnpm deps:check` fails on any that is not.
+- **New releases wait three days.** With `minimumReleaseAge: 4320` (minutes), a bad publish is
+  usually caught by others before it reaches this project.
+- **No loss of trust.** With `trustPolicy: no-downgrade`, pnpm refuses a version that has weaker
+  publishing evidence (provenance or a trusted publisher) than an earlier one, which is what a
+  publish with a stolen token looks like. `trustPolicyIgnoreAfter: 43200` limits the check to
+  versions from the last 30 days.
+- **Install scripts off.** A postinstall script is the cheapest way to run code during an install.
+  None may run here: `allowBuilds` lists `esbuild`, which works without its script, as `false`, and
+  pnpm fails the install when a dependency has a script that is not listed.
+- **Dependabot waits as long.** `cooldown` in `.github/dependabot.yml` is three days too. A security
+  update ignores it by design; `openspec/specs/dependency-supply-chain/spec.md` says what to do then.
+- **CI pins its actions.** Each one is referenced by its full commit SHA, with the version in a
+  comment. The workflows have only `contents: read`, and checkout does not keep its credentials.
+
+pnpm applies the install rules on every install, `pnpm deps:check` fails on a version that is not
+exact, and a test compares the `Dockerfile` with `.nvmrc`. No check protects the rules themselves: a
+change that loosens a setting in `pnpm-workspace.yaml`, lowers `engines`, shortens the Dependabot
+wait, gives a workflow more permissions or references an action by tag still passes CI. Nothing here
+watches for new security releases of Node either. All of that is left to whoever reviews a change.
+
 ## Checks
 
 | Command             | What it does                                                                                                              |
