@@ -146,8 +146,8 @@ function stopReasonOf(finishReason: string, content: readonly ContentBlock[]): s
 }
 
 /**
- * Gemini's word for a request it handles before the usual ones, for about twice the price. A key
- * that does not have this gets the usual handling at the usual price, and no error.
+ * Gemini's word for a request it handles before the usual ones, for about twice the price. The
+ * one key tried without it got the usual handling and no error.
  */
 const URGENT = { service_tier: "priority" };
 

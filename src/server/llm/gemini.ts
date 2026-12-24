@@ -49,7 +49,12 @@ const chunkSchema = z.object({
     .object({
       totalTokenCount: z.number().optional(),
       thoughtsTokenCount: z.number().optional(),
-      serviceTier: z.string().optional().catch(undefined),
+      // For the log only: anything but a short word counts as none, and must not cost the reply.
+      serviceTier: z
+        .string()
+        .regex(/^[\w-]{1,32}$/)
+        .optional()
+        .catch(undefined),
     })
     .optional(),
 });
