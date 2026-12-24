@@ -39,6 +39,8 @@ export interface ModelRequest {
     thinkingTokens: number | undefined;
     /** Set when a slow request was sent a second time: whether the copy answered first. */
     copy?: "sent" | "answered";
+    /** How urgently the API handled the copy, in its own word, once it reported that. */
+    copyTier?: string;
   };
 }
 

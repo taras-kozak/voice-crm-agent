@@ -95,6 +95,8 @@ export interface VoiceInputDeps {
   /** The page's one interrupt path: stops speech and tells the server what was heard. */
   interrupt(): void;
   send(message: ClientMessage): void;
+  /** How many of the call's messages the page has now. */
+  received(): number;
   /**
    * A better text of what was said since this moment; undefined when there is no recording. When
    * there is one, `beforeSending` runs ahead of it: audio on a slow line holds up what follows.
@@ -128,6 +130,8 @@ interface Turn {
   saidAt: number;
   /** When it began, for its recording. */
   from: number;
+  /** How many of the call's messages the page had then: the user knew of no later ones. */
+  received: number;
   /** Whether a recording could lack its first words: it is not known when they were said. */
   lacksStart: boolean;
   /** What the agent had said by the first final words. */
@@ -183,6 +187,8 @@ interface Utterance {
   known: number;
   /** Since when they are recorded. */
   from: number;
+  /** How many of the call's messages the page had when the user began to say them. */
+  received: number;
   /** Until when they were recorded, or when they were sent without a recording. */
   until: number;
   /** Said before them, but in no recording that has a text. */
@@ -412,12 +418,15 @@ export class VoiceInput {
     this.sendText(text, true);
   }
 
-  /** `notEcho`: the words are surely the user's, also when the agent said the same ones. */
-  private sendText(text: string, notEcho: boolean): void {
+  /**
+   * `notEcho`: the words are surely the user's, also when the agent said the same ones. `received`:
+   * how many of the call's messages the page had when they were said, when that is not now.
+   */
+  private sendText(text: string, notEcho: boolean, received = this.deps.received()): void {
     // After another message the server no longer saves on the words before it.
     this.permitted = this.allowsSave(text);
     this.sentWithForm = this.isFormOpen;
-    this.deps.send({ type: "user_text", text, ...(notEcho ? { notEcho } : {}) });
+    this.deps.send({ type: "user_text", text, received, ...(notEcho ? { notEcho } : {}) });
   }
 
   /**
@@ -458,6 +467,7 @@ export class VoiceInput {
         count: 0,
         saidAt: -Infinity,
         from: this.recordingStart(since),
+        received: this.deps.received(),
         lacksStart: since === undefined || since < this.utteranceEnd,
         agent: undefined,
         known: 0,
@@ -560,6 +570,7 @@ export class VoiceInput {
       heard,
       known,
       from: turn.from,
+      received: turn.received,
       until,
       lead: "",
       late: [],
@@ -813,7 +824,7 @@ export class VoiceInput {
   private sendReady(): void {
     let sentAny = false;
     while (this.outgoing[0]?.words !== undefined) {
-      const { line, words, isUnsure, heardWithoutEcho } = this.outgoing[0];
+      const { line, words, received, isUnsure, heardWithoutEcho } = this.outgoing[0];
       this.outgoing.shift();
       if (words === "") {
         line.remove();
@@ -826,7 +837,7 @@ export class VoiceInput {
           this.bargeIn();
         }
         // A recording's text with more words than that can hold the agent's.
-        this.sendText(sent, countWords(sent) <= heardWithoutEcho);
+        this.sendText(sent, countWords(sent) <= heardWithoutEcho, received);
         sentAny = true;
       }
     }

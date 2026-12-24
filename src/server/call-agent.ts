@@ -26,8 +26,11 @@ export interface AgentContext {
 export interface CallAgent {
   /** The call is open: greet the user. */
   start(): void;
-  /** `notEcho`: the text cannot be the agent's own voice. */
-  userText(text: string, notEcho: boolean): void;
+  /**
+   * `notEcho`: the text cannot be the agent's own voice. `behind`: the user said it before the page
+   * had everything the agent sent, so it agrees to nothing the agent did or said since.
+   */
+  userText(text: string, notEcho: boolean, behind: boolean): void;
   interrupt(spoken: string, approximate: boolean): void;
   /** Speech recognition is hearing something. */
   activity(): void;
@@ -37,8 +40,11 @@ export interface CallAgent {
    * is a limit, and resolves once that was spoken.
    */
   end(reason: EndReason): Promise<void>;
-  /** The connection is gone: stop at once, speak nothing. */
-  close(): void;
+  /**
+   * The call is over: stop at once, speak nothing. Resolves once a save that was already clicked
+   * has reported how it ended.
+   */
+  close(): Promise<void>;
 }
 
 export type CreateAgent = (context: AgentContext) => CallAgent;

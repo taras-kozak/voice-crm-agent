@@ -135,6 +135,11 @@ export class Listener {
     this.run();
   }
 
+  /** The network is back: the runs that failed without it say nothing about the next ones. */
+  networkBack(): void {
+    this.failedRuns = 0;
+  }
+
   /** Stops listening and releases the microphone. */
   stop(): void {
     this.wanted = false;

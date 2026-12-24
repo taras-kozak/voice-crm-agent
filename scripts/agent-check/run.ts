@@ -197,7 +197,11 @@ function messageOf(error: unknown): string {
 function memoryCall(crm: InMemoryCrm): CrmCall {
   return {
     driver: crm,
-    startScreen: async () => ({ ack: () => undefined, stop: async () => undefined }),
+    startScreen: async () => ({
+      ack: () => undefined,
+      refresh: () => undefined,
+      stop: async () => undefined,
+    }),
     onLost: () => undefined,
     close: async () => undefined,
   };

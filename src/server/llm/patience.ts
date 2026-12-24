@@ -26,10 +26,16 @@ export interface TryWatch {
   onPiece(): void;
   /** The tokens so far, and how many of them were thinking. */
   onTokens(total: number, thinking: number): void;
+  /** How urgently the API handled the request, in its own word. */
+  onTier(tier: string): void;
 }
 
-/** Asks the model once. */
-export type AskOnce = (signal: AbortSignal, watch: TryWatch) => Promise<ModelReply>;
+/** Asks the model once. An urgent request may cost more, and asks the API to put it first. */
+export type AskOnce = (
+  signal: AbortSignal,
+  watch: TryWatch,
+  isUrgent: boolean,
+) => Promise<ModelReply>;
 
 export interface Patience {
   /**
@@ -57,6 +63,7 @@ interface Attempt {
   /** The tokens the API reported so far. */
   reportedTokens(): number;
   thinkingTokens(): number | undefined;
+  tier(): string | undefined;
   retries(): number;
 }
 
@@ -76,6 +83,7 @@ function startAttempt(
   const signal = AbortSignal.any([callSignal, stop.signal]);
   let tokens = 0;
   let thinkingTokens: number | undefined;
+  let tier: string | undefined;
   let retries = 0;
   let silent = true;
   let running = true;
@@ -97,12 +105,16 @@ function startAttempt(
       tokens = total;
       thinkingTokens = thinking;
     },
+    onTier: (served) => {
+      tier = served;
+    },
   };
 
   async function ask(): Promise<ModelReply> {
     maybeBilled = true;
     try {
-      return await askOnce(signal, watch);
+      // The user has been waiting for a while when the copy goes out.
+      return await askOnce(signal, watch, isCopy);
     } catch (error) {
       if (!accepted && !signal.aborted) {
         // Refused, or the connection failed before an answer: taken as never having reached the API.
@@ -145,6 +157,7 @@ function startAttempt(
     tokens: () => (tokens === 0 && maybeBilled ? inputTokens : tokens),
     reportedTokens: () => tokens,
     thinkingTokens: () => thinkingTokens,
+    tier: () => tier,
     retries: () => retries,
   };
 }
@@ -232,11 +245,13 @@ export function askWithPatience(
     tokensSoFar: () => first.tokens() + (copy?.tokens() ?? 0),
     effortSoFar: () => {
       const thinking = [first, copy].flatMap((attempt) => attempt?.thinkingTokens() ?? []);
+      const copyTier = copy?.tier();
       return {
         retries: first.retries(),
         thinkingTokens:
           thinking.length === 0 ? undefined : thinking.reduce((sum, tokens) => sum + tokens),
         ...(copy === undefined ? {} : { copy: answering === copy ? "answered" : "sent" }),
+        ...(copyTier === undefined ? {} : { copyTier }),
       };
     },
   };

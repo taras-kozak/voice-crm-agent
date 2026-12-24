@@ -6,6 +6,7 @@ import { pageLocators as ids } from "../client/locators.ts";
 import { REFUSALS } from "../client/messages.ts";
 import { AddressCalls } from "../server/limits.ts";
 import { MAX_USER_TEXT, type EndReason } from "../server/protocol.ts";
+import { RESUME_MS } from "../server/resume.ts";
 import {
   GOODBYE_ID,
   hold,
@@ -667,14 +668,22 @@ describe("Given a call in progress", () => {
   describe("when the connection to the server is lost", () => {
     it("then the transcript says so, unlike after End call, and Start call works again", async () => {
       const { page, server: started } = await open();
+      await page.clock.install();
       const endings = $(page, ids.transcript).locator("li.system");
       await startCall(page, started);
       await $(page, ids.endCall).click();
       const endedByUser = await endings.allTextContents();
       await startCall(page, started);
 
+      const inCall = await $(page, ids.callStatus).textContent();
       await started.close();
       server = undefined;
+      // The page first tries to return to its call, for longer than a test may wait.
+      await pageUntil(
+        page,
+        `document.getElementById(${JSON.stringify(ids.callStatus)}).textContent !== ${JSON.stringify(inCall)}`,
+      );
+      await page.clock.fastForward(RESUME_MS);
 
       await $(page, ids.startPanel).waitFor({ state: "visible" });
       expect(await endings.count()).toBe(1);
@@ -864,7 +873,7 @@ describe("Given a call in progress", () => {
           activity: () => undefined,
           speechDone: () => undefined,
           end: () => hold().wait,
-          close: () => undefined,
+          close: async () => undefined,
         }),
       });
       await $(page, ids.startCall).click();
