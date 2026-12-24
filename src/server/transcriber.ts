@@ -3,7 +3,7 @@
 // whatever goes wrong here is answered without a text and the call goes on.
 import type { DailyBudget } from "./limits.ts";
 import type { Logger } from "./log.ts";
-import { describeApiError, GeminiApiError } from "./model-api.ts";
+import { describeApiError, ModelApiError } from "./model-api.ts";
 import { MAX_UTTERANCE_MS, SAMPLE_RATE, TRANSCRIPTION_TIMEOUT_MS } from "./speech-audio.ts";
 
 const BYTES_PER_SECOND = SAMPLE_RATE * 2;
@@ -27,7 +27,8 @@ export type Transcribe = (
 ) => Promise<string>;
 
 export interface TranscriberDeps {
-  transcribe: Transcribe;
+  /** Undefined when no model writes speech down: every utterance is then answered without a text. */
+  transcribe: Transcribe | undefined;
   key: string;
   /** Pays for the requests. Undefined on a visitor's key, which no limit of the server covers. */
   budget: DailyBudget | undefined;
@@ -72,7 +73,9 @@ export class Transcriber {
     const pcm = this.pcm?.subarray(0, this.bytes);
     this.pcm = undefined;
     this.bytes = 0;
+    const { transcribe } = this.deps;
     if (
+      transcribe === undefined ||
       pcm === undefined ||
       pcm.length % 2 !== 0 ||
       this.running >= MAX_RUNNING ||
@@ -82,7 +85,7 @@ export class Transcriber {
       return;
     }
     this.running += 1;
-    this.request(pcm)
+    this.request(transcribe, pcm)
       .then((text) => {
         this.deps.answer(id, text);
       })
@@ -97,8 +100,8 @@ export class Transcriber {
     this.pcm = undefined;
   }
 
-  private async request(pcm: Buffer): Promise<string | undefined> {
-    const { transcribe, key, budget, log, sessionId } = this.deps;
+  private async request(transcribe: Transcribe, pcm: Buffer): Promise<string | undefined> {
+    const { key, budget, log, sessionId } = this.deps;
     const startedAt = performance.now();
     const facts = {
       session: sessionId,
@@ -122,7 +125,7 @@ export class Transcriber {
       });
       return text === "" ? undefined : text;
     } catch (error) {
-      if (error instanceof GeminiApiError) {
+      if (error instanceof ModelApiError) {
         // Refused, so nothing was used. One that was stopped or ran out of time is billed.
         tokens = 0;
       }

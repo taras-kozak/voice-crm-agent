@@ -12,7 +12,7 @@ One workflow, end to end: **create a contact**.
 
 ### The hosted demo
 
-The link comes with the submission. It is open to everyone: no code and no account. At most two
+**<https://132-145-43-232.sslip.io/>** is open to everyone: no code and no account. At most two
 calls run at once; when the page says the demo is busy, try again a few minutes later.
 
 1. Open the link in **Chrome or Edge**. Other browsers may have no speech recognition, or one this
@@ -114,8 +114,12 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
 - **The driver** (`src/server/crm/`) is one function per CRM action. An action that needs a
   certain page checks it first, and each reports what the CRM shows afterwards. Save
   reads the stored record back through EspoCRM's REST API and compares it with the form.
-- **The agent** (`src/server/agent/`) is a streaming tool loop on the Gemini API
-  (`gemini-3.5-flash-lite`). Its tools are the driver's actions and the read-back.
+- **The agent** (`src/server/agent/`) is a streaming tool loop on the model that `AGENT_MODEL`
+  names (`google/gemini-3.5-flash-lite` by default). Its tools are the driver's actions and the
+  read-back.
+- **The model's company** (`src/server/llm/`) is one entry in `providers.ts`: its key, its requests
+  and what its errors mean. The rest of the server does not know which company answers. Google is
+  the only entry so far.
 
 ## Decisions
 
@@ -126,7 +130,7 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
 - **A slow request is sent twice.** Many of Gemini's replies are there in one to two seconds, but
   some hang for seven to nine. After two silent seconds the same request goes out again, and the
   first complete reply that can be used wins. It costs some extra tokens, and does not help when
-  Gemini is slow as a whole (see Limits). This happens only at the thinking level "minimal": above
+  Gemini is slow as a whole (see Limits). This happens only at `AGENT_REASONING=minimal`: above
   it the silence is the model thinking. That a contact is saved is said by the server at once,
   without the model.
 - **The model hears the consent, the code checks the facts.** Whether "come on, just create it"
@@ -163,7 +167,8 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   that the CRM holds.
 - **Browser speech, not a speech service.** No extra paid service and no extra key for whoever
   runs it. The browser mishears names and addresses, so the final text
-  comes from Gemini, on the call's key, and the browser's words are used when that fails. What
+  comes from Gemini, on the call's key, and the browser's words are used when that fails, or always
+  with `TRANSCRIBE_MODEL=off`. What
   browser speech costs is under Limits; the next step, if it cannot hold a call on speakers, is a
   streaming speech-to-text service.
 - **Local by default, and still guarded.** The server listens on `127.0.0.1` until `HOST` opens it to

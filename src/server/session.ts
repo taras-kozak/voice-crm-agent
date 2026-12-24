@@ -50,8 +50,11 @@ export interface SessionDeps {
   slots: CallSlots;
   budget: DailyBudget;
   checkKey: CheckKey;
-  /** Writes speech down on the key the call runs on. */
-  transcribe: Transcribe;
+  /**
+   * Writes speech down on the key the call runs on. Undefined when no model does: the page then
+   * uses its own words.
+   */
+  transcribe: Transcribe | undefined;
   openCrm: OpenCrm;
   createAgent: CreateAgent;
   startCallTimeoutMs?: number;
@@ -268,7 +271,7 @@ export class CallSession {
       return;
     }
     const onVisitorKey = message.key !== undefined;
-    const key = message.key ?? config.geminiKey;
+    const key = message.key ?? config.modelKeys[config.agentModel.provider];
     if (key === undefined) {
       this.refuse("key_required");
       return;

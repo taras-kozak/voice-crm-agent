@@ -3,21 +3,21 @@
 //
 // Plain `fetch` instead of Google's SDK: the server needs one streaming request and one key
 // check, and the SDK brings 38 packages for them.
-import { setTimeout as sleep } from "node:timers/promises";
-
 import { z } from "zod";
 
-import type { Logger } from "./log.ts";
-import { CHECK_TIMEOUT_MS, describeApiError, GeminiApiError, type CheckKey } from "./model-api.ts";
-import { SAMPLE_RATE } from "./speech-audio.ts";
-import type { Transcribe } from "./transcriber.ts";
+import type { Logger } from "../log.ts";
+import {
+  CHECK_TIMEOUT_MS,
+  describeApiError,
+  ModelApiError,
+  type ApiErrorKind,
+  type CheckKey,
+} from "../model-api.ts";
+import { SAMPLE_RATE } from "../speech-audio.ts";
+import type { Transcribe } from "../transcriber.ts";
+import type { TryWatch } from "./patience.ts";
 
 export const GEMINI_API = "https://generativelanguage.googleapis.com/v1beta";
-
-/** Before each new try. An overloaded model often answers again within a few seconds. */
-const RETRY_PAUSES_MS = [500, 1500, 3000];
-/** Answers that a new try may change. Not 429: a spent quota does not come back in a moment. */
-const RETRIED = new Set([408, 500, 502, 503, 504]);
 
 /** A part of a turn. What the server does not read (a thought signature) is kept as it came. */
 const partSchema = z.looseObject({
@@ -63,15 +63,33 @@ const errorSchema = z.object({
   }),
 });
 
+/** Gemini's name for a request it cannot read: our fault, whatever key it came with. */
+const REQUEST_MALFORMED = "INVALID_ARGUMENT";
+const KEY_REFUSED_STATUSES: ReadonlySet<number> = new Set([400, 401, 402, 403]);
+
+function kindOf(status: number, type: string): ApiErrorKind {
+  if (type === REQUEST_MALFORMED) {
+    return "malformed";
+  }
+  if (status === 429) {
+    return "quota";
+  }
+  return KEY_REFUSED_STATUSES.has(status) ? "key" : "unavailable";
+}
+
+function apiError(status: number, type: string): ModelApiError {
+  return new ModelApiError(kindOf(status, type), status, type);
+}
+
 /** The error in a body, or undefined when the body holds none. `reason` is the narrower name. */
-function errorIn(body: unknown, httpStatus: number): GeminiApiError | undefined {
+function errorIn(body: unknown, httpStatus: number): ModelApiError | undefined {
   const parsed = errorSchema.safeParse(body);
   if (!parsed.success) {
     return undefined;
   }
   const { code, status, details } = parsed.data.error;
   const reason = details?.find((detail) => detail.reason !== undefined)?.reason;
-  return new GeminiApiError(code ?? httpStatus, reason ?? status ?? "unknown");
+  return apiError(code ?? httpStatus, reason ?? status ?? "unknown");
 }
 
 /** `onRefused` runs as soon as the status is known: the body of a refusal may take longer. */
@@ -95,42 +113,7 @@ async function send(
   const answer: unknown = await response.json().catch(() => undefined);
   // The Interactions API puts the error into a list.
   const body: unknown = Array.isArray(answer) ? answer[0] : answer;
-  throw errorIn(body, response.status) ?? new GeminiApiError(response.status, "unknown");
-}
-
-/** Told when a try failed, which may be more than once for one try, and when the next one goes out. */
-export interface RetryWatch {
-  onFailure(): void;
-  onRetry(): void;
-}
-
-/** Tries again while the API is overloaded, and once when the connection failed before an answer. */
-async function sendPatiently(
-  url: string,
-  key: string,
-  init: RequestInit,
-  signal: AbortSignal,
-  watch: RetryWatch,
-) {
-  let lostConnection = false;
-  for (const pause of RETRY_PAUSES_MS) {
-    try {
-      return await send(url, key, { ...init, signal }, () => {
-        watch.onFailure();
-      });
-    } catch (error) {
-      const answered = error instanceof GeminiApiError;
-      const passing = answered ? RETRIED.has(error.status) : !lostConnection && !signal.aborted;
-      if (!passing) {
-        throw error;
-      }
-      watch.onFailure();
-      lostConnection ||= !answered;
-    }
-    await sleep(pause, undefined, { signal });
-    watch.onRetry();
-  }
-  return send(url, key, { ...init, signal });
+  throw errorIn(body, response.status) ?? apiError(response.status, "unknown");
 }
 
 /** An event's data. An error can arrive as bare JSON, without the `data:` in front of it. */
@@ -159,22 +142,19 @@ async function* events(body: ReadableStream<Uint8Array>): AsyncGenerator<string>
   }
 }
 
-/**
- * Sends one request and yields the pieces of the reply as they arrive. Without a `watch` a
- * request that fails is not tried again.
- */
+/** Sends one request and yields the pieces of the reply as they arrive. */
 export async function* streamGemini(
   request: { apiUrl: string; key: string; model: string; body: object },
   signal: AbortSignal,
-  watch?: RetryWatch,
+  watch: TryWatch,
 ): AsyncGenerator<GeminiChunk> {
   const { apiUrl, key, model, body } = request;
   const url = `${apiUrl}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
-  const init = { method: "POST", body: JSON.stringify(body) };
-  const response =
-    watch === undefined
-      ? await send(url, key, { ...init, signal })
-      : await sendPatiently(url, key, init, signal, watch);
+  const init = { method: "POST", body: JSON.stringify(body), signal };
+  const response = await send(url, key, init, () => {
+    watch.onRefused();
+  });
+  watch.onAccepted();
   if (response.body === null) {
     return;
   }
@@ -266,7 +246,7 @@ export function geminiKeyCheck(
       return "ok";
     } catch (error) {
       if (
-        error instanceof GeminiApiError &&
+        error instanceof ModelApiError &&
         (error.status === 401 || error.status === 403 || error.type === "API_KEY_INVALID")
       ) {
         return "rejected";

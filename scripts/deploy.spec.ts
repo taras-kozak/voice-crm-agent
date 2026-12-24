@@ -129,6 +129,9 @@ describe("Given the machine's deploy program", () => {
     const KEPT_IN: Record<string, "secrets" | "vars"> = {
       DEMO_HOST: "vars",
       GEMINI_API_KEY: "secrets",
+      AGENT_MODEL: "vars",
+      AGENT_REASONING: "vars",
+      TRANSCRIBE_MODEL: "vars",
       VIDEO_URL: "vars",
       DAILY_TOKEN_BUDGET: "vars",
     };

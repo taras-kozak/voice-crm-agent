@@ -1322,6 +1322,26 @@ describe("Given a call on a visitor's key", () => {
     });
   });
 
+  describe("when the server is set to write no speech down, and the page sends an utterance", () => {
+    it("then the page learns there is no text, nothing was tried, and the call goes on", async () => {
+      const { page, agents, logs } = await openCall({
+        environment: { TRANSCRIBE_MODEL: "off" },
+        transcribe: async () => SPOKEN,
+      });
+
+      page.sendRaw(Buffer.concat(PIECES));
+      page.send({ type: "transcribe", id: "u1" });
+
+      expect(await page.next("transcribed")).toEqual({ type: "transcribed", id: "u1" });
+      // The page gets the same answer when a try fails: only the log tells the two apart.
+      const events = logs.map((line) => line.event);
+      expect(events).not.toContain("speech_transcribed");
+      expect(events).not.toContain("transcription_failed");
+      page.send({ type: "user_text", text: SPOKEN });
+      await until(() => agents[0]?.received.includes(`user_text:${SPOKEN}`) === true);
+    });
+  });
+
   describe("when an utterance is longer than the limit", () => {
     it("then it is not sent to the model, and the next one is", async () => {
       const lengths: number[] = [];

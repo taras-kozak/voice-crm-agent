@@ -10,6 +10,9 @@
 #                                  it, every call needs the visitor's own key
 #   variables  DEPLOY_HOST         the machine's address
 #              DEMO_HOST           the public host name, for example 203-0-113-7.sslip.io
+#              AGENT_MODEL         optional: <company>/<model>; .env.example has the default
+#              AGENT_REASONING     optional: how much the model thinks before it answers
+#              TRANSCRIBE_MODEL    optional: writes speech down; "off" for the browser's words
 #              VIDEO_URL           optional: the recorded demo, shown when the budget is spent
 #              DAILY_TOKEN_BUDGET  optional: tokens per day on the server's key
 name: Deploy
@@ -86,6 +89,9 @@ jobs:
       - name: Send the settings and start
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+          AGENT_REASONING: ${{ vars.AGENT_REASONING }}
+          TRANSCRIBE_MODEL: ${{ vars.TRANSCRIBE_MODEL }}
           VIDEO_URL: ${{ vars.VIDEO_URL }}
           DAILY_TOKEN_BUDGET: ${{ vars.DAILY_TOKEN_BUDGET }}
         run: |

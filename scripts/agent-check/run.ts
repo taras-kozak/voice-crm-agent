@@ -340,7 +340,7 @@ class AgentCheck {
     );
     const error = this.events.modelErrors[errorsBefore];
     if (error !== undefined) {
-      throw new Error(`The Gemini API refused a request (${error}).`);
+      throw new Error(`The model's API refused a request (${error}).`);
     }
     await this.throwIfOver(call);
     const timing = this.events.timings[timingsBefore];

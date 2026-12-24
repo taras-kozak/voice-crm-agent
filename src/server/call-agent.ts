@@ -15,7 +15,7 @@ export interface AgentContext {
   sessionId: string;
   driver: CrmDriver;
   port: AgentPort;
-  /** The Gemini API key this call runs on. */
+  /** The API key this call runs on, of the company in `config.agentModel`. */
   key: string;
   /** The visitor brought that key, so its usage is not the server's to count. */
   onVisitorKey: boolean;

@@ -14,6 +14,7 @@ import type { AgentContext, CallAgent, CreateAgent } from "../call-agent.ts";
 import { loadConfig, type Config } from "../config.ts";
 import type { CrmCall } from "../crm/call.ts";
 import { CallSlots, DailyBudget } from "../limits.ts";
+import { chosenModels } from "../llm/providers.ts";
 import type { Logger } from "../log.ts";
 import { messageText } from "../message-text.ts";
 import type { CheckKey, KeyCheck } from "../model-api.ts";
@@ -200,7 +201,10 @@ export interface TestServerOptions {
   hasServerKey?: boolean;
   /** What the API answers about a key. */
   keyCheck?: (key: string, signal: AbortSignal) => KeyCheck | Promise<KeyCheck>;
-  /** What the transcription model answers; without it, that nothing was said. */
+  /**
+   * What the transcription model answers; without it, that nothing was said. Left out, as in
+   * `main.ts`, when the environment turns the model off.
+   */
   transcribe?: Transcribe;
   crmUnreachable?: boolean;
   /** The CRM login finishes only once this settles. */
@@ -447,7 +451,7 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     maxConnections: options.maxConnections,
     log,
     checkKey,
-    transcribe: options.transcribe ?? (async () => ""),
+    transcribe: chosenModels(config).transcribe && (options.transcribe ?? (async () => "")),
     openCrm: async () => {
       await options.crmLogin;
       if (options.crmUnreachable === true) {

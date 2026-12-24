@@ -74,6 +74,8 @@ Only what lies outside the process is faked, and a fake is passed in, never patc
 Internal modules run for real: the session, the limits, the protocol schemas, the agent loop, the
 Save gate. `vi.mock` on a module of this repository is not used. A behaviour that cannot be
 reached without one is a design problem, and the design is changed so a fake can be passed in.
+One spec replaces the global `fetch`: `providers.integration.spec.ts` proves which request the settings
+lead to, and a company's address is no setting.
 
 The real driver against the real CRM is not part of the suite: a hand-made copy of EspoCRM's
 pages would prove little. The browser's own guard is, because it does not depend on EspoCRM: it
@@ -84,8 +86,8 @@ the driver against the public demo instead, and `pnpm check:agent` runs typed co
 through the real model. Neither runs in the hooks or in CI: one needs the network, the other
 costs tokens.
 
-The agent check needs a Gemini key (`GEMINI_API_KEY` in `.env`) and stops with a message when there
-is none. Its checks test two different things:
+The agent check runs on the model in `AGENT_MODEL`. It needs that company's key (`GEMINI_API_KEY`
+in `.env`) and stops with a message when there is none. Its checks test two different things:
 
 - **The model.** The check sees every call of `save_contact` in the model's replies, refused by
   the Save gate or not: the agent must not try to save before the user's yes, on "Don't save it

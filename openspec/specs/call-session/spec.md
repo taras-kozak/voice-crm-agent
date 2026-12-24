@@ -138,12 +138,22 @@ The server MUST accept a WebSocket upgrade only when its `Origin` header is in t
 
 ### Requirement: Configuration from the environment
 
-The server SHALL read the Gemini key and models for the agent and for speech, the EspoCRM URL, host, port, allowed origins, access code, video address and limits from environment variables, with the defaults documented in `.env.example`. Without a Gemini key it SHALL still start, SHALL say so in its log, and SHALL require a visitor's key for every call. It SHALL refuse to start with an access code shorter than 20 or longer than 200 characters, the most a `start_call` may carry.
+The server SHALL read the agent's model (`AGENT_MODEL`), its reasoning, the model that writes speech down (`TRANSCRIBE_MODEL`, or `off`), a key for each company, the EspoCRM URL, host, port, allowed origins, access code, video address and limits from environment variables, with the defaults documented in `.env.example`. Several companies' keys may be set; the agent SHALL use the one of the company in `AGENT_MODEL` only. Without that key the server SHALL still start, SHALL say so in its log, and SHALL require a visitor's key for every call. It SHALL refuse to start with an access code shorter than 20 or longer than 200 characters, the most a `start_call` may carry. It SHALL also refuse to start with a company it does not know, and with `GEMINI_MODEL`, `GEMINI_THINKING_LEVEL` or `GEMINI_TRANSCRIBE_MODEL` set, and SHALL name the setting to use.
 
 #### Scenario: Missing credential
 
-- **WHEN** the server starts without `GEMINI_API_KEY`
+- **WHEN** the server starts without the key of the company in `AGENT_MODEL`
 - **THEN** it starts, logs that every call needs a visitor's key and names the setting, and answers `key_required` to a `start_call` that carries no key
+
+#### Scenario: Unknown company
+
+- **WHEN** the server starts with `AGENT_MODEL=gogle/gemini-3.5-flash-lite`
+- **THEN** it exits with an error that names `AGENT_MODEL` and lists the companies it knows
+
+#### Scenario: Setting with its old name
+
+- **WHEN** the server starts with `GEMINI_MODEL` set
+- **THEN** it exits with an error that says to set `AGENT_MODEL` instead
 
 ### Requirement: Local by default
 
@@ -308,23 +318,42 @@ The server SHALL accept in `start_call` an optional Gemini API key, and SHALL us
 - **WHEN** the connection closes while the key is being checked
 - **THEN** the check request is cancelled, and no browser is started for it
 
-### Requirement: Calls on the server's Gemini key
+### Requirement: Speech is written down on the call's key
 
-When `GEMINI_API_KEY` is set, a call that carries no key SHALL run on that key, for the agent and for writing speech down. Its tokens SHALL count against the daily token budget, those for writing speech down included: as many as the API reports, or 32 for each second of audio when it reports none. A request to write speech down that the API refused counts nothing. A spent budget SHALL refuse such a call before the key is checked, and SHALL stop writing speech down in a call that is open. The server SHALL check the key before it starts the browser, as it checks a visitor's: when Google refuses it, the server SHALL log so and answer `key_required`; when Google cannot be reached, it SHALL answer `error`. A visitor's key SHALL be used instead of the server's when `start_call` carries one. The server MUST NOT send its key to the page, write it to a log, or pass it to the browser it starts. The deploy SHALL pass the key from the `demo` environment's secret of the same name.
+In every call the server SHALL collect the page's binary messages (16-bit mono samples at 16 kHz) until a `transcribe` message, send them to the model in `TRANSCRIBE_MODEL` with the call's key, and answer `transcribed` with the same id and the text. It SHALL answer without a text when `TRANSCRIBE_MODEL` is `off`, when the utterance is empty or longer than 31 seconds, when three others are being written down, when the model fails or hears no words, or after 6 seconds; it SHALL NOT try again, and the call goes on. It MUST ask the API not to store the request, MUST NOT write the audio or the text to a log or a file, and SHALL cancel what is running when the call ends.
+
+#### Scenario: Utterance written down
+
+- **WHEN** the page sends audio and then `transcribe`
+- **THEN** it receives `transcribed` with that id and the text, and the log holds the duration but not the words
+
+#### Scenario: Model fails
+
+- **WHEN** the transcription request is refused
+- **THEN** the page receives `transcribed` without a text, the log holds the error's type and status, and the call stays open
+
+#### Scenario: Speech switched off
+
+- **WHEN** `TRANSCRIBE_MODEL` is `off` and the page sends audio and then `transcribe`
+- **THEN** it receives `transcribed` with that id and without a text, no request is made, and the call goes on
+
+### Requirement: Calls on the server's key
+
+When the key of the company in `AGENT_MODEL` is set (`GEMINI_API_KEY`), a call that carries no key SHALL run on that key, for the agent and for writing speech down. Its tokens SHALL count against the daily token budget, those for writing speech down included: as many as the API reports, or 32 for each second of audio when it reports none. A request to write speech down that the API refused counts nothing. A spent budget SHALL refuse such a call before the key is checked, and SHALL stop writing speech down in a call that is open. The server SHALL check the key before it starts the browser, as it checks a visitor's: when the company refuses it, the server SHALL log so and answer `key_required`; when the company cannot be reached, it SHALL answer `error`. A visitor's key SHALL be used instead of the server's when `start_call` carries one. The server MUST NOT send its key to the page, write it to a log, or pass it to the browser it starts. The deploy SHALL pass the key from the `demo` environment's secret and the models and the reasoning from its variables, each of the same name, so a changed variable and a deploy started by hand change the model.
 
 #### Scenario: Call without a key
 
-- **WHEN** the server has a Gemini key and `start_call` carries none
+- **WHEN** the server has a key and `start_call` carries none
 - **THEN** the call opens, and its requests carry the server's key
 
 #### Scenario: Visitor's own key
 
-- **WHEN** the server has a Gemini key and `start_call` carries a valid key of the visitor's
+- **WHEN** the server has a key and `start_call` carries a valid key of the visitor's
 - **THEN** the call runs on the visitor's key alone
 
 #### Scenario: Server's key refused
 
-- **WHEN** Google refuses the server's key
+- **WHEN** the company refuses the server's key
 - **THEN** the page receives `key_required`, no browser is started, and the log holds the refusal without the key
 
 #### Scenario: Browser without the key
@@ -336,17 +365,3 @@ When `GEMINI_API_KEY` is set, a call that carries no key SHALL run on that key, 
 
 - **WHEN** the utterances written down on the server's key use up the day's budget during a call
 - **THEN** the page receives `transcribed` without a text for the next one, and no request is made for it
-
-### Requirement: Speech is written down on the call's key
-
-In every call the server SHALL collect the page's binary messages (16-bit mono samples at 16 kHz) until a `transcribe` message, send them to the Gemini transcription model with the call's key, and answer `transcribed` with the same id and the text. It SHALL answer without a text when the utterance is empty or longer than 31 seconds, when three others are being written down, when the model fails or hears no words, or after 6 seconds; it SHALL NOT try again, and the call goes on. It MUST ask the API not to store the request, MUST NOT write the audio or the text to a log or a file, and SHALL cancel what is running when the call ends.
-
-#### Scenario: Utterance written down
-
-- **WHEN** the page sends audio and then `transcribe`
-- **THEN** it receives `transcribed` with that id and the text, and the log holds the duration but not the words
-
-#### Scenario: Model fails
-
-- **WHEN** the transcription request is refused
-- **THEN** the page receives `transcribed` without a text, the log holds the error's type and status, and the call stays open
