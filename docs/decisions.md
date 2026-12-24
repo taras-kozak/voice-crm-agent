@@ -10,10 +10,10 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 
 ## What the demo is
 
-- **One workflow, from start to finish: create a contact.** It is what the demo is
-  for. The driver's structure allows more. [Plan][main]
-- **No editing or deleting of a saved contact.** Both came up. The demo is about creating one, and in a
-  shared CRM a mistake would touch other people's records. After a save the agent says that it cannot change the record.
+- **One workflow, from start to finish: create a contact.** It is what the demo is for. The driver's structure
+  allows more. [Plan][main]
+- **No editing or deleting of a saved contact.** Both came up. The demo is about creating one, and in a shared
+  CRM a mistake would touch other people's records. After a save the agent says that it cannot change the record.
   [Plan][main]
 - **The agent works in the CRM's own pages.** The point is to watch it work. Rejected: creating the record through
   the REST API and only showing the form. [Plan][driver]
@@ -249,6 +249,8 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 
 ## Code, tests and tools
 
+- **TypeScript everywhere.** It is the usual language of front-end work, and one language serves the page and the server,
+  which share the types of their messages.
 - **Integration tests first.** A test drives the server and the page as their users do, and only what lies outside
   the process is faked. Rejected: a unit test for each module with its neighbours mocked; those break on every
   refactoring and pass while the modules disagree. [Testing][testing], [Plan][main]
@@ -290,7 +292,6 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 
 We looked for a reason in the plans, the pull requests and the notes, and found none:
 
-- why TypeScript;
 - why English only;
 - why exactly ten connections for one address (a page needs one, and in our tests a call that returned eleven
   times in a row was not refused);
