@@ -19,21 +19,23 @@ const SETTINGS = { DEMO_HOST: "demo.example" };
 
 // Writes down each request and keeps what Docker would: the commit the image was built from, and
 // the commit and settings of the running server. `compose up` fails for a commit in UNHEALTHY.
-// With LOST_CONNECTION it prints while it replaces the containers, as Docker does.
+// It prints while it works, as Docker does, in the step that LOST_CONNECTION names.
 // `compose run` does what the container would do: runs the given program on this repository's
 // sources, with the values of `.env`. The program gets the real home, where Chromium is. Caddy is
 // not on this computer: its check only fails when CADDY_EXIT says so.
 const DOCKER = `#!/usr/bin/env bash
 echo "$*" >>"$HOME/docker.log"
+work() { if [[ "\${LOST_CONNECTION:-}" == "$1" ]]; then echo "Working"; sleep 0.3; echo "Waiting"; fi; }
 build() { cp DEPLOYED_COMMIT "$HOME/image.commit"; }
 case "$1 $2" in
   "compose build")
     if [[ -n "\${BUILD_EXIT:-}" ]]; then exit "$BUILD_EXIT"; fi
+    work build
     build
     ;;
   "compose up")
     if [[ " $* " == *" --build "* ]]; then build; fi
-    if [[ -n "\${LOST_CONNECTION:-}" ]]; then echo "Replacing"; sleep 0.3; echo "Waiting"; fi
+    work up
     cp "$HOME/image.commit" "$HOME/running.commit"
     cp .env "$HOME/running.env"
     if [[ " \${UNHEALTHY:-} " == *" $(<"$HOME/image.commit") "* ]]; then exit 1; fi
@@ -340,12 +342,12 @@ describe("Given the machine's deploy program", { timeout: 60_000 }, () => {
     });
   });
 
-  describe("when the connection is lost while the containers are replaced", () => {
-    // Hangs up as soon as Docker says that it replaces them.
-    function deployThenHangUp(env: Record<string, string>) {
+  describe("when the connection is lost", () => {
+    // Hangs up as soon as Docker says that it works on the given step.
+    function deployThenHangUp(step: "build" | "up", env: Record<string, string>) {
       expect(deploy(FIRST, SETTINGS).status).toBe(0);
       sendSources(SECOND);
-      const hangUp = 'while read -r line; do if [[ "$line" == Replacing ]]; then exit; fi; done';
+      const hangUp = 'while read -r line; do if [[ "$line" == Working ]]; then exit; fi; done';
       return spawnSync(
         "bash",
         [
@@ -358,7 +360,7 @@ describe("Given the machine's deploy program", { timeout: 60_000 }, () => {
           env: {
             ...environment(),
             ...env,
-            LOST_CONNECTION: "1",
+            LOST_CONNECTION: step,
             SSH_ORIGINAL_COMMAND: `start ${SECOND}`,
           },
           input: settings(SETTINGS).stdout,
@@ -366,15 +368,23 @@ describe("Given the machine's deploy program", { timeout: 60_000 }, () => {
       );
     }
 
-    it("then the new version still takes over", async () => {
-      expect(deployThenHangUp({}).status).toBe(0);
+    // A run cancelled on GitHub ends the connection too, and must not go live.
+    it("then a new version that is still being built does not start", async () => {
+      expect(deployThenHangUp("build", {}).status).not.toBe(0);
+
+      expect(await fileInHome("running.commit")).toBe(`${FIRST}\n`);
+      expect(await fileInHome("voice-crm-agent/DEPLOYED_COMMIT")).toBe(`${FIRST}\n`);
+    });
+
+    it("then a new version that is taking over still does", async () => {
+      expect(deployThenHangUp("up", {}).status).toBe(0);
 
       expect(await fileInHome("running.commit")).toBe(`${SECOND}\n`);
       expect(await fileInHome("voice-crm-agent/DEPLOYED_COMMIT")).toBe(`${SECOND}\n`);
     });
 
     it("then the last healthy one still comes back, and the reason is on the machine", async () => {
-      expect(deployThenHangUp({ UNHEALTHY: SECOND }).status).not.toBe(0);
+      expect(deployThenHangUp("up", { UNHEALTHY: SECOND }).status).not.toBe(0);
 
       expect(await fileInHome("running.commit")).toBe(`${FIRST}\n`);
       await expect.poll(() => fileInHome("voice-crm-deploy.log")).toContain(`${FIRST} runs again`);

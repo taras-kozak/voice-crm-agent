@@ -17,7 +17,7 @@
 #   voice-crm-agent.next      unpacked, not started yet or not healthy
 #   voice-crm-agent           the last healthy version
 #   voice-crm-agent.previous  the healthy one before it
-#   voice-crm-deploy.log      what the last `start` printed
+#   voice-crm-deploy.log      what the last `start` printed from step 2 on
 set -euo pipefail
 umask 077
 
@@ -43,9 +43,9 @@ wait_for_other_deploys() {
   fi
 }
 
-# Without this, a connection lost while the containers are being replaced would end Docker at its
-# next line of output, and the demo would stay down. `tee` outlives the connection and writes on
-# to the file.
+# A connection lost while the containers are being replaced would end Docker at its next line of
+# output, and the demo would stay down. `tee` outlives the connection and writes on to the file.
+# Not called earlier: a run that is cancelled during the build must not go live.
 keep_going_without_connection() {
   local log="$HOME/voice-crm-deploy.log"
   : >"$log"
@@ -125,10 +125,10 @@ start_new_version() {
   fi
   printf '%s\n' "$settings" >"$new/.env"
   cd "$new"
-  keep_going_without_connection
 
   docker compose build
   check_new_images
+  keep_going_without_connection
   if ! replace_containers; then
     start_last_healthy_version
     exit 1
