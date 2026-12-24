@@ -136,6 +136,8 @@ interface SpeechReport {
 class RecordingAgent implements CallAgent {
   readonly context: AgentContext;
   readonly received: string[] = [];
+  /** For each `user_text`: whether the user was behind the call when they said it. */
+  readonly saidBehind: boolean[] = [];
   /** Every speech report and interrupt in full, for tests about the spoken part. */
   readonly speechReports: SpeechReport[] = [];
   readonly interrupts: Omit<SpeechReport, "id" | "complete">[] = [];
@@ -155,8 +157,9 @@ class RecordingAgent implements CallAgent {
     this.started = true;
   }
 
-  userText(text: string): void {
+  userText(text: string, _notEcho: boolean, behind: boolean): void {
     this.received.push(`user_text:${text}`);
+    this.saidBehind.push(behind);
   }
 
   interrupt(spoken: string, approximate: boolean): void {

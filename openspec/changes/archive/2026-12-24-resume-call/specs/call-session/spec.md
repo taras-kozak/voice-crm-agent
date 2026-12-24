@@ -4,7 +4,7 @@
 
 When the connection of a started call ends without a close message from either side, the server SHALL keep the call, with its browser, form, agent and place, for 30 seconds. It SHALL give the call to a connection whose first message is `resume_call` with the call's secret, also when it has not noticed yet that the old connection is gone, which it then cuts. The secret SHALL be random, sent to the page only in `call_started`, and never logged.
 
-`resume_call` SHALL carry how many of the call's messages the page received. The server SHALL answer with `call_resumed`, which carries how many of the page's it received, and SHALL then send the messages the page lacks, in their order, and the current screen. No message SHALL reach the agent twice. Audio of an utterance that was not complete SHALL be dropped.
+`resume_call` SHALL carry how many of the call's messages the page received. The server SHALL answer with `call_resumed`, which carries how many of the page's it received, and SHALL then send the messages the page lacks, in their order, and the current screen. No message SHALL reach the agent twice. What the user said before the page had everything that was sent up to its return SHALL reach the agent, and SHALL NOT allow a save: the user could not know what they would agree to. The idle period SHALL start again with the return. Audio of an utterance that was not complete SHALL be dropped.
 
 A `resume_call` with an unknown secret, one whose call has ended, or one with a count the server never reached SHALL be answered with `call_gone`, and the connection closed. When nobody returns in time, or the call ends meanwhile, the server SHALL clean it up as if the page had closed it.
 
@@ -22,6 +22,11 @@ A `resume_call` with an unknown secret, one whose call has ended, or one with a 
 
 - **WHEN** the page sent the user's words and the server never received them
 - **THEN** they reach the agent once after the return, and words the server did receive do not reach it again
+
+#### Scenario: "Yes" said into the outage
+
+- **WHEN** the agent fills the form while the connection is cut, and the page returns with a "Yes" the user said before they saw that form
+- **THEN** the contact is not saved on it, and the `tool_result` tells the model to ask the user again
 
 #### Scenario: Page returns before the server noticed
 
@@ -45,7 +50,7 @@ A `resume_call` with an unknown secret, one whose call has ended, or one with a 
 
 ### Requirement: A clicked save finishes after the call ends
 
-When a call ends for any reason after Save was clicked, a disconnect of the page included, the server SHALL let that save report its outcome, for up to 15 seconds, before it closes the call's browser context and frees the call's place, and SHALL log the outcome without the contact's details. This is the one exception to closing the context when the call ends.
+When a call ends for any reason after Save was clicked, a disconnect of the page and a stop of the server included, the server SHALL let that save report its outcome, for up to 15 seconds, before it closes the call's browser context and frees the call's place, and SHALL log the outcome without the contact's details. This is the one exception to closing the context when the call ends.
 
 #### Scenario: Disconnect after the Save click
 

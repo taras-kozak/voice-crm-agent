@@ -110,6 +110,11 @@ export class CallSession {
   private readonly sent: string[] = [];
   /** How many messages of the page arrived in this call. */
   private received = 0;
+  /**
+   * How many messages the page needs to have for the user to know where the call is: all that were
+   * sent when it last returned without some of them.
+   */
+  private neededToKnow = 0;
   /** Cancels the session's requests (the key check) once the call is over. */
   private readonly closing = new AbortController();
   private state: "waiting" | "starting" | "open" | "ending" | "closed" = "waiting";
@@ -120,6 +125,8 @@ export class CallSession {
   private screen: ScreenStream | undefined;
   /** The page confirmed a frame before the stream that sent it was handed to the session. */
   private frameAckedEarly = false;
+  /** The page returned before that stream was handed over, maybe without the frame it sent. */
+  private refreshLater = false;
   private agent: CallAgent | undefined;
   private transcriber: Transcriber | undefined;
   private startTimer: NodeJS.Timeout | undefined;
@@ -230,6 +237,13 @@ export class CallSession {
     // The server may not have noticed yet that this one is dead.
     old?.terminate();
     this.transcriber?.dropAudio();
+    if (received < this.sent.length) {
+      this.neededToKnow = this.sent.length;
+    }
+    if (this.state === "open") {
+      // The user could not be heard meanwhile: the silence was not theirs.
+      this.armIdleTimer();
+    }
     this.deps.log("call_resumed", {
       session: this.id,
       repeated: this.sent.length - received,
@@ -238,6 +252,7 @@ export class CallSession {
     for (const text of this.sent.slice(received)) {
       this.transmit(text);
     }
+    this.refreshLater = this.screen === undefined;
     this.screen?.refresh();
   }
 
@@ -347,7 +362,11 @@ export class CallSession {
     switch (message.type) {
       case "user_text":
         this.armIdleTimer();
-        agent.userText(message.text, message.notEcho === true);
+        agent.userText(
+          message.text,
+          message.notEcho === true,
+          (message.received ?? 0) < this.neededToKnow,
+        );
         break;
       case "interrupt":
         this.armIdleTimer();
@@ -398,8 +417,8 @@ export class CallSession {
       return;
     }
     const refusal = await this.keyRefusal(key, onVisitorKey);
-    if (this.stopped()) {
-      // The page left while its key was being checked: start no browser for it.
+    if (this.stopped() || this.socket?.readyState !== WebSocket.OPEN) {
+      // The page left while its key was being checked, or the server stops: start no browser.
       return;
     }
     if (refusal !== undefined) {
@@ -418,7 +437,7 @@ export class CallSession {
 
   /**
    * Opens the browser, the screen and the agent. Whatever is opened is kept on the session
-   * before the next step, so a page that leaves in between gets it closed by `onClose`.
+   * before the next step, so a page that leaves in between gets it closed by `dispose`.
    */
   private async openCall(key: string, onVisitorKey: boolean): Promise<void> {
     const opened = await this.deps.openCrm();
@@ -440,6 +459,10 @@ export class CallSession {
     if (this.frameAckedEarly) {
       this.frameAckedEarly = false;
       this.screen.ack();
+    }
+    if (this.refreshLater) {
+      this.refreshLater = false;
+      this.screen.refresh();
     }
     if (this.stopped()) {
       return;

@@ -22,7 +22,7 @@ None.
 
 ## Impact
 
-- `src/server/session.ts`, `server.ts`, `protocol.ts`, `screencast.ts`, `transcriber.ts`, the agent's `close`; `src/client/connection.ts`, `main.ts`, `messages.ts`, `transcription.ts`.
+- `src/server/session.ts`, `server.ts`, `protocol.ts`, `screencast.ts`, `transcriber.ts`, the agent's `close`; `src/client/connection.ts`, `main.ts`, `messages.ts`; `main.ts` and `compose.yaml` for a save during a stop.
 - New messages: `resume_call` and `ping` from the page, `call_resumed`, `call_gone` and `pong` from the server. `call_started` carries a secret for the return.
 - A call whose user is gone for good holds its place up to 30 seconds longer once the server has noticed.
 - Finishes task 7.4 of `add-voice-contact-agent`.

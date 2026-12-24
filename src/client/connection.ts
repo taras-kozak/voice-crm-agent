@@ -64,7 +64,10 @@ export class CallConnection {
 
   /** While the page returns to the call, the message is kept and sent after that. */
   send(message: ClientMessage): void {
-    const text = JSON.stringify(message);
+    // Words kept for later must not count as an answer to what the user had not seen yet.
+    const text = JSON.stringify(
+      message.type === "user_text" ? { ...message, received: this.received } : message,
+    );
     if (this.secret !== undefined && isCounted(message.type)) {
       this.sent.push(text);
     }
