@@ -1,7 +1,7 @@
 // One call: one browser context, one agent, and one WebSocket connection at a time. Nothing that
 // costs anything (a browser, a login on the demo, a request to the model) starts before the page
 // sent `start_call` and passed the checks. When the connection is cut, the call is kept for a while
-// and goes on over the connection the page returns on (`resume.ts`).
+// and goes on over the connection the page returns on (`../shared/resume.ts`).
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { WebSocket, type RawData } from "ws";

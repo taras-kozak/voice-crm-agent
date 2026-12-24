@@ -41,6 +41,11 @@
               {
                 "group": ["**/server/**"],
                 "message": "The page does not use the server's code. What both need is in src/shared/."
+              },
+              {
+                "group": ["**/shared/protocol.ts"],
+                "allowTypeImports": true,
+                "message": "The page takes only types from the protocol (`import type`): a value brings zod into its bundle."
               }
             ]
           }
