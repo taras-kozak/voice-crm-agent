@@ -122,7 +122,7 @@ Limits per client address are not built: the caps on calls and the budget decide
 
 ### Response time is measured
 
-Done and archived as `2026-12-21-add-voice-contact-agent-agent-check`: the loop logs three timings per turn and `pnpm check:agent` prints them with medians against the 2-second target. No measurement exists yet (task 4.11). Levers if the target is missed, in order: speak the first sentence before the response ends, shorten tool results and the prompt, a spoken filler ("One moment") after 1.5 seconds of silence.
+Done and archived as `2026-12-21-add-voice-contact-agent-agent-check`: the loop logs three timings per turn and `pnpm check:agent` prints them with medians against the 2-second target. Two typed runs on 2026-12-24 gave a median of 0.7 and 0.6 seconds for the server's part (README, "What a call costs"); the time to audible speech is not measured yet (task 6.9). Levers if the target is missed, in order: speak the first sentence before the response ends, shorten tool results and the prompt, a spoken filler ("One moment") after 1.5 seconds of silence.
 
 ### The voice spike comes first
 

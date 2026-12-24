@@ -49,7 +49,7 @@ export interface AgentCheckDeps {
   signal: AbortSignal;
   print(line: string): void;
   settleMs?: number;
-  /** Between two conversations: a free key allows only so many requests a minute. */
+  /** Between two conversations: a free key has a limit per minute. */
   pauseMs?: number;
 }
 
@@ -570,9 +570,7 @@ async function cleanUp(
 async function pause(deps: AgentCheckDeps): Promise<void> {
   const { pauseMs = 0, signal } = deps;
   if (pauseMs > 0 && !signal.aborted) {
-    deps.print(
-      `\nWaiting ${pauseMs / 1000} seconds: a free key allows only so many requests a minute.`,
-    );
+    deps.print(`\nWaiting ${pauseMs / 1000} seconds: a free key has a limit per minute.`);
     await waitFor(() => signal.aborted, pauseMs);
   }
 }

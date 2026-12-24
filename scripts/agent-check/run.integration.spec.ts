@@ -102,6 +102,7 @@ interface Scenario {
   /** Runs while the model answers "filled in so far", a reply that then never comes. */
   whileAnswering?: (controls: Controls) => void;
   settleMs?: number;
+  pauseMs?: number;
   onPrint?: (line: string, controls: Controls) => void;
 }
 
@@ -116,6 +117,7 @@ async function runCheck({
   strayAfter,
   whileAnswering,
   settleMs = SETTLE_MS,
+  pauseMs,
   onPrint,
 }: Scenario = {}) {
   const lines: string[] = [];
@@ -205,6 +207,7 @@ async function runCheck({
     keep,
     signal: stop.signal,
     settleMs,
+    ...(pauseMs === undefined ? {} : { pauseMs }),
     print: (line) => {
       lines.push(line);
       if (line.startsWith("  you:")) {
@@ -477,6 +480,42 @@ describe.concurrent("Given the agent check", { timeout: 30_000 }, () => {
       });
 
       expect(savedWhenStopped).toBe(1);
+      expect(passed).toBe(false);
+      expect(failed).toHaveLength(1);
+      expect(left).toEqual([]);
+    });
+  });
+
+  describe("when the check is stopped in the pause after the first conversation", () => {
+    it("then it ends at once, types nothing more and still deletes the contact", async () => {
+      const pauseMs = 5000;
+      const crm = new CheckedCrm();
+      let savedWhenStopped = 0;
+      let typedWhenPaused = 0;
+      let typed = 0;
+      let stoppedAt = 0;
+      const { passed, failed, left } = await runCheck({
+        crm,
+        pauseMs,
+        onPrint: (line, { stop }) => {
+          if (line.startsWith("  you:")) {
+            typed += 1;
+          }
+          if (line.startsWith("  This call:")) {
+            typedWhenPaused = typed;
+            // Without a pause the second conversation types its first line well within this time.
+            setTimeout(() => {
+              savedWhenStopped = crm.saved.length;
+              stoppedAt = performance.now();
+              stop();
+            }, 500);
+          }
+        },
+      });
+
+      expect(performance.now() - stoppedAt).toBeLessThan(pauseMs / 2);
+      expect(savedWhenStopped).toBe(1);
+      expect(typed).toBe(typedWhenPaused);
       expect(passed).toBe(false);
       expect(failed).toHaveLength(1);
       expect(left).toEqual([]);

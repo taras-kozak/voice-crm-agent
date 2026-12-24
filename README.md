@@ -104,9 +104,10 @@ twice on the hosted demo with `gemini-3.5-flash-lite` (typed, 2026-12-24):
 - **A day:** the daily budget of 2 million tokens is enough for about 30 such contacts.
 
 `pnpm check:agent` prints these numbers. It has two more conversations: an account that matches
-twice, and an account named like an instruction. Those have not run to the end: the free key's limit
-on requests stopped both runs in the second conversation. The check now waits a minute between
-conversations.
+twice, and an account named like an instruction. Those have not run to the end: Google refused the
+free key (429) in the second conversation of both runs. The one turn of it that was timed took 2.8
+seconds to its first sentence. The check now waits a minute between conversations, which has not
+been tried with the real model yet.
 
 ## Architecture
 
@@ -216,9 +217,9 @@ tried against the real services, and what came of it, is in [docs/what-we-tried.
 - **English only**, for recognition and speech.
 - **Gemini can be slow, and this server cannot change that.** On free keys the same kind of request
   took from 0.6 to 9 seconds, and in one test call six of seven took longer than two. The user then
-  waits in silence. No request was refused for a spent quota, and writing down speech, on another
-  Gemini model, stayed under about a second, so the likely cause is load on the model. To see
-  whether a pause was Gemini's, look at `ms` in the `model_request` lines of the server's log. Two
+  waits in silence. None of those requests was refused for a spent quota, and writing down speech,
+  on another Gemini model, stayed under about a second, so the likely cause is load on the model. To
+  see whether a pause was Gemini's, look at `ms` in the `model_request` lines of the server's log. Two
   ways out [were tried](docs/what-we-tried.md) and are not in the code: another Gemini model for the
   second request answered badly, and the demo's key does not get Google's paid
   [priority tier](https://ai.google.dev/gemini-api/docs/priority-inference). An ordinary paid key
@@ -227,8 +228,9 @@ tried against the real services, and what came of it, is in [docs/what-we-tried.
   [What a call costs](#what-a-call-costs). The target is a first spoken sentence within 2 seconds of
   the user's last word. The whole time, from the last word to audible speech, has to be measured in
   a call by voice.
-- **A free key allows only so many requests a minute.** Typed without a pause, about 15 to 18 were
-  enough to be refused; a few minutes later the key worked again. A call by voice is slower, but two
+- **A free key has a limit that one busy call can reach.** Typed without a pause, 15 and 18 requests
+  were enough to be refused; a few minutes later the key worked again. Google limits both requests
+  and tokens a minute, and the log does not say which it was. A call by voice is slower, but two
   calls share the key. The agent then says that it cannot answer right now.
 - **The daily budget is counted in memory**, so a restart resets it. The key's own
   spending limit is the cap that does not depend on this server.
