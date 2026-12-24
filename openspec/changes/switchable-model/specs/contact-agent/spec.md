@@ -1,8 +1,3 @@
-## RENAMED Requirements
-
-- FROM: `### Requirement: The loop on the Gemini API`
-- TO: `### Requirement: The loop on the configured model`
-
 ## MODIFIED Requirements
 
 ### Requirement: The loop on the configured model

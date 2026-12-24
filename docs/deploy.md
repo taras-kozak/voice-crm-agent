@@ -76,6 +76,7 @@ Optional settings, set by hand:
 
 ```sh
 gh secret set GEMINI_API_KEY --env demo             # asks for the value
+gh variable set AGENT_MODEL --env demo --body google/gemini-3.5-flash-lite
 gh variable set VIDEO_URL --env demo --body "https://…"
 gh variable set DAILY_TOKEN_BUDGET --env demo --body 2000000
 ```
@@ -89,6 +90,11 @@ for a paid key when people in the EEA, Switzerland or the UK use the demo.
 A demo that ran on `ANTHROPIC_API_KEY` needs `GEMINI_API_KEY` set before it deploys this version. The
 old secret is no longer read: without the new one the deploy still succeeds, and a call opens only on the
 visitor's own key. The old secret can be deleted.
+
+To change the model, set the variable `AGENT_MODEL` and run `gh workflow run deploy.yml`: no commit is
+needed. `AGENT_REASONING` and `TRANSCRIBE_MODEL` work the same way; `.env.example` says what each takes.
+Calls that are open end when the server restarts. A value the server does not know stops the deploy
+before the running server is replaced.
 
 Because the environment accepts deploys from `main` only, a workflow on another branch cannot
 read its secrets.

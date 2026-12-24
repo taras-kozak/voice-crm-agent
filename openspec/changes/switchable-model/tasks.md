@@ -1,10 +1,6 @@
 ## 1. Pull request: Gemini's name leaves the shared code (nothing changes for the user)
 
-- [ ] 1.1 `AGENT_MODEL`, `AGENT_REASONING` and `TRANSCRIBE_MODEL` in `config.ts`; an unknown company or an old name stops the start with the fix in the message
-- [ ] 1.2 `ModelApiError` with a kind (`quota`, `key`, `malformed`, `unavailable`) and a status instead of `GeminiApiError`; `agent.ts` and `transcriber.ts` read the kind
-- [ ] 1.3 `src/server/llm/providers.ts` with one entry, `google`; `main.ts`, `session.ts` and `scripts/check-agent.ts` take the model, the key and the key check from it
-- [ ] 1.4 Move retries, the second request and the time limit out of `gemini-model.ts` into `llm/patience.ts`, with their tests
-- [ ] 1.5 `.env.example`, `compose.yaml`, `deploy/settings.sh`, the workflow and the docs use the new names
+Done and archived as `2026-12-24-switchable-model-settings`: the settings, the errors' kinds, the entry for Google and `llm/patience.ts`.
 
 ## 2. Pull request: Gemini through the AI SDK
 

@@ -2,6 +2,7 @@
 import { chromium, type Browser, type BrowserContext, type Page, type Route } from "playwright";
 
 import type { Config } from "../config.ts";
+import { PROVIDER_IDS, PROVIDERS } from "../llm/providers.ts";
 import { OVERLAY_SCRIPT } from "./in-page.ts";
 
 const VIEWPORT = { width: 1280, height: 800 } as const;
@@ -15,7 +16,7 @@ export const NAVBAR_CONTACTS = '#navbar a[href="#Contact"]';
  * What only the server reads. Chromium would otherwise inherit them, and it opens text written by
  * strangers.
  */
-const SERVER_SECRETS = ["ACCESS_CODE", "GEMINI_API_KEY"] as const;
+const SERVER_SECRETS = ["ACCESS_CODE", ...PROVIDER_IDS.map((id) => PROVIDERS[id].keyVariable)];
 
 interface CrmSession {
   context: BrowserContext;

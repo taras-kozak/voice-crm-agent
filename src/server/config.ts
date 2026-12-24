@@ -1,6 +1,15 @@
 // Reads and validates the environment. Every setting has a default that suits a local run.
 import { z } from "zod";
 
+import {
+  isProviderId,
+  PROVIDER_IDS,
+  PROVIDERS,
+  REASONING_LEVELS,
+  type ModelName,
+  type ProviderId,
+  type Reasoning,
+} from "./llm/providers.ts";
 import { MAX_ACCESS_CODE_LENGTH } from "./start-call-limits.ts";
 
 const MIN_ACCESS_CODE_LENGTH = 20;
@@ -11,14 +20,38 @@ function integer(defaultValue: number, min: number, max: number) {
   return z.coerce.number().int().min(min).max(max).default(defaultValue);
 }
 
+/** Reads `<company>/<model>`. The model's own name may hold a slash too. */
+function readModelName(value: string, context: z.RefinementCtx): ModelName {
+  const slash = value.indexOf("/");
+  const provider = value.slice(0, Math.max(slash, 0));
+  const model = value.slice(slash + 1).trim();
+  if (!isProviderId(provider) || model === "") {
+    context.addIssue({
+      code: "custom",
+      message: `must be <company>/<model>, with one of these companies: ${PROVIDER_IDS.join(", ")}`,
+    });
+    return z.NEVER;
+  }
+  return { provider, model };
+}
+
+/** Settings from before the company was one, with what to write now. */
+const RENAMED: Record<string, (value: string) => string> = {
+  GEMINI_MODEL: (value) => `AGENT_MODEL=google/${value}`,
+  GEMINI_THINKING_LEVEL: (value) => `AGENT_REASONING=${value}`,
+  GEMINI_TRANSCRIBE_MODEL: (value) => `TRANSCRIBE_MODEL=google/${value}`,
+};
+
 const environmentSchema = z.object({
   ESPOCRM_URL: z.url().default("https://demo.us.espocrm.com/"),
   HOST: z.string().default("127.0.0.1"),
   PORT: integer(3000, 1, 65_535),
-  GEMINI_API_KEY: z.string().optional(),
-  GEMINI_MODEL: z.string().default("gemini-3.5-flash-lite"),
-  GEMINI_THINKING_LEVEL: z.enum(["minimal", "low", "medium", "high"]).default("minimal"),
-  GEMINI_TRANSCRIBE_MODEL: z.string().default("gemini-transcribe-1"),
+  AGENT_MODEL: z.string().default("google/gemini-3.5-flash-lite").transform(readModelName),
+  AGENT_REASONING: z.enum(REASONING_LEVELS).default("minimal"),
+  TRANSCRIBE_MODEL: z
+    .string()
+    .default("google/gemini-transcribe-1")
+    .transform((value, context) => (value === "off" ? undefined : readModelName(value, context))),
   ALLOWED_ORIGINS: z.string().optional(),
   ACCESS_CODE: z
     .string()
@@ -40,11 +73,12 @@ export interface Config {
   espoUrl: string;
   host: string;
   port: number;
-  /** The server's own key: calls without a visitor's key run on it. */
-  geminiKey: string | undefined;
-  geminiModel: string;
-  geminiThinkingLevel: "minimal" | "low" | "medium" | "high";
-  geminiTranscribeModel: string;
+  agentModel: ModelName;
+  agentReasoning: Reasoning;
+  /** Writes down what the user says. Undefined: the page's own words are used. */
+  transcribeModel: ModelName | undefined;
+  /** The server's own keys: calls without a visitor's key run on the one for `agentModel`. */
+  modelKeys: Partial<Record<ProviderId, string>>;
   allowedOrigins: string[];
   accessCode: string | undefined;
   videoUrl: string | undefined;
@@ -101,9 +135,20 @@ function crmBase(value: string): string {
   return url.href;
 }
 
+/** An old name would be passed over in silence, and the server would run on another model. */
+function refuseRenamed(environment: Record<string, string | undefined>): void {
+  const old = Object.keys(RENAMED).filter((name) => environment[name] !== undefined);
+  if (old.length > 0) {
+    const fixes = old.map((name) => `${name}: write ${RENAMED[name]?.(environment[name] ?? "")}`);
+    throw new ConfigError(`Settings with an old name:\n  ${fixes.join("\n  ")}`, old);
+  }
+}
+
 /** An empty value counts as unset, so `ACCESS_CODE=` in `.env` means "no code". */
-export function loadConfig(environment: Record<string, string | undefined>): Config {
-  const parsed = environmentSchema.safeParse(withoutEmptyValues(environment));
+export function loadConfig(rawEnvironment: Record<string, string | undefined>): Config {
+  const environment = withoutEmptyValues(rawEnvironment);
+  refuseRenamed(environment);
+  const parsed = environmentSchema.safeParse(environment);
   if (!parsed.success) {
     const problems = parsed.error.issues.map(
       (issue) => `${issue.path.join(".")}: ${issue.message}`,
@@ -118,10 +163,12 @@ export function loadConfig(environment: Record<string, string | undefined>): Con
     espoUrl: crmBase(values.ESPOCRM_URL),
     host: values.HOST,
     port: values.PORT,
-    geminiKey: values.GEMINI_API_KEY,
-    geminiModel: values.GEMINI_MODEL,
-    geminiThinkingLevel: values.GEMINI_THINKING_LEVEL,
-    geminiTranscribeModel: values.GEMINI_TRANSCRIBE_MODEL,
+    agentModel: values.AGENT_MODEL,
+    agentReasoning: values.AGENT_REASONING,
+    transcribeModel: values.TRANSCRIBE_MODEL,
+    modelKeys: Object.fromEntries(
+      PROVIDER_IDS.map((id) => [id, environment[PROVIDERS[id].keyVariable]]),
+    ),
     allowedOrigins: parseOrigins(values.ALLOWED_ORIGINS, values.PORT),
     accessCode: values.ACCESS_CODE,
     videoUrl: values.VIDEO_URL,

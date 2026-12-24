@@ -1,8 +1,8 @@
 // The edge between the agent and the model. The loop sees a model as something that takes the
-// conversation so far and returns one reply; `gemini-model.ts` is the real one, and the tests
-// pass in a scripted one.
+// conversation so far and returns one reply; the real ones are in `llm/`, and the tests pass in a
+// scripted one.
 
-/** A piece of a message. The loop reads `type` and little else; `gemini-model.ts` translates it. */
+/** A piece of a message. The loop reads `type` and little else; the files in `llm/` translate it. */
 export type ContentBlock = Readonly<Record<string, unknown>> & { readonly type: string };
 
 export interface HistoryMessage {

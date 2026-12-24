@@ -1,28 +1,4 @@
-## RENAMED Requirements
-
-- FROM: `### Requirement: Calls on the server's Gemini key`
-- TO: `### Requirement: Calls on the server's key`
-
 ## MODIFIED Requirements
-
-### Requirement: Configuration from the environment
-
-The server SHALL read the agent's model (`AGENT_MODEL`), its reasoning, the model that writes speech down (`TRANSCRIBE_MODEL`, or `off`), a key for each company, the EspoCRM URL, host, port, allowed origins, access code, video address and limits from environment variables, with the defaults documented in `.env.example`. Several companies' keys may be set; the agent SHALL use the one of the company in `AGENT_MODEL` only. Without that key the server SHALL still start, SHALL say so in its log, and SHALL require a visitor's key for every call. It SHALL refuse to start with an access code shorter than 20 or longer than 200 characters, the most a `start_call` may carry. It SHALL also refuse to start with a company it does not know, and with `GEMINI_MODEL`, `GEMINI_THINKING_LEVEL` or `GEMINI_TRANSCRIBE_MODEL` set, and SHALL name the setting to use.
-
-#### Scenario: Missing credential
-
-- **WHEN** the server starts without the key of the company in `AGENT_MODEL`
-- **THEN** it starts, logs that every call needs a visitor's key and names the setting, and answers `key_required` to a `start_call` that carries no key
-
-#### Scenario: Unknown company
-
-- **WHEN** the server starts with `AGENT_MODEL=gogle/gemini-3.5-flash-lite`
-- **THEN** it exits with an error that names `AGENT_MODEL` and lists the companies it knows
-
-#### Scenario: Setting with its old name
-
-- **WHEN** the server starts with `GEMINI_MODEL` set
-- **THEN** it exits with an error that says to set `AGENT_MODEL` instead
 
 ### Requirement: A visitor may bring their own key
 
@@ -95,6 +71,11 @@ In every call the server SHALL collect the page's binary messages (16-bit mono s
 
 - **WHEN** the transcription request is refused
 - **THEN** the page receives `transcribed` without a text, the log holds the error's type and status, and the call stays open
+
+#### Scenario: Speech switched off
+
+- **WHEN** `TRANSCRIBE_MODEL` is `off` and the page sends audio and then `transcribe`
+- **THEN** it receives `transcribed` with that id and without a text, no request is made, and the call goes on
 
 #### Scenario: Agent of another company
 
