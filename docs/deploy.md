@@ -8,7 +8,7 @@ what was pushed. A deploy started by hand waits for them too.
 push to main ─▶ checks ─▶ deploy ──SSH (deploy key, pinned host key)──▶ machine
                   sources as a tar.gz, then the .env                    │
                                                                         ▼
-                                              docker compose build, then up --wait
+                                              build, check, then up --wait
 browser ──HTTPS / WSS──▶ caddy :443 ──▶ app :3000 ──▶ Chromium ──▶ the CRM
 ```
 
@@ -137,7 +137,8 @@ lasting link at the new machine with `gh workflow run link.yml`.
 
 A push does not update `remote-deploy.sh` on the machine: that copy belongs to root, and only
 `setup-machine.sh` installs it. After a change to that file, run `connect-github.sh` again before the next
-deploy.
+deploy. The program needs `scripts/check-image.ts` in what it deploys: a commit from before that file
+is refused, and the demo stays as it is.
 
 ## Deploying
 
@@ -146,17 +147,25 @@ Push to `main`, or run the workflow by hand from the Actions tab. It:
 1. checks that the environment is filled;
 2. sends the pushed commit as an archive; the machine unpacks it next to the running version;
 3. sends the `.env` on the connection's input. The machine checks that it arrived whole, builds
-   the images and has the new server read its settings; until then the running version stays up.
-   Then `docker compose up --wait` replaces the containers, and fails when the server does not
-   become healthy;
+   the images and checks them: `scripts/check-image.ts` reads the settings and starts Chromium, and
+   Caddy reads its Caddyfile. Until then the running version stays up. Then
+   `docker compose up --wait` replaces the containers. When the server does not become healthy, the
+   last healthy version is started again, and the run fails;
 4. asks `https://<host>/healthz`, from outside.
 
 In the deploy user's home, `voice-crm-agent` is the last version that became healthy,
 `voice-crm-agent.previous` the one before it (without its `.env`), and `voice-crm-agent.next` one
-that is still being deployed or that failed. A version that fails only after its containers
-started leaves the demo down. To go back, revert the commit on `main`. A version
-from before `AGENT_MODEL` ignores the three model settings: it runs on its own default model and sends
-speech to Google, also with `TRANSCRIBE_MODEL=off`.
+that is still being deployed or that failed.
+
+The last healthy version comes back with the settings it had. So when a deploy that sets
+`DAILY_TOKEN_BUDGET` to `0` fails, the old budget is in force again: read the run's result. Its images
+are built again, from the layers Docker kept. That needs the registries of the base images: when one
+of them does not answer, the demo stays down until the next deploy.
+
+A version can also be healthy and wrong. Only the server's health counts: a Caddy that starts and
+cannot serve HTTPS shows up in step 4, when nothing is started again. To go back, revert the commit
+on `main`. A version from before `AGENT_MODEL` ignores the three model settings: it runs on its own
+default model and sends speech to Google, also with `TRANSCRIBE_MODEL=off`.
 
 ## On the machine
 
@@ -165,6 +174,7 @@ sudo -u deploy cat /home/deploy/voice-crm-agent/DEPLOYED_COMMIT
 docker ps
 docker logs --tail 100 voice-crm-agent-app-1
 docker exec voice-crm-agent-app-1 node scripts/check-live.ts
+sudo cat /home/deploy/voice-crm-deploy.log   # the last replacement of the containers
 ```
 
 Docker keeps the last 30 MB of log for each container (`compose.yaml`), so older calls drop out.

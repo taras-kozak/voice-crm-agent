@@ -297,6 +297,7 @@ watches for new security releases of Node either. All of that is left to whoever
 | Command             | What it does                                                                                                              |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `pnpm test`         | Unit and integration tests; the model and the CRM are faked at the edge                                                   |
+| `pnpm check:image`  | Reads the settings and starts Chromium, as each deploy does before it replaces the demo                                   |
 | `pnpm check:live`   | Drives the real demo without the model: create, verify, delete                                                            |
 | `pnpm check:agent`  | Three typed conversations with the real model, two in the real CRM and one in an in-memory CRM; server timings and tokens |
 | `pnpm typecheck`    | TypeScript, server and page                                                                                               |

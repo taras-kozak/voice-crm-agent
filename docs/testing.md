@@ -132,6 +132,7 @@ restored. Tests share no state and pass in any order.
 | Command            | What it runs                                                    |
 | ------------------ | --------------------------------------------------------------- |
 | `pnpm test`        | Unit and integration tests, offline, in well under a minute     |
+| `pnpm check:image` | The settings and Chromium, as in each deploy                    |
 | `pnpm check:live`  | The driver against the public EspoCRM demo, no model            |
 | `pnpm check:agent` | Three typed conversations through the real model (costs tokens) |
 

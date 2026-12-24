@@ -230,8 +230,12 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 - **Every merge to `main` is deployed by GitHub.** Rejected: a machine that polls the repository (nobody sees a
   failure) and an image registry (one more service, for one machine). GitHub sends the sources as an archive, so
   the machine needs no git and no credential of its own. [Plan][deploy]
-- **The running version stays until the new one has read its settings.** A setting that the server cannot read
-  then fails the deploy, not the demo. [Plan][deploy]
+- **The running version stays until the new one has read its settings and started Chromium, and Caddy has read its
+  file.** A mistake then fails the deploy, not the demo. Rejected: building the image in every pull request, which
+  takes minutes and tries it on another machine. [First plan][deploy], [later plan][keep-up]
+- **A new version that does not become healthy is replaced by the last healthy one.** Before, the demo stayed down until
+  somebody reverted the commit. Rejected: two versions side by side. A call lives on one server, so the old one would have to wait for its calls to end, and the proxy would have to know both: many parts for a rare failure.
+  [Plan][keep-up]
 
 ## Security and privacy
 
@@ -355,6 +359,7 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [trials]: ../openspec/changes/archive/2026-12-24-record-trials/design.md
 [record-decisions]: ../openspec/changes/archive/2026-12-24-record-decisions/proposal.md
 [model-settings]: ../openspec/changes/archive/2026-12-24-switchable-model-settings/design.md
+[keep-up]: ../openspec/changes/archive/2026-12-24-keep-the-demo-up/proposal.md
 [resume]: ../openspec/changes/archive/2026-12-24-resume-call/design.md
 [priority]: ../openspec/changes/archive/2026-12-24-priority-copy/design.md
 [readme-limits]: ../README.md#limits
