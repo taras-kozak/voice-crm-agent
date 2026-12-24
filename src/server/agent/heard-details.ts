@@ -63,7 +63,7 @@ export function unheardDetails(
   if (
     emailAddress !== "" &&
     !current.slice(begunAt + 1).some(holdsAddress) &&
-    !earlier.some((said) => writtenAddress(said).includes(writtenAddress(emailAddress)))
+    !earlier.some((said) => holdsWholeAddress(said, emailAddress))
   ) {
     unheard.push("email address");
   }
@@ -77,12 +77,23 @@ export function unheardDetails(
   return unheard;
 }
 
-/** "Bob at example dot com" as it is written, without spaces. */
-function writtenAddress(said: string): string {
-  return SPOKEN_SIGNS.reduce(
+/**
+ * Whether a message holds this very address, as written or as spoken: "bob at example dot com". An
+ * address that only ends or begins like it is another one: "a.testenko@" is not "anna.testenko@".
+ */
+function holdsWholeAddress(said: string, emailAddress: string): boolean {
+  const written = SPOKEN_SIGNS.reduce(
     (text, [spoken, sign]) => text.replaceAll(spoken, sign),
     said.toLowerCase(),
-  ).replaceAll(/\s+/gu, "");
+  );
+  // Spaces can stand anywhere in an address that was spelled out.
+  const spelled = Array.from(emailAddress.toLowerCase().replaceAll(/\s+/gu, ""), (character) =>
+    RegExp.escape(character),
+  ).join(String.raw`\s*`);
+  return new RegExp(
+    String.raw`(?<![\p{L}\p{N}@._%+-])${spelled}(?![\p{L}\p{N}@_]|[.-][\p{L}\p{N}])`,
+    "u",
+  ).test(written);
 }
 
 function digitsOf(said: string): string {
