@@ -11,7 +11,7 @@ import {
 } from "../testing/harness.ts";
 import { ModelApiError, type ApiErrorKind } from "../model-api.ts";
 import { calls, HeldReply, replies, ScriptedModel, toolUse } from "../testing/scripted-model.ts";
-import { WENT_ON } from "./agent.ts";
+import { WENT_ON } from "./notes.ts";
 import { CRM_DATA_TAG } from "./crm-text.ts";
 import type { ContentBlock, HistoryMessage } from "./model.ts";
 import { describeSave, NOT_EXECUTED } from "./tool-results.ts";
