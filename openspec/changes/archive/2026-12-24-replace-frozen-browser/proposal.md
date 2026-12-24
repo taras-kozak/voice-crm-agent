@@ -14,7 +14,7 @@ A second, small gap: the page takes "O-K" for "OK", and the check before a save 
 Rejected:
 
 - Freeing the place after a time and leaving the browser alone. The next call would get the same frozen browser.
-- A browser for each call. The machine has one core and little memory, and a start takes seconds.
+- A browser for each call. The machine has one core, and a start takes seconds.
 - Asking the browser from time to time whether it is alive. It is one more timer, and a call notices the same thing when it opens or closes its page.
 
 The cost: when the browser is given up, the other calls on it end too. A process that cannot close a page in 15 seconds does not serve them either.
