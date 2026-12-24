@@ -13,7 +13,8 @@ import {
   type TestServer,
   type TestServerOptions,
 } from "../server/testing/harness.ts";
-import { MAX_USER_TEXT, type EndReason } from "../shared/protocol.ts";
+import { MAX_USER_TEXT } from "../shared/message-limits.ts";
+import type { EndReason } from "../shared/protocol.ts";
 import { RESUME_MS } from "../shared/resume.ts";
 import { buildPageAndBrowser, PLAIN_HTTP_HOST, TINY_JPEG, type BuiltPage } from "./page-harness.ts";
 import { NO_SPEECH_RECOGNITION, SPEECH_STAND_IN } from "./speech-stand-in.ts";

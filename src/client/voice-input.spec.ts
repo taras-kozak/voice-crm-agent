@@ -73,7 +73,7 @@ beforeEach(() => {
       sent.push(message);
     },
   });
-  voice.formOpen(true);
+  voice.formIs("open");
 });
 
 afterEach(() => {
@@ -351,7 +351,7 @@ describe("Given what the user says is written down from a recording", () => {
   });
 
   it("stops the agent for a correction after 'a new one', said about a warning of a similar contact", () => {
-    voice.similarKnown(true);
+    voice.warnedOfSimilar();
     voice.sendTyped("Yes, create a new one");
 
     userSays("no wait the last name is wrong");
@@ -364,9 +364,16 @@ describe("Given what the user says is written down from a recording", () => {
     {
       state: "once that form is closed",
       forget: () => {
-        voice.similarKnown(true);
-        voice.formOpen(false);
-        voice.formOpen(true);
+        voice.warnedOfSimilar();
+        voice.formIs("closed");
+        voice.formIs("open");
+      },
+    },
+    {
+      state: "once another form is opened",
+      forget: () => {
+        voice.warnedOfSimilar();
+        voice.formIs("new");
       },
     },
   ])("takes 'a new one' for no permission $state", ({ forget }) => {
@@ -408,9 +415,9 @@ describe("Given what the user says is written down from a recording", () => {
   );
 
   it("lets the agent go on after a 'no' when there was no form at the last message", () => {
-    voice.formOpen(false);
+    voice.formIs("closed");
     voice.sendTyped("Anna Testenko");
-    voice.formOpen(true);
+    voice.formIs("open");
 
     voice.interim("no wait", performance.now());
 
@@ -510,7 +517,7 @@ describe("Given what the user says is written down from a recording", () => {
   it("does not take a permission into the next call", () => {
     voice.sendTyped("Yes, save it.");
     voice.reset();
-    voice.formOpen(true);
+    voice.formIs("open");
 
     userSays("create a contact for Anna Testenko");
 
@@ -1659,7 +1666,7 @@ describe("Given the microphone tells when the user is silent", () => {
   );
 
   it("waits for the end of 'a new one' after a warning of a similar contact", async () => {
-    voice.similarKnown(true);
+    voice.warnedOfSimilar();
     await saidAndSent("yes create a new one");
     await answer(0, undefined);
     expect(wordsAndStops()).toEqual([]);
@@ -1671,7 +1678,7 @@ describe("Given the microphone tells when the user is silent", () => {
   });
 
   it("does not lose the correction after 'a new one' when its recording does", async () => {
-    voice.similarKnown(true);
+    voice.warnedOfSimilar();
     await saidAndSent("yes create a new one but change the email");
 
     await answer(0, "Yes, create a new one.");
@@ -2363,8 +2370,8 @@ describe("Given the agent's voice comes back through the microphone", () => {
 
   it("lets the agent go on once the contact is saved", () => {
     voice.sendTyped("Yes, save it.");
-    voice.formOpen(false);
-    voice.formOpen(true);
+    voice.formIs("closed");
+    voice.formIs("open");
 
     voice.interim("no wait", performance.now());
 
@@ -2372,7 +2379,7 @@ describe("Given the agent's voice comes back through the microphone", () => {
   });
 
   it("does not take the first request of a call for a permission to save", () => {
-    voice.formOpen(false);
+    voice.formIs("closed");
     voice.sendTyped("Please create a contact");
 
     voice.interim("for Anna Testenko", performance.now());
@@ -2686,7 +2693,7 @@ describe("one word over the agent's voice", () => {
   it("keeps a permission to save when the agent is silent and the word is taken back", () => {
     hearsOnlyUser = true;
     speaker = Object.assign(speaker, { speaking: false, current: undefined });
-    voice.formOpen(true);
+    voice.formIs("open");
     voice.sendTyped("Yes, save it.");
     soundAt = performance.now();
 

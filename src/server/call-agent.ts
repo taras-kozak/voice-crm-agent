@@ -1,14 +1,14 @@
 // The seam between a call's connection and the agent that talks in it. The session passes the
 // page's messages in; the agent answers through the port.
-import type { EndReason } from "../shared/protocol.ts";
+import type { EndReason, FormState, SentenceTopic } from "../shared/protocol.ts";
 import type { CrmDriver } from "./crm/types.ts";
 
 /** What the agent may send to the page. */
 interface AgentPort {
   /** A sentence to speak. The page reports its end with `speechDone` for the same id. */
-  say(id: string, text: string): void;
-  /** A short transcript line about an action on screen. */
-  action(text: string): void;
+  say(id: string, text: string, about?: SentenceTopic): void;
+  /** A short transcript line about an action on screen, and the form there now if it tells. */
+  action(text: string, form?: FormState): void;
 }
 
 export interface AgentContext {

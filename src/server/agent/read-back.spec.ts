@@ -1,13 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  CLOSED_FORM_ACTION,
-  FILLED_ACTION,
-  isFormOpenAfter,
-  isSimilarWarning,
-  OPENED_FORM_ACTION,
-  SAVED_ACTION,
-} from "../../shared/agent-wording.ts";
 import { CONTACT_FIELDS, type ContactField, type ContactSnapshot } from "../crm/types.ts";
 import {
   changesSentence,
@@ -93,19 +85,6 @@ describe("similarSentence", () => {
     { what: "an email", contact: { ...anna, email: `${"buy.now.".repeat(100)}@example.com` } },
   ])("does not read out a long text a stranger wrote as $what", ({ contact }) => {
     expect(similarSentence([contact]).length).toBeLessThan(150);
-  });
-
-  it.each([
-    { contact: anna, knowsOthers: false },
-    { contact: anna, knowsOthers: true },
-    { contact: { ...anna, name: "" }, knowsOthers: false },
-    { contact: { ...anna, name: "" }, knowsOthers: true },
-  ])("is known for a warning: $contact.name, $knowsOthers", ({ contact, knowsOthers }) => {
-    expect(isSimilarWarning(similarSentence([contact], knowsOthers))).toBe(true);
-  });
-
-  it("is not taken for one when the agent speaks of an account", () => {
-    expect(isSimilarWarning("The CRM already has an account named Norwind.")).toBe(false);
   });
 
   it("tells a contact from the one with that name the user was told of before", () => {
@@ -211,18 +190,5 @@ describe("readBackSentence", () => {
 
     expect(sentence).toMatch(/\w.*\.$/u);
     expect(sentence).not.toBe(readBackSentence(form({ lastName: "Kovalenko" })));
-  });
-});
-
-describe("isFormOpenAfter", () => {
-  it.each([
-    [OPENED_FORM_ACTION, false, true],
-    [`${FILLED_ACTION} first name`, false, true],
-    [SAVED_ACTION, true, false],
-    [CLOSED_FORM_ACTION, true, false],
-    ["Opened the record", false, false],
-    ["Linked the account Testenko Ltd", true, true],
-  ])("after %j with an open form: %j, tells %j", (action, isOpen, expected) => {
-    expect(isFormOpenAfter(action, isOpen)).toBe(expected);
   });
 });

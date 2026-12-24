@@ -1,6 +1,5 @@
 // The sentence the user hears before a save. It is built here from the values the driver read
 // from the form, so the user confirms what the form holds and not what the model remembers.
-import { SIMILAR_OPENING } from "../../shared/agent-wording.ts";
 import {
   CONTACT_FIELDS,
   type ContactField,
@@ -75,7 +74,7 @@ const MAX_SPOKEN_LENGTH = 60;
 function similarName(existing: readonly ContactSummary[], knowsOthers: boolean): string {
   const name = cutText(spoken(existing[0]?.name ?? ""), MAX_SPOKEN_LENGTH);
   const which = knowsOthers ? "one more" : "a";
-  return `${SIMILAR_OPENING} ${which} ${name === "" ? "similar contact" : `contact named ${name}`}`;
+  return `The CRM already has ${which} ${name === "" ? "similar contact" : `contact named ${name}`}`;
 }
 
 /** As much of that sentence as tells the user which contact is meant, or how many there are. */

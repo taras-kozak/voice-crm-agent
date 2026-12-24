@@ -269,6 +269,10 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 - **The page and the server share one folder, `src/shared/`, and do not import each other.** The page took five files from the
   server's folder, so a reader could not tell what the page may use there. The linter checks it now. Rejected:
   packages in a workspace, too much for one server and one page. [Plan][shared-folder]
+- **A message says what changed; the page does not read it from a sentence.** The page took "a form is open" and "there is a
+  similar contact" from the agent's own wording, so a changed sentence would have broken it without a trace.
+  Rejected: a message type for each event, since the line and the change could then be sent one without the other.
+  [Plan][message-fields]
 - **Integration tests first.** A test drives the server and the page as their users do, and only what lies outside
   the process is faked. Rejected: a unit test for each module with its neighbours mocked; those break on every
   refactoring and pass while the modules disagree. [Testing][testing], [Plan][main]
@@ -372,6 +376,7 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [model-settings]: ../openspec/changes/archive/2026-12-24-switchable-model-settings/design.md
 [frozen-browser]: ../openspec/changes/archive/2026-12-24-replace-frozen-browser/proposal.md
 [keep-up]: ../openspec/changes/archive/2026-12-24-keep-the-demo-up/proposal.md
+[message-fields]: ../openspec/changes/archive/2026-12-24-say-what-changed/proposal.md
 [shared-folder]: ../openspec/changes/archive/2026-12-24-share-one-folder/proposal.md
 [one-call]: one-call.md
 [one-call-plan]: ../openspec/changes/archive/2026-12-24-describe-one-call/proposal.md

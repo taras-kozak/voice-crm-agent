@@ -5,13 +5,8 @@
 // note in the next user message says what they heard instead.
 import { setTimeout as sleep } from "node:timers/promises";
 
-import {
-  CLOSED_FORM_ACTION,
-  OPENED_FORM_ACTION,
-  SAVE_QUESTION,
-  SAVED_ACTION,
-} from "../../shared/agent-wording.ts";
-import type { EndReason } from "../../shared/protocol.ts";
+import { SAVE_QUESTION } from "../../shared/agent-wording.ts";
+import type { EndReason, SentenceTopic } from "../../shared/protocol.ts";
 import type { AgentContext, CallAgent, CreateAgent } from "../call-agent.ts";
 import type { Config } from "../config.ts";
 import type { ContactSnapshot, ContactSummary, SaveOutcome } from "../crm/types.ts";
@@ -53,6 +48,10 @@ import {
   type ToolOutcome,
 } from "./tool-results.ts";
 import { parseToolCall, type ToolCall } from "./tools.ts";
+
+/** What the page is told once the list of contacts, or an empty form, is on the screen. */
+const LIST_OPENED = { action: "Opened Contacts", form: "closed" } as const;
+const FORM_OPENED = { action: "Opened a new contact form", form: "new" } as const;
 
 export interface AgentTiming {
   /** How long the next action waits at least for the page to report the previous sentence. */
@@ -362,8 +361,8 @@ class ContactAgent implements CallAgent {
     this.context = context;
     this.timing = { ...DEFAULT_TIMING, ...deps.timing };
     this.model = deps.modelFor(context.key);
-    this.speech = new SpeechTrack((id, text) => {
-      context.port.say(id, text);
+    this.speech = new SpeechTrack((id, text, about) => {
+      context.port.say(id, text, about);
     });
   }
 
@@ -657,13 +656,13 @@ class ContactAgent implements CallAgent {
     }
   }
 
-  private say(text: string): Sentence {
+  private say(text: string, about?: SentenceTopic): Sentence {
     this.isAnswering = false;
     if (this.turn !== undefined) {
       this.turn.firstSentenceAt ??= Date.now();
     }
     this.said.push(text);
-    return this.speech.say(text);
+    return this.speech.say(text, about);
   }
 
   private logTurn(): void {
@@ -970,7 +969,7 @@ class ContactAgent implements CallAgent {
         ...(outcome.isError === true ? { is_error: true } : {}),
       });
       if (outcome.action !== undefined) {
-        this.context.port.action(outcome.action);
+        this.context.port.action(outcome.action, outcome.form);
       }
     }
   }
@@ -1225,10 +1224,17 @@ class ContactAgent implements CallAgent {
     }
     this.unsavedForm = false;
     if (signal.aborted) {
-      return { text: "The Contacts list is open, but no form was opened: the user interrupted." };
+      return {
+        ...LIST_OPENED,
+        text: "The Contacts list is open, but no form was opened: the user interrupted.",
+      };
     }
     const started = await driver.startNewContact(signal);
     if (!started.ok) {
+      // The click can open the form before the step fails. Told here: after an interruption the
+      // failure is reported to the model in other words, without the action.
+      const { action, form } = driver.isFormOpen() ? FORM_OPENED : LIST_OPENED;
+      port.action(action, form);
       return failed(started);
     }
     this.formChanged(false);
@@ -1237,9 +1243,9 @@ class ContactAgent implements CallAgent {
     // The names come as empty strings when the user has not said them.
     const given = Object.fromEntries(Object.entries(fields ?? {}).filter(([, value]) => value));
     if (Object.keys(given).length === 0) {
-      return { text: "An empty form for a new contact is open.", action: OPENED_FORM_ACTION };
+      return { ...FORM_OPENED, text: "An empty form for a new contact is open." };
     }
-    port.action(OPENED_FORM_ACTION);
+    port.action(FORM_OPENED.action, FORM_OPENED.form);
     return this.fill(given, signal);
   }
 
@@ -1270,7 +1276,7 @@ class ContactAgent implements CallAgent {
           return failed(opened);
         }
         this.unsavedForm = false;
-        return { text: "The Contacts list is open.", action: "Opened Contacts" };
+        return { ...LIST_OPENED, text: "The Contacts list is open." };
       }
       case "start_new_contact": {
         return this.startContact(call.input.fields, signal);
@@ -1294,7 +1300,7 @@ class ContactAgent implements CallAgent {
         }
         // The account can be the last thing the form held.
         this.formChanged(await this.holdsUnsaved());
-        return { text: "No account is linked now.", action: "Removed the account" };
+        return { text: "No account is linked now.", action: "Removed the account", form: "open" };
       }
       case "cancel_form": {
         const cancelled = await driver.cancel(signal);
@@ -1304,7 +1310,8 @@ class ContactAgent implements CallAgent {
         this.formChanged(false);
         return {
           text: "The form was closed without saving.",
-          action: CLOSED_FORM_ACTION,
+          action: "Closed the form without saving",
+          form: "closed",
         };
       }
       case "find_contacts": {
@@ -1320,6 +1327,7 @@ class ContactAgent implements CallAgent {
         return {
           ...describeForm("The record is open. It holds:", record.record),
           action: "Opened the record",
+          form: "closed",
         };
       }
       case "highlight": {
@@ -1445,7 +1453,7 @@ class ContactAgent implements CallAgent {
       this.savedName = contactName(outcome.stored) || "you gave me";
       this.formChanged(false);
       // At once: the next sentence still waits for the end of the one before the save.
-      this.context.port.action(SAVED_ACTION);
+      this.context.port.action("Saved the contact", "closed");
       const told = await this.narrate(savedRecordSentence(outcome.stored), signal);
       this.savedNotice = told ? this.speech.lastSaid : undefined;
       return describeSave(outcome, { told, late: this.stalledTools !== undefined });
@@ -1482,7 +1490,7 @@ class ContactAgent implements CallAgent {
     }
     const sentencesBefore = this.said.length;
     const knowsOthers = this.knownSimilar.size > 0;
-    const told = this.say(similarSentence(existing, knowsOthers));
+    const told = this.say(similarSentence(existing, knowsOthers), "similar_contact");
     this.toldSimilar = {
       sentence: told,
       heardEnough: similarHeardEnough(existing, knowsOthers),

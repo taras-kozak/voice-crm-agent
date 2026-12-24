@@ -129,6 +129,8 @@ export interface CrmDriver {
   /** At most 50 names; `total` says how many accounts the CRM has. */
   listAccounts(): Promise<ActionResult<{ names: string[]; total: number }>>;
   readForm(): Promise<ActionResult<{ form: ContactSnapshot }>>;
+  /** Whether the browser is at the new contact form, also while its fields still load. */
+  isFormOpen(): boolean;
   /**
    * A warning about similar contacts stops the save, unless the user already knows of each: `known`
    * holds their ids.

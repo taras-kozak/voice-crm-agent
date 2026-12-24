@@ -1,6 +1,7 @@
 // What the page does with the words the recognizer hears: drop the agent's own echo, stop the
 // agent when the user talks over it, show the words and send the final ones to the server.
-import type { ClientMessage } from "../shared/protocol.ts";
+import { MAX_USER_TEXT } from "../shared/message-limits.ts";
+import type { ClientMessage, FormState } from "../shared/protocol.ts";
 import {
   ECHO_SPAN_MS,
   ECHO_TAIL_MS,
@@ -23,8 +24,6 @@ import type { Speaker } from "./speaker.ts";
 import { alignTaken, countRecorded } from "./taken-words.ts";
 import type { Transcript, TranscriptLine } from "./transcript.ts";
 
-/** The server takes no longer `user_text` (`MAX_USER_TEXT` in the protocol). */
-const MAX_SPOKEN_TEXT = 1000;
 /** While the user speaks the server hears about it this often, not on every result. */
 const ACTIVITY_EVERY_MS = 500;
 /** The recognizer ends an utterance after a silence: the next one may begin within this. */
@@ -55,11 +54,11 @@ const MIN_WORDS_BEFORE_ECHO = 2;
 
 /** The words that fit into one message, cut after a whole word. */
 function withinLimit(text: string): string {
-  if (text.length <= MAX_SPOKEN_TEXT) {
+  if (text.length <= MAX_USER_TEXT) {
     return text;
   }
-  const end = text.lastIndexOf(" ", MAX_SPOKEN_TEXT);
-  return text.slice(0, end > 0 ? end : MAX_SPOKEN_TEXT);
+  const end = text.lastIndexOf(" ", MAX_USER_TEXT);
+  return text.slice(0, end > 0 ? end : MAX_USER_TEXT);
 }
 
 /**
@@ -252,7 +251,7 @@ export class VoiceInput {
   /** Whether the agent warned of a contact like the one on the form. */
   private knowsSimilar = false;
   /** Whether there is a form to save: without one no words can be too late for a save. */
-  isFormOpen = false;
+  private isFormOpen = false;
 
   constructor(deps: VoiceInputDeps) {
     this.deps = deps;
@@ -931,7 +930,7 @@ export class VoiceInput {
   reset(): void {
     this.dropAll();
     this.utteranceEnd = 0;
-    this.formOpen(false);
+    this.formIs("closed");
     this.heardSince = undefined;
     this.heardInSilence = [];
     this.ended = [];
@@ -963,18 +962,22 @@ export class VoiceInput {
     return { known: interim === "" ? 0 : this.knownWords(this.interimText, agent), agent };
   }
 
-  formOpen(isOpen: boolean): void {
-    this.isFormOpen = isOpen;
-    if (!isOpen) {
+  /** The server told which form the screen shows now. */
+  formIs(state: FormState): void {
+    this.isFormOpen = state !== "closed";
+    if (state === "closed") {
       this.permitted = false;
       this.sentWithForm = false;
+    }
+    if (state !== "open") {
+      // The warning was about the contact on the form before.
       this.knowsSimilar = false;
     }
   }
 
-  /** The agent warned of a similar contact, or a new form made the page forget it. */
-  similarKnown(isKnown: boolean): void {
-    this.knowsSimilar = isKnown;
+  /** The agent warned of a contact like the one on the form. */
+  warnedOfSimilar(): void {
+    this.knowsSimilar = true;
   }
 
   /** Whether a save is likely to follow these words. */

@@ -694,8 +694,12 @@ export class EspoDriver implements CrmDriver {
     return new URL(this.page.url()).hash;
   }
 
+  isFormOpen(): boolean {
+    return this.hash() === CREATE_HASH;
+  }
+
   private requireCreateForm(): ActionFailure | undefined {
-    return this.hash() === CREATE_HASH
+    return this.isFormOpen()
       ? undefined
       : fail(`Not on the new contact form: the browser shows ${this.describePage()}.`);
   }
