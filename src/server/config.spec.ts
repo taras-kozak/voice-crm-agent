@@ -39,7 +39,7 @@ describe("loadConfig", () => {
       "http://[::1]:3000",
     ]);
     expect(config.accessCode).toBeUndefined();
-    expect(config.maxConcurrentCalls).toBe(2);
+    expect(config.maxConcurrentCalls).toBe(3);
     expect(config.idleMs).toBe(120_000);
     expect(config.maxCallMs).toBe(600_000);
     expect(config.maxTurns).toBe(150);

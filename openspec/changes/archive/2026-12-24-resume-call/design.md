@@ -17,7 +17,7 @@ Alternative: rely on the `close` event. Rejected: it can take minutes, or come o
 
 ### Which end is an outage
 
-The server keeps the call only when the connection ended without a close message (code 1006). A closed or reloaded tab sends one, so its place is free at once, as before. A connection that the server closes itself is no outage either.
+The server keeps the call when the connection ended without a close message (code 1006), or when the page closed it with its own code 4000: the page noticed the outage first and is about to return. A closed or reloaded tab sends one, so its place is free at once, as before. A connection that the server closes itself is no outage either, and neither is one it cuts because the page leaves too much text unread.
 
 ### 30 seconds
 

@@ -285,10 +285,17 @@ function leaveCall(note: string | undefined, by: "user" | "server" = "server"): 
   }
 }
 
+/** The refusals that a key of the visitor's own gets around. */
+const KEY_HELPS: ReadonlySet<keyof typeof REFUSALS> = new Set([
+  "key_required",
+  "key_rejected",
+  "budget_spent",
+]);
+
 function refuse(type: keyof typeof REFUSALS, videoUrl?: string): void {
   const hasVideo = showVideo(videoUrl);
   showStartMessage(type === "budget_spent" && hasVideo ? BUDGET_SPENT_WITH_VIDEO : REFUSALS[type]);
-  if (type !== "denied" && type !== "busy") {
+  if (KEY_HELPS.has(type)) {
     showKeyPanel(true);
   }
   markKeyInvalid(type === "key_rejected");
@@ -398,6 +405,8 @@ function onServerMessage(message: ServerMessage): void {
       break;
     case "denied":
     case "busy":
+    case "address_open":
+    case "address_time":
     case "key_required":
     case "key_rejected":
       refuse(message.type);

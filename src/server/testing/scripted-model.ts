@@ -57,6 +57,8 @@ type Step = ModelReply | HeldReply | Error;
 export class ScriptedModel implements Model {
   /** The messages of every request, copied at the moment it was sent. */
   readonly requests: HistoryMessage[][] = [];
+  /** When each request was sent, on the clock of `performance.now()`. */
+  readonly requestedAt: number[] = [];
   /** How many requests the agent stopped before their reply. */
   aborted = 0;
   private readonly steps: Step[];
@@ -66,6 +68,7 @@ export class ScriptedModel implements Model {
   }
 
   request(messages: readonly HistoryMessage[]): ModelRequest {
+    this.requestedAt.push(performance.now());
     this.requests.push(structuredClone(messages) as HistoryMessage[]);
     const step = this.steps.shift() ?? new Error("The script has no reply left.");
     let stop: (error: Error) => void = () => undefined;

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createContactAgent } from "./agent/agent.ts";
 import { ConfigError, loadConfig } from "./config.ts";
 import { crmOpener } from "./crm/call.ts";
-import { CallSlots, DailyBudget } from "./limits.ts";
+import { AddressCalls, CallSlots, DailyBudget } from "./limits.ts";
 import { chosenModels } from "./llm/providers.ts";
 import { consoleLogger } from "./log.ts";
 import { createCallServer } from "./server.ts";
@@ -32,6 +32,7 @@ async function main(): Promise<void> {
     config,
     log,
     slots: new CallSlots(config.maxConcurrentCalls),
+    addressCalls: new AddressCalls(),
     budget,
     checkKey: provider.checkKey(log),
     transcribe,

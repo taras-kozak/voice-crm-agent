@@ -12,8 +12,9 @@ One workflow, end to end: **create a contact**.
 
 ### The hosted demo
 
-**<https://132-145-43-232.sslip.io/>** is open to everyone: no code and no account. At most two
-calls run at once; when the page says the demo is busy, try again a few minutes later.
+**<https://132-145-43-232.sslip.io/>** is open to everyone: no code and no account. At most three
+calls run at once, one from each network, and a network gets half an hour of calls within an hour.
+When the page says the demo is busy, try again a few minutes later.
 
 1. Open the link in **Chrome or Edge**. Other browsers may have no speech recognition, or one this
    page was not tried with; typing always works. Headphones help: on speakers the microphone can
@@ -85,11 +86,30 @@ effect only after a restart. The profile goes by path, so any program that can w
 
 ### What a call costs
 
-Not measured yet. `pnpm check:agent` runs three typed conversations with the real model, two
-in the real CRM and one in an in-memory CRM that holds an account named like an instruction. It
-prints the tokens they used and the server's response time: from receiving the text to sending
-the first sentence, without speech recognition or the start of the voice. It needs a
-Gemini key, and its numbers belong here once it has run.
+One contact from start to save, with a correction, a refusal to save and a reading back, measured
+twice on the hosted demo with `gemini-3.5-flash-lite` (typed, 2026-12-24):
+
+|                         | First run | Second run |
+| ----------------------- | --------- | ---------- |
+| Requests by the agent   | 12        | 13         |
+| Tokens                  | 56,905    | 61,296     |
+| First sentence, median  | 0.7 s     | 0.6 s      |
+| First sentence, slowest | 2.3 s     | 0.7 s      |
+
+- **Money:** the demo runs on a free key. At [Google's paid price](https://aistudio.google.com/docs/pricing)
+  such a contact costs about 2 cents. This is an estimate: nearly all the tokens are input, but the
+  check counts input and output together. Writing down the user's speech comes on top.
+- **Time:** from the server receiving the text to it sending the first sentence. In 13 of the 14
+  turns that was under the target of 2 seconds. Speech recognition and the start of the voice are
+  not in it.
+- **Requests:** a slow or failed one is sent to Google again, and the table counts it once.
+- **A day:** the daily budget of 2 million tokens is enough for about 30 such contacts.
+
+`pnpm check:agent` prints these numbers. It has two more conversations: an account that matches
+twice, and an account named like an instruction. Those have not run to the end: Google refused the
+free key (429) in the second conversation of both runs. The one turn of it that was timed took 2.8
+seconds to its first sentence. The check now waits a minute between conversations, which has not
+been tried with the real model yet.
 
 ## Architecture
 
@@ -174,15 +194,17 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   streaming speech-to-text service.
 - **Local by default, and still guarded.** The server listens on `127.0.0.1` until `HOST` opens it to
   the network. Either way it checks the `Origin` of every WebSocket, limits message sizes, starts a
-  browser only on `start_call`, and caps calls: 2 at once, 2 minutes idle, 10 minutes and 150 agent
-  requests per call, 2 million tokens a day on the server's credential. The hosted demo is open to
-  everyone, so these caps are what bounds its cost. A server of your own can be closed with
-  `ACCESS_CODE`: a call then starts only from the link `https://<host>/#code=<code>`.
+  browser only on `start_call`, and caps calls: 3 at once, 1 at once and 30 minutes an hour from one
+  address, 2 minutes idle, 10 minutes and 150 agent requests per call, 2 million tokens a day on the
+  server's credential. The hosted demo is open to everyone, so these caps are what bounds its cost. A
+  server of your own can be closed with `ACCESS_CODE`: a call then starts only from the link
+  `https://<host>/#code=<code>`.
 - **The sandbox stays on.** Chromium runs as an unprivileged user with its sandbox, in the
   container too, with Playwright's seccomp profile instead of `--no-sandbox`.
 
 The reasoning behind each, with the alternatives that were rejected, is in
-`openspec/changes/` (the open plan and, under `archive/`, one folder per slice that was built).
+`openspec/changes/` (the open plan and, under `archive/`, one folder per slice that was built). What was
+tried against the real services, and what came of it, is in [docs/what-we-tried.md](docs/what-we-tried.md).
 
 ## Limits
 
@@ -193,7 +215,8 @@ The reasoning behind each, with the alternatives that were rejected, is in
   cannot (a phone, an older browser, a Mac that refused the permission), only the echo guard does
   the work, tuned on the phrases of a few calls by one person.
 - **Few runs with a real model.** A contact was created and saved by voice in a few calls
-  by one person. `pnpm check:agent` checks the agent's own words, and has not been run.
+  by one person. `pnpm check:agent` checks the agent's own words; so far only its
+  first conversation has passed (see [What a call costs](#what-a-call-costs)).
 - **A shared public demo.** It can reset its data, change its pages or be down. Invented details
   only. `pnpm check:live` tells in under a minute whether the driver still fits the demo.
 - **One workflow.** The agent creates a contact. It cannot edit one after Save: it says what was
@@ -201,16 +224,21 @@ The reasoning behind each, with the alternatives that were rejected, is in
 - **English only**, for recognition and speech.
 - **Gemini can be slow, and this server cannot change that.** On free keys the same kind of request
   took from 0.6 to 9 seconds, and in one test call six of seven took longer than two. The user then
-  waits in silence. No request was refused for a spent quota, and writing down speech, on another
-  Gemini model, stayed under about a second, so the likely cause is load on the model. To see
-  whether a pause was Gemini's, look at `ms` in the `model_request` lines of the server's log. What
-  could help, none of it built or tried: sending the second request to another model, or Google's paid
+  waits in silence. None of those requests was refused for a spent quota, and writing down speech,
+  on another Gemini model, stayed under about a second, so the likely cause is load on the model. To
+  see whether a pause was Gemini's, look at `ms` in the `model_request` lines of the server's log. Two
+  ways out [were tried](docs/what-we-tried.md) and are not in the code: another Gemini model for the
+  second request answered badly, and the demo's key does not get Google's paid
   [priority tier](https://ai.google.dev/gemini-api/docs/priority-inference). An ordinary paid key
   lifts the quota, but Google promises no faster replies for it.
-- **Response time is not measured yet.** The target is a first spoken sentence within 2 seconds
-  of the user's last word; `pnpm check:agent` measures only the server's part of that, from
-  the text it receives to the sentence it sends. The whole time, from the last word to
-  audible speech, has to be measured in a call by voice.
+- **Only the server's part of the response time is measured**, see
+  [What a call costs](#what-a-call-costs). The target is a first spoken sentence within 2 seconds of
+  the user's last word. The whole time, from the last word to audible speech, has to be measured in
+  a call by voice.
+- **A free key has a limit that two calls in a row can reach.** Typed without a pause, the agent was
+  refused at its 15th and its 18th request; a few minutes later the key worked again. Google limits both requests
+  and tokens a minute, and the log does not say which it was. A call by voice is slower, but two
+  calls share the key. The agent then says that it cannot answer right now.
 - **The daily budget is counted in memory**, so a restart resets it. The key's own
   spending limit is the cap that does not depend on this server.
 

@@ -3,6 +3,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import type { KeyCheck } from "../server/model-api.ts";
 import { pageLocators as ids } from "../client/locators.ts";
+import { REFUSALS } from "../client/messages.ts";
+import { AddressCalls } from "../server/limits.ts";
 import { MAX_USER_TEXT, type EndReason } from "../server/protocol.ts";
 import { RESUME_MS } from "../server/resume.ts";
 import {
@@ -66,16 +68,24 @@ interface PageOptions {
   initScript?: string;
   /** Open the page under this name instead of the loopback address. */
   host?: string;
+  /** Sent with every request of the page, its WebSocket included, as a proxy would add them. */
+  headers?: Record<string, string>;
 }
 
 /** Starts a server with these options and opens the page; `sockets` lists every WebSocket it opens. */
 async function open(
   options: TestServerOptions = {},
-  { fragment = "", viewport = { width: 1440, height: 900 }, initScript, host }: PageOptions = {},
+  {
+    fragment = "",
+    viewport = { width: 1440, height: 900 },
+    initScript,
+    host,
+    headers,
+  }: PageOptions = {},
 ): Promise<{ page: Page; server: TestServer; sockets: string[] }> {
   const started = await startTestServer({ ...options, publicDir: built.publicDir });
   server = started;
-  context = await built.browser.newContext({ viewport });
+  context = await built.browser.newContext({ viewport, extraHTTPHeaders: headers });
   // These tests are about the page without a microphone; `voice.integration.spec.ts` has one.
   await context.addInitScript(SPEECH_STAND_IN + NO_SPEECH_RECOGNITION);
   if (initScript !== undefined) {
@@ -472,6 +482,45 @@ describe("Given every place for a call is taken", () => {
       // The refused connection and the other call: the place is free once both are closed.
       await until(() => started.logs.filter(({ event }) => event === "call_closed").length === 2);
       await startCall(page, started);
+    });
+  });
+});
+
+describe("Given a page whose network has reached a limit on calls", () => {
+  const headers = { "X-Forwarded-For": "198.51.100.7" };
+
+  describe.each<{
+    title: string;
+    type: "address_open" | "address_time";
+    options: TestServerOptions;
+    otherCall: boolean;
+  }>([
+    {
+      title: "while another call from it is open",
+      type: "address_open",
+      options: {},
+      otherCall: true,
+    },
+    {
+      title: "after its time for calls is used",
+      type: "address_time",
+      options: { addressCalls: new AddressCalls(0) },
+      otherCall: false,
+    },
+  ])("when the user presses Start call $title", ({ type, options, otherCall }) => {
+    it("then the page says which limit it is, without asking for a key", async () => {
+      const { page, server: started } = await open(options, { headers });
+      if (otherCall) {
+        const other = await started.connect(undefined, { headers });
+        other.send({ type: "start_call" });
+        await other.next("call_open");
+      }
+
+      await $(page, ids.startCall).click();
+
+      await $(page, ids.startMessage).waitFor({ state: "visible" });
+      expect(await $(page, ids.startMessage).textContent()).toBe(REFUSALS[type]);
+      expect(await $(page, ids.key).isVisible()).toBe(false);
     });
   });
 });

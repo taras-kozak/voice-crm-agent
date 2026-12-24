@@ -1559,6 +1559,144 @@ describe("Given a request to the model is still open", () => {
   });
 });
 
+describe("Given a user who does not wait for replies", () => {
+  /** The words a request holds in the user's messages, in order. */
+  function wordsIn(request: HistoryMessage[] | undefined): string[] {
+    const texts = (request ?? []).filter(({ role }) => role === "user").map(textOf);
+    return texts.join("\n").match(/word-\d[ab]?/g) ?? [];
+  }
+
+  describe("when more messages arrive at once than the call has turns", () => {
+    it("then two requests go out, and the call ends at its limit with nothing sent afterwards", async () => {
+      const maxTurns = 8;
+      const held = Array.from({ length: maxTurns }, () => new HeldReply(replies("Never spoken.")));
+      const model = new ScriptedModel(...held);
+      const { page, say } = await openCall(model, {
+        config: { maxTurns },
+        agentTiming: { stoppedPauseMs: 300 },
+      });
+
+      for (let message = 0; message <= maxTurns; message += 1) {
+        say("Create a contact");
+      }
+
+      expect((await page.next("call_ended")).reason).toBe("turns");
+      // Past the pause that was running as the call ended.
+      await wait(400);
+      expect(model.requests).toHaveLength(2);
+      expect(model.aborted).toBe(2);
+    });
+  });
+
+  describe("when each request is stopped, and more words come before the next one", () => {
+    it("then the requests get further apart up to three steps, and each holds every word so far once", async () => {
+      const stepMs = 200;
+      const held = Array.from({ length: 5 }, () => new HeldReply(replies("Never spoken.")));
+      const model = new ScriptedModel(...held, replies("Okay."));
+      const { say, requestNumber } = await openCall(model, {
+        agentTiming: { stoppedPauseMs: stepMs },
+      });
+      say("word-0");
+      await requestNumber(1);
+      say("word-1");
+      for (const stopped of [2, 3, 4, 5]) {
+        await requestNumber(stopped);
+        if (stopped === 5) {
+          // The pause counts from the request, so these words wait only for what is left of it.
+          await wait(1.5 * stepMs);
+        }
+        // The first word stops the request, the second one comes during the pause.
+        say(`word-${stopped}a`);
+        say(`word-${stopped}b`);
+      }
+      await requestNumber(6);
+
+      const gap = (number: number) =>
+        (model.requestedAt[number - 1] ?? NaN) - (model.requestedAt[number - 2] ?? NaN);
+      // Less what a timer may be early.
+      expect(gap(3)).toBeGreaterThanOrEqual(stepMs - 5);
+      expect(gap(4)).toBeGreaterThanOrEqual(2 * stepMs - 5);
+      expect(gap(5)).toBeGreaterThanOrEqual(3 * stepMs - 5);
+      expect(gap(6)).toBeGreaterThanOrEqual(3 * stepMs - 5);
+      expect(gap(6)).toBeLessThan(4 * stepMs - 5);
+      const first = ["word-0", "word-1"];
+      const pairs = [2, 3, 4, 5].map((stopped) => [`word-${stopped}a`, `word-${stopped}b`]);
+      expect(model.requests.map(wordsIn)).toEqual([
+        first.slice(0, 1),
+        first,
+        ...pairs.map((_, index) => [...first, ...pairs.slice(0, index + 1).flat()]),
+      ]);
+    });
+  });
+
+  describe("when the day's budget is spent while the next request waits", () => {
+    it("then that request is not sent, and the call ends for the budget", async () => {
+      const held = Array.from({ length: 2 }, () => new HeldReply(replies("Never spoken.")));
+      const model = new ScriptedModel(...held, replies("Never spoken."));
+      const {
+        page,
+        say,
+        requestNumber,
+        server: started,
+      } = await openCall(model, { agentTiming: { stoppedPauseMs: 300 } });
+      say("Create a contact");
+      await requestNumber(1);
+      say("for Anna");
+      await requestNumber(2);
+      say("Testenko");
+      await until(() => model.aborted === 2);
+
+      started.budget.add(Number.MAX_SAFE_INTEGER);
+
+      expect((await page.next("call_ended")).reason).toBe("budget");
+      expect(model.requests).toHaveLength(2);
+    });
+  });
+
+  describe("when they add words once, and later correct a reply that had arrived", () => {
+    it("then neither those words nor the next correction wait", async () => {
+      const dropped = new HeldReply(replies("Never spoken."));
+      const model = new ScriptedModel(
+        new HeldReply(replies("Never spoken.")),
+        dropped,
+        new HeldReply(replies("Never spoken.")),
+        replies("Okay."),
+      );
+      const {
+        page,
+        say,
+        requestNumber,
+        server: started,
+      } = await openCall(model, {
+        // A pause this long never ends within the test: a request that waits for it never comes.
+        agentTiming: { stoppedPauseMs: 10_000, stillSpeakingMs: 500 },
+      });
+      say("Create a contact");
+      await requestNumber(1);
+      say("for Anna");
+      await requestNumber(2);
+      page.send({ type: "activity" });
+      // Its log line shows that the report before it has arrived.
+      page.sendRaw("not JSON");
+      await until(() => started.logs.some(({ event }) => event === "message_ignored"));
+      dropped.release();
+      await until(() =>
+        started.logs.some(
+          ({ event, fields }) => event === "model_request" && fields["outcome"] === "replied",
+        ),
+      );
+
+      say("Testenko");
+      await requestNumber(3);
+      say("No, Tetiana");
+      await requestNumber(4);
+
+      expect((await page.sentence(2)).text).toBe("Okay.");
+      expect(model.aborted).toBe(2);
+    });
+  });
+});
+
 describe("Given the agent is typing four fields", () => {
   const fields = { ...ANNA, emailAddress: "anna@example.com", phoneNumber: "+380501234567" };
 
@@ -3869,12 +4007,17 @@ describe("Given a call about more than one contact", () => {
   const TETIANA_WORDS = "Add Tetiana Testenko, tetiana and example.com";
   const TETIANA_EMAIL = "tetiana@example.com";
 
+  const NO_VALUES = { firstName: "", lastName: "", emailAddress: "", phoneNumber: "" };
+
   type Turn = [said: string, ...modelReplies: ReturnType<typeof calls>[]];
 
   const starts = (fields: Record<string, string>) =>
     toolUse("start_new_contact", { say: SAY, fields });
+  const fills = (fields: Record<string, string>) => toolUse("fill_form", { say: SAY, fields });
   const saves = () => toolUse("save_contact", { say: SAY, user_confirmation: "Yes" });
   const cancels = () => toolUse("cancel_form", { say: SAY });
+  const linksAccount = () => toolUse("select_account", { say: SAY, name: "Stratabiz" });
+  const clearsAccount = () => toolUse("clear_account", { say: SAY });
   const startsAnna = () =>
     starts({ ...ANNA_TESTENKO, emailAddress: ANNA_EMAIL, phoneNumber: "555 0100" });
 
@@ -3944,6 +4087,47 @@ describe("Given a call about more than one contact", () => {
         said: "Drop it, now Bob Testenko",
         first: [cancels()],
       },
+      {
+        after: "a form that was emptied",
+        ...EMAIL,
+        ended: [["Clear the form", calls(fills(NO_VALUES))]],
+        said: "Now Bob Testenko",
+      },
+      {
+        after: "a form whose account was removed last",
+        ...EMAIL,
+        ended: [
+          ["Her company is Stratabiz", calls(linksAccount())],
+          ["Clear the form", calls(fills(NO_VALUES), clearsAccount())],
+        ],
+        said: "Now Bob Testenko",
+      },
+      {
+        after: "a form that was emptied twice",
+        ...EMAIL,
+        ended: [
+          ["Clear the form", calls(fills(NO_VALUES))],
+          [
+            "Put Anna Testenko back, anna at example dot com",
+            calls(fills({ ...ANNA_TESTENKO, emailAddress: ANNA_EMAIL })),
+          ],
+          ["Clear it again", calls(fills(NO_VALUES))],
+        ],
+        said: "Now Bob Testenko",
+      },
+      {
+        after: "a save of a form that was emptied and filled in again",
+        ...EMAIL,
+        ended: [
+          ["Clear the form", calls(fills(NO_VALUES))],
+          [
+            "Put Anna Testenko back, anna at example dot com",
+            calls(fills({ ...ANNA_TESTENKO, emailAddress: ANNA_EMAIL })),
+          ],
+          ...SAVED,
+        ],
+        said: "Now Bob Testenko",
+      },
     ])(
       "then after $after $detail is refused each time, and the form opens without it",
       async ({ made, ended, said, prepare, first = [] }) => {
@@ -4004,7 +4188,7 @@ describe("Given a call about more than one contact", () => {
 
   describe("when a detail that was accepted once, misheard, is used again", () => {
     const EMAIL = { emailAddress: TETIANA_EMAIL };
-    /** Said as "one hundred", so its digits were never said one by one. */
+    /** Said with "double oh", which is not read as two digits: only its first use accepts it. */
     const PHONE = { phoneNumber: "555 0100" };
     const again = (name: typeof TETIANA) => starts({ ...name, ...EMAIL });
 
@@ -4030,7 +4214,7 @@ describe("Given a call about more than one contact", () => {
       {
         how: "as a phone number, for another contact after a save",
         next: OLHA,
-        firstWords: "Add Tetiana Testenko, five five five oh one hundred",
+        firstWords: "Add Tetiana Testenko, five five five oh one double oh",
         detail: PHONE,
         turns: [
           ["Yes", calls(saves())],
@@ -4091,6 +4275,20 @@ describe("Given a call about more than one contact", () => {
       expect(crm.form.fields).toMatchObject({ ...OLHA, emailAddress: "olha@example.com" });
     });
 
+    it("then emptying the form starts the next one with it, a message later", async () => {
+      const { crm, unheard } = await conversation([
+        [ANNA_WORDS, calls(startsAnna())],
+        [
+          "Clear the form and add Olha Testenko, her mail is Olga and example.com",
+          calls(fills(NO_VALUES)),
+        ],
+        ["Go on", calls(starts({ ...OLHA, emailAddress: "olha@example.com" }))],
+      ]);
+
+      expect(unheard).toBe(0);
+      expect(crm.form.fields).toMatchObject({ ...OLHA, emailAddress: "olha@example.com" });
+    });
+
     it.each([
       {
         during: "the save",
@@ -4109,6 +4307,16 @@ describe("Given a call about more than one contact", () => {
           crm.actionMs = 100;
         },
         isRunning: (crm: Crm) => crm.actions.includes("cancel"),
+      },
+      {
+        during: "the emptying",
+        said: "Clear the form and",
+        ends: fills(NO_VALUES),
+        slowDown: (crm: Crm) => {
+          crm.fieldMs = 100;
+        },
+        // Its last field is being emptied then, so the form ends up empty all the same.
+        isRunning: (crm: Crm) => crm.form.fields.emailAddress === "",
       },
     ])(
       "then more words during $during do not take it away",
@@ -4145,6 +4353,25 @@ describe("Given a call about more than one contact", () => {
         [TETIANA_WORDS],
         ["Open the list first", calls(toolUse("open_contacts", { say: SAY }))],
         ["Go on", calls(starts({ ...TETIANA, emailAddress: TETIANA_EMAIL }))],
+      ]);
+
+      expect(unheard).toBe(0);
+      expect(crm.form.fields).toMatchObject({ ...TETIANA, emailAddress: TETIANA_EMAIL });
+    });
+
+    it.each([
+      { what: "its form", links: [], clears: [fills(NO_VALUES)] },
+      {
+        what: "its form, the account last,",
+        links: [linksAccount()],
+        clears: [fills(NO_VALUES), clearsAccount()],
+      },
+    ])("then emptying $what keeps the words about it", async ({ links, clears }) => {
+      const { crm, unheard } = await conversation([
+        // Without the address: once accepted, it would count whatever was said.
+        [TETIANA_WORDS, calls(starts(TETIANA), ...links)],
+        ["Clear the form", calls(...clears)],
+        ["Fill it in again", calls(fills({ ...TETIANA, emailAddress: TETIANA_EMAIL }))],
       ]);
 
       expect(unheard).toBe(0);

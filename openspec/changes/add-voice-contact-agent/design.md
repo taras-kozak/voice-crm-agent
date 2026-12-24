@@ -117,12 +117,12 @@ Without configuration the server listens on `127.0.0.1` and needs no access code
 - static files resolved inside `public/` only, `nosniff`, and a Content Security Policy for the page;
 - Chromium's sandbox left on in the container (non-root user, no `--no-sandbox`), since the pages it renders hold text written by strangers.
 
-Defaults in `.env.example`: 2 calls at once, 2 minutes idle, 10 minutes per call, 150 turns per call, 2 million tokens per day. The page tells the user before the call starts that the CRM is public and that speech recognition sends audio to the browser vendor, and asks for invented details only.
-Limits per client address are not built: the caps on calls and the budget decide how much everyone together may use.
+Defaults in `.env.example`: 3 calls at once, 2 minutes idle, 10 minutes per call, 150 turns per call, 2 million tokens per day. The page tells the user before the call starts that the CRM is public and that speech recognition sends audio to the browser vendor, and asks for invented details only.
+Each address also has limits of its own: one call at a time, half an hour of calls within any hour, and ten connections. The reasons are in the archived change `2026-12-24-limit-each-address`.
 
 ### Response time is measured
 
-Done and archived as `2026-12-21-add-voice-contact-agent-agent-check`: the loop logs three timings per turn and `pnpm check:agent` prints them with medians against the 2-second target. No measurement exists yet (task 4.11). Levers if the target is missed, in order: speak the first sentence before the response ends, shorten tool results and the prompt, a spoken filler ("One moment") after 1.5 seconds of silence.
+Done and archived as `2026-12-21-add-voice-contact-agent-agent-check`: the loop logs three timings per turn and `pnpm check:agent` prints them with medians against the 2-second target. Two typed runs on 2026-12-24 gave a median of 0.7 and 0.6 seconds for the server's part, and two of 15 turns took 2.3 and 2.8 seconds (README, "What a call costs"); the time to audible speech is not measured yet (task 6.9). Levers if the target is missed, in order: speak the first sentence before the response ends, shorten tool results and the prompt, a spoken filler ("One moment") after 1.5 seconds of silence.
 
 ### The voice spike comes first
 

@@ -3,13 +3,23 @@ import type { EndReason, ServerMessage } from "../server/protocol.ts";
 
 type Refusal = Extract<
   ServerMessage["type"],
-  "denied" | "busy" | "key_required" | "key_rejected" | "budget_spent"
+  | "denied"
+  | "busy"
+  | "address_open"
+  | "address_time"
+  | "key_required"
+  | "key_rejected"
+  | "budget_spent"
 >;
 
 export const REFUSALS: Record<Refusal, string> = {
   denied:
     "This link is incomplete, so the call cannot start. The full link, with its access code, is in the application.",
   busy: "Every place for a call is taken right now. If you just ended a call, try again in a few seconds; otherwise in a few minutes.",
+  address_open:
+    "A call from your network is already open, and each network gets one at a time. If you just ended a call or lost the connection, try again in a minute.",
+  address_time:
+    "Your network has used its half hour of calls within the last hour. The limit lets others try the demo too. Please try again later.",
   key_required:
     "This demo has no model credit of its own right now. To talk to the agent, enter your own Gemini API key below.",
   key_rejected:
@@ -24,8 +34,9 @@ export const BUDGET_SPENT_WITH_VIDEO =
 
 export const ENDINGS: Record<EndReason, string> = {
   user: "Call ended.",
-  idle: "The call ended after a period of silence.",
-  duration: "The call reached its time limit and ended.",
+  idle: "The call was closed because nobody spoke for a while, so that others can use its place. Press Start call to begin a new one.",
+  duration:
+    "The call reached its time limit and was closed, so that others can use its place. Press Start call to begin a new one.",
   turns: "The call reached its limit of turns and ended.",
   budget: "Today's demo budget is used up, so the call ended.",
   crm_unreachable: "The CRM demo could not be reached, so the call ended. Please try again later.",

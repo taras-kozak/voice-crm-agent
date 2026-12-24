@@ -77,6 +77,11 @@ export interface AgentTiming {
   goodbyeMs: number;
   /** How long the closing sentence waits for a save that was already clicked. */
   saveWaitMs: number;
+  /**
+   * How much longer the next request waits for each one in a row that was stopped before its
+   * reply. The first one costs no wait: a user who adds a word is answered at once.
+   */
+  stoppedPauseMs: number;
 }
 
 const DEFAULT_TIMING: AgentTiming = {
@@ -87,7 +92,13 @@ const DEFAULT_TIMING: AgentTiming = {
   actionReportMs: 5000,
   goodbyeMs: 10_000,
   saveWaitMs: 5000,
+  stoppedPauseMs: 1000,
 };
+
+/** So many requests stopped in a row cost no wait. */
+const FREE_STOPS = 1;
+/** The wait does not grow after this many more. */
+const MAX_PAUSED_STOPS = 3;
 
 export interface AgentDeps {
   config: Config;
@@ -278,6 +289,9 @@ class ContactAgent implements CallAgent {
   private request: ModelRequest | undefined;
   /** Grows whenever the request in flight stops being the one whose reply counts. */
   private requestSerial = 0;
+  /** Requests in a row that were stopped before their reply. */
+  private stopsInARow = 0;
+  private lastRequestAt = -Infinity;
   private requests = 0;
   private toolAbort: AbortController | undefined;
   private interruption: Interruption | undefined;
@@ -299,6 +313,8 @@ class ContactAgent implements CallAgent {
   private consentStands = false;
   /** How many user messages came before the first one about the contact in progress. */
   private messagesBeforeContact = 0;
+  /** The message that emptied the form: it ends the contact only if a new one is started next. */
+  private emptiedBy: number | undefined;
   /** Email addresses and phone numbers accepted so far: given once, they are not made up. */
   private readonly acceptedDetails: string[] = [];
   /** Whether the user's last words are being answered, with nothing said about them yet. */
@@ -615,7 +631,10 @@ class ContactAgent implements CallAgent {
 
   private abortRequest(): void {
     this.requestSerial += 1;
-    this.request?.abort();
+    if (this.request !== undefined) {
+      this.request.abort();
+      this.stopsInARow += 1;
+    }
     this.request = undefined;
   }
 
@@ -665,10 +684,11 @@ class ContactAgent implements CallAgent {
     if (this.requests >= this.deps.config.maxTurns) {
       return "turns";
     }
-    if (!this.context.onVisitorKey && this.deps.budget.spent()) {
-      return "budget";
-    }
-    return undefined;
+    return this.budgetSpent() ? "budget" : undefined;
+  }
+
+  private budgetSpent(): boolean {
+    return !this.context.onVisitorKey && this.deps.budget.spent();
   }
 
   private async sendRequest(): Promise<void> {
@@ -691,6 +711,19 @@ class ContactAgent implements CallAgent {
     this.requests += 1;
     this.requestSerial += 1;
     const serial = this.requestSerial;
+    const pauseMs = this.pauseAfterStops();
+    if (pauseMs > 0) {
+      await sleep(pauseMs);
+      if (serial !== this.requestSerial) {
+        return;
+      }
+      // Other calls, and this one's stopped requests, go on counting meanwhile.
+      if (this.budgetSpent()) {
+        this.context.requestEnd("budget");
+        return;
+      }
+    }
+    this.lastRequestAt = performance.now();
     const requestedAt = Date.now();
     if (this.turn !== undefined) {
       this.turn.requestAt ??= requestedAt;
@@ -715,12 +748,26 @@ class ContactAgent implements CallAgent {
     if (serial !== this.requestSerial) {
       return;
     }
+    // Answered: words that drop the reply from here on stop no request.
+    this.request = undefined;
+    this.stopsInARow = 0;
     await this.userDone(() => serial === this.requestSerial);
     if (serial !== this.requestSerial) {
       return;
     }
-    this.request = undefined;
     await this.handleReply(reply);
+  }
+
+  /**
+   * Requests that are stopped one after another are billed and answer nobody, so they get further
+   * apart. The wait counts from the last request: words that come later than that wait for nothing.
+   */
+  private pauseAfterStops(): number {
+    const paused = Math.min(this.stopsInARow - FREE_STOPS, MAX_PAUSED_STOPS);
+    if (paused <= 0) {
+      return 0;
+    }
+    return this.lastRequestAt + paused * this.timing.stoppedPauseMs - performance.now();
   }
 
   /**
@@ -1080,6 +1127,9 @@ class ContactAgent implements CallAgent {
     if (call.name === "start_new_contact" && (await this.holdsUnsaved())) {
       return { text: this.saveUnconfirmed ? FORM_MAY_BE_STORED : FORM_NOT_SAVED, isError: true };
     }
+    if (call.name === "start_new_contact" && this.emptiedBy !== undefined) {
+      this.contactLeft(this.emptiedBy);
+    }
     if (call.name === "fill_form" || call.name === "start_new_contact") {
       const unheard = this.unheardIn(call.input.fields ?? {});
       if (unheard.length > 0) {
@@ -1111,7 +1161,11 @@ class ContactAgent implements CallAgent {
     const wasUnsaved = this.unsavedForm;
     const outcome = await this.act(call, signal);
     if (wasUnsaved && !this.unsavedForm) {
-      this.contactLeft(latestMessage);
+      if (call.name === "fill_form" || call.name === "clear_account") {
+        this.emptiedBy = latestMessage;
+      } else {
+        this.contactLeft(latestMessage);
+      }
     }
     // The action had started, so a failure after the interruption says nothing of what it did.
     return outcome.isError === true && signal.aborted
@@ -1141,6 +1195,7 @@ class ContactAgent implements CallAgent {
    */
   private contactLeft(latestMessage: number): void {
     this.messagesBeforeContact = Math.max(0, latestMessage);
+    this.emptiedBy = undefined;
   }
 
   /**
@@ -1234,7 +1289,8 @@ class ContactAgent implements CallAgent {
         if (!cleared.ok) {
           return failed(cleared);
         }
-        this.formChanged(this.unsavedForm);
+        // The account can be the last thing the form held.
+        this.formChanged(await this.holdsUnsaved());
         return { text: "No account is linked now.", action: "Removed the account" };
       }
       case "cancel_form": {
