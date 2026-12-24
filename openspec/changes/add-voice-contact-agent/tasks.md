@@ -47,7 +47,7 @@ Done and archived in two slices. `2026-12-21-add-voice-contact-agent-voice-speec
 Done and archived as `2026-12-21-add-voice-contact-agent-deploy`: the Dockerfile, the live check inside the container, the machine, Compose with Caddy, and the deploy workflow with its deploy user (6.2, 6.3, 6.4, 6.4a, 6.6a).
 
 - [x] 6.1 Fill the README's architecture, decisions and limitations sections, with the diagram from `design.md` and the known limits (Chrome and Edge for voice, shared public demo and invented details only, headphones, no edit after Save); the measured response time is 6.9
-- [ ] 6.4b Try again to create the Always Free `VM.Standard.A1.Flex` machine until one is available, checking the shape on the created machine and not only in the form; then move the deploy to it, switch the host name, the allowed origin and the reviewers' link to the new machine's sslip.io name, and delete the trial machine before the trial ends
+- [ ] 6.4b Try again to create the Always Free `VM.Standard.A1.Flex` machine until one is available, checking the shape on the created machine and not only in the form; then move the deploy to it, switch the host name and the allowed origin to the new machine's sslip.io name, run the `Link` workflow so that the lasting link leads there, and delete the trial machine before the trial ends
 - [ ] 6.5 Record a video of the three reviewer scenarios and put its address in `VIDEO_URL`
 - [x] 6.6 Give the hosted demo a Gemini key of its own as the `GEMINI_API_KEY` secret of the deploy environment. It is a free key, so there is no spending limit to set at the provider
 - [ ] 6.6b Set the daily budget from the tokens one call costs in `check:agent` (after 4.11)

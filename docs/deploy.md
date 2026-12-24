@@ -13,17 +13,18 @@ browser ──HTTPS / WSS──▶ caddy :443 ──▶ app :3000 ──▶ Chro
 
 ## What is in the repository
 
-| File                           | What it is                                                                                 |
-| ------------------------------ | ------------------------------------------------------------------------------------------ |
-| `Dockerfile`                   | The server's image: the Playwright image (Chromium and its libraries) with the pinned Node |
-| `compose.yaml`                 | The two containers; only Caddy has published ports                                         |
-| `deploy/caddy/`                | Caddy's image: automatic HTTPS for `DEMO_HOST`, everything passed to the server            |
-| `deploy/seccomp_profile.json`  | Playwright's seccomp profile, so Chromium's sandbox works in the container                 |
-| `deploy/setup-machine.sh`      | Run on a machine once: the `deploy` user and what its key may do                           |
-| `deploy/remote-deploy.sh`      | The one program the deploy key may run on the machine                                      |
-| `deploy/settings.sh`           | Prints the server's `.env` from the GitHub environment, for the workflow to send           |
-| `deploy/connect-github.sh`     | Run by the maintainer once per machine: the deploy key and the GitHub environment          |
-| `.github/workflows/deploy.yml` | The deploy                                                                                 |
+| File                                  | What it is                                                                                 |
+| ------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `Dockerfile`                          | The server's image: the Playwright image (Chromium and its libraries) with the pinned Node |
+| `compose.yaml`                        | The two containers; only Caddy has published ports                                         |
+| `deploy/caddy/`                       | Caddy's image: automatic HTTPS for `DEMO_HOST`, everything passed to the server            |
+| `deploy/seccomp_profile.json`         | Playwright's seccomp profile, so Chromium's sandbox works in the container                 |
+| `deploy/setup-machine.sh`             | Run on a machine once: the `deploy` user and what its key may do                           |
+| `deploy/remote-deploy.sh`             | The one program the deploy key may run on the machine                                      |
+| `deploy/settings.sh`                  | Prints the server's `.env` from the GitHub environment, for the workflow to send           |
+| `deploy/connect-github.sh`            | Run by the maintainer once per machine: the deploy key and the GitHub environment          |
+| `.github/workflows/deploy.yml`        | The deploy                                                                                 |
+| `link/`, `.github/workflows/link.yml` | The lasting link: a page on GitHub Pages that sends visitors on to `DEMO_HOST`             |
 
 ## The sandbox stays on
 
@@ -51,7 +52,8 @@ The machine needs Docker with the Compose plugin, ports 80 and 443 open, and a h
 points at it (`<address with dashes>.sslip.io` needs no account). SSH must answer on port 22 at
 an address GitHub can reach. The repository needs a `demo` environment that accepts deploys from
 `main` only (Settings, Environments, "Deployment branches and tags"): the script fills it, and
-neither creates it nor checks that rule. Then, in your own terminal:
+neither creates it nor checks that rule. The lasting link also needs GitHub Pages with the source
+"GitHub Actions" (Settings, Pages). Then, in your own terminal:
 
 ```sh
 deploy/connect-github.sh opc@203.0.113.7 203-0-113-7.sslip.io -i ~/.config/voice-crm-agent/oci_ed25519
@@ -71,6 +73,13 @@ The last lines it prints are the demo's address, `https://<host>/`. The demo is 
 who has it. The limits on calls and the daily token budget bound what strangers can use; to stop
 calls on the server's key at once, set `DAILY_TOKEN_BUDGET` to `0` and deploy. The deploy does not pass
 `ACCESS_CODE` on: a secret with that name on GitHub has no effect and can be deleted.
+
+Give people the lasting link instead, <https://taras-kozak.github.io/voice-crm-agent/>: it stays the
+same when the demo moves. After a move, once the new machine answers, point it there:
+
+```sh
+gh workflow run link.yml
+```
 
 One address gets one call at a time and half an hour of calls within an hour. The server learns the
 address from Caddy. After a change to the network in front of it, start a call and look for
@@ -121,7 +130,8 @@ disk, and is root from there. Treat the key as root's. If it leaks, a new key is
 rebuild the machine, connect it again, and replace the API keys.
 
 The workflow accepts the machine only by the host key in `DEPLOY_HOST_KEY`. If the machine is
-replaced, run `connect-github.sh` for the new one; it replaces every value.
+replaced, run `connect-github.sh` for the new one; it replaces every value. Deploy, and then point the
+lasting link at the new machine with `gh workflow run link.yml`.
 
 A push does not update `remote-deploy.sh` on the machine: that copy belongs to root, and only
 `setup-machine.sh` installs it. After a change to that file, run `connect-github.sh` again before the next
