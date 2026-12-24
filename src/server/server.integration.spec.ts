@@ -970,7 +970,10 @@ describe("Given a server behind a proxy that names the visitor", () => {
 
   describe("when a visitor with a call open starts another, with a visitor's claim in the header", () => {
     it("then only that call is refused, and another visitor still gets the second place", async () => {
-      const { connect, crmCalls, logs, logText } = await given();
+      // Exactly two: a refused call that kept its place would leave none for the other visitor.
+      const { connect, crmCalls, logs, logText } = await given({
+        environment: { MAX_CONCURRENT_CALLS: "2" },
+      });
       const first = await connect(undefined, from(VISITOR));
       first.send({ type: "start_call" });
       await first.next("call_open");
