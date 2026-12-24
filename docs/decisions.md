@@ -55,7 +55,7 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   the thinking level "minimal": above it the silence is the model thinking. [Plan][even-pauses]
 - **Slow replies that remain are accepted.** The likely cause is load at Google, which this server cannot change. An
   ordinary paid key promises no faster replies. [Limits][readme-limits]
-- **The second request asks for Google's priority tier.** It costs about 1.8 times as much, so only the request a
+- **The second request asks for Google's priority tier.** That tier costs more, so only the request a
   user is already waiting for asks for it, with every key and without a setting. That it is faster is taken from
   Google's documentation: we have no key with that tier to try. [Plan][priority]
 - **Postponed: the AI SDK's provider packages.** They passed a trial against fake servers, and are needed only when
@@ -175,7 +175,8 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 - **A visitor can still bring a key.** When the day's budget is spent, nobody could talk to the agent otherwise. The
   key lives in memory for one call and is never logged or stored. [Plan][main]
 - **A daily budget of tokens.** Starting a new call resets the limits of a call, so something has to hold across
-  calls. The default of 2 million, about 30 contacts, is a placeholder. [Plan][main]
+  calls. The default of 2 million was a guess at first. Since then a contact
+  was measured at about 60,000 tokens, so it is enough for about 30 a day. [Plan][main], [Measured][readme-cost]
 - **A stopped request counts by estimate, and stopped requests in a row get further apart.** We do not know whether
   Google bills them. One correction costs no wait. Rejected: asking Google to count, which is one more request, and
   a fixed pause, which would slow down everybody who adds a word. [Plan][bound-use]
@@ -335,6 +336,7 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [resume]: ../openspec/changes/archive/2026-12-24-resume-call/design.md
 [priority]: ../openspec/changes/archive/2026-12-24-priority-copy/design.md
 [readme-limits]: ../README.md#limits
+[readme-cost]: ../README.md#what-a-call-costs
 [readme-versions]: ../README.md#why-the-versions-are-what-they-are
 [testing]: testing.md
 [deploy-key]: deploy.md#what-the-deploy-key-can-do

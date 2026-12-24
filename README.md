@@ -150,7 +150,7 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   some hang for seven to nine. After two silent seconds the same request goes out again, and the
   first complete reply that can be used wins. The second one asks for Google's
   [priority tier](https://aistudio.google.com/docs/priority-inference), which goes ahead of usual
-  requests on a key that has it, for about twice the price of that one request. The one key we
+  requests on a key that has it, for about 1.8 times the price of that one request. The one key we
   tried without it got the usual handling. Asking twice costs some extra tokens, and without
   priority it does not help when Gemini is slow as a whole (see Limits). This happens only at
   `AGENT_REASONING=minimal`: above it the silence is the model thinking. That a contact is saved is
