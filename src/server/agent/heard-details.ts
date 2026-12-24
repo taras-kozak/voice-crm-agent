@@ -16,7 +16,7 @@ const UNFINISHED_ADDRESS = /(?:@|(?<!\.|\b(?:dot|point|period) )\bat)[^\p{L}\p{N
 const WHOLE_ADDRESS = /[\p{L}\p{N}]@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+[^@]*$/iu;
 /** A new address that was cut off: the ones before it are no longer meant. */
 const BEGUN_ADDRESS = /[\p{L}\p{N}]@[^\p{L}\p{N}]*$/iu;
-/** Also one whose end is missing. A number that touches it stays: "anna@example.com,555-0100". */
+/** Also one whose end is missing. A number after a comma stays: "anna@example.com,555-0100". */
 const ADDRESS = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]*/gu;
 /** Three digits or number words in a row: "wait, one moment" and "two fields" give no number. */
 const NUMBER_SIGN =
