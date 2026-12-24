@@ -140,8 +140,9 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   silence for the rest, and longer after "her email is". So "Create Anna Testenko, her email is ...,
   and save it" reaches the agent as one message. "Yes" and "no" wait too, since a correction can
   follow. When the user said nothing like an email address or a phone number for this contact, the
-  server refuses one the agent fills in, and the agent asks. It does not compare the value: the user
-  sees it on the form, and hears it in the read-back.
+  server refuses one the agent fills in, and the agent asks. What was said for an earlier contact
+  counts only when it holds the value itself. For this one the value is not compared: the user sees
+  it on the form, and hears it in the read-back.
 - **An interruption is honest.** The page stops the voice at once and reports how much of the
   sentence was spoken. The agent's history only grows: a note records what the user heard of its
   answer, and the tool results say which actions ran.

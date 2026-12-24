@@ -132,7 +132,7 @@ const MAY_BE_STORED =
 
 /** For the next request, after a reply that held text as well as actions. */
 const TEXT_NOT_SPOKEN =
-  '[The text you wrote next to your last actions was not spoken: the user does not know it. When they still need it, such as a question or a warning, say it in your next reply. Do not repeat what a "say" sentence told them.]';
+  '[The text you wrote next to your last actions was not spoken: the user does not know it. When they still need it, such as a question or a warning, say it in your next reply. Do not repeat what a "say" sentence told them, or what the results say they heard or were asked.]';
 
 /**
  * Actions that can change the form, so a read-back given before them no longer holds. Stopped before
