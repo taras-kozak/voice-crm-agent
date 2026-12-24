@@ -169,6 +169,10 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
 - **An interruption is honest.** The page stops the voice at once and reports how much of the
   sentence was spoken. The agent's history only grows: a note records what the user heard of its
   answer, and the tool results say which actions ran.
+- **A call outlives its connection.** When the internet drops, the server keeps the browser, the
+  form and the conversation for 30 seconds. The page notices by itself, since a browser does not
+  close a WebSocket when the network goes, and returns to the same call. Each side counts what it
+  received, so what got lost is sent again, once. A closed or reloaded tab ends the call.
 - **The agent's own voice is not the user.** The page opens the microphone with the computer's own
   sound taken out and gives that to the recognizer, which has no echo cancellation itself. For what
   still comes through, it compares each result with what the agent has just said. Results made of

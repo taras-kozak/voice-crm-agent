@@ -17,6 +17,8 @@ services:
     restart: unless-stopped
     # Reaps the processes Chromium leaves behind.
     init: true
+    # A save that was clicked is finished first; Docker's default of 10 seconds would cut it off.
+    stop_grace_period: 30s
     # Chromium keeps page memory in /dev/shm; Docker's default of 64 MB crashes tabs.
     shm_size: 1gb
     security_opt:

@@ -7,7 +7,7 @@ import { WebSocketServer } from "ws";
 import { callerAddress } from "./address.ts";
 import { AddressConnections } from "./limits.ts";
 import { MAX_FRAME_BYTES } from "./protocol.ts";
-import { CallSession, type SessionDeps } from "./session.ts";
+import { CallSession, type KeptCalls, type SessionDeps } from "./session.ts";
 import { serveStatic } from "./static.ts";
 
 /**
@@ -52,6 +52,7 @@ export function createCallServer(deps: ServerDeps): CallServer {
   http.maxConnections = deps.maxConnections ?? MAX_CONNECTIONS;
 
   const sessions = new Set<CallSession>();
+  const calls: KeptCalls = new Map();
   const connections = new AddressConnections(MAX_CONNECTIONS_PER_ADDRESS);
   // `maxPayload` makes ws close a connection that sends a larger frame.
   const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
@@ -81,7 +82,7 @@ export function createCallServer(deps: ServerDeps): CallServer {
     }
     socket.once("close", removeConnection);
     sockets.handleUpgrade(request, socket, head, (webSocket) => {
-      const session = new CallSession(webSocket, deps, address);
+      const session = new CallSession(webSocket, deps, calls, address);
       sessions.add(session);
       session.ended.finally(() => sessions.delete(session)).catch(() => undefined);
     });
@@ -90,6 +91,10 @@ export function createCallServer(deps: ServerDeps): CallServer {
   return {
     http,
     close: async () => {
+      // First: a call is not kept for a page that would return to a server that is gone.
+      for (const session of sessions) {
+        session.stop();
+      }
       for (const client of sockets.clients) {
         client.terminate();
       }

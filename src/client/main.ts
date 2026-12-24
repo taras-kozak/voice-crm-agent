@@ -20,6 +20,7 @@ import {
   MICROPHONE,
   NO_ANSWER,
   NOT_SECURE,
+  RECONNECTING,
   REFUSALS,
 } from "./messages.ts";
 import { canRecord, Recorder } from "./recorder.ts";
@@ -72,6 +73,12 @@ let inCall = false;
 /** The server routes the page's text and interrupts: from `call_open` until `call_ending`. */
 let listening = false;
 let keyPanelOpen = false;
+/** When speech recognition gave up. The user did not turn it off since. */
+let recognitionFailedAt: number | undefined;
+/** When the page noticed that the connection was cut. */
+let lostAt = 0;
+/** Recognition can fail this long before the page notices why: it asks the server a few times. */
+const NOTICED_AFTER_MS = 15_000;
 
 function setStatus(text: string): void {
   ui.status.textContent = text;
@@ -149,7 +156,10 @@ const voice = new VoiceInput({
   listening: () => listening,
   interrupt,
   send,
-  recordedText: (from, beforeSending) => transcription?.textSince(from, beforeSending),
+  received: () => connection?.received ?? 0,
+  // Without a connection the browser's own words are used at once.
+  recordedText: (from, beforeSending) =>
+    connection?.returning === true ? undefined : transcription?.textSince(from, beforeSending),
   recording: () => transcription !== undefined && recorder.recording,
   lastSound: () => (transcription === undefined ? undefined : recorder.lastSound),
   hearsOnlyUser: () => recorder.hearsOnlyUser,
@@ -173,6 +183,7 @@ const listener =
           },
           failed: (reason) => {
             recorder.stop();
+            recognitionFailedAt = reason === "failing" ? performance.now() : undefined;
             showMicrophone(reason);
           },
           listening: () => {
@@ -205,6 +216,8 @@ function toggleMicrophone(): void {
   if (listener === undefined || !listening) {
     return;
   }
+  // From here the user decides whether the microphone is on.
+  recognitionFailedAt = undefined;
   if (listener.on) {
     // Before the recording is gone.
     voice.finishTurn();
@@ -236,6 +249,7 @@ function leaveCall(note: string | undefined, by: "user" | "server" = "server"): 
   const wasInCall = inCall;
   inCall = false;
   listening = false;
+  recognitionFailedAt = undefined;
   speaker.cancel();
   stopListening();
   voice.reset();
@@ -428,6 +442,7 @@ function startCall(): void {
   markKeyInvalid(false);
   setStatus("Connecting…");
   let answered = false;
+  let statusBefore = "";
   // Events of an earlier call's socket can still arrive while the next call opens: each
   // handler acts only while its own connection is the current one.
   const own: CallConnection = new CallConnection(
@@ -448,6 +463,31 @@ function startCall(): void {
           frames.show(jpeg, () => {
             send({ type: "frame_ack" });
           });
+        }
+      },
+      lost: () => {
+        if (connection === own) {
+          lostAt = performance.now();
+          statusBefore = ui.status.textContent;
+          setStatus(RECONNECTING);
+          // Speech on its way to the server did not all arrive: the browser's own words are used.
+          transcription?.reset();
+        }
+      },
+      returned: () => {
+        if (connection !== own) {
+          return;
+        }
+        setStatus(statusBefore);
+        listener?.networkBack();
+        // It failed because of the outage: it starts again now that the call is back.
+        if (
+          listening &&
+          recognitionFailedAt !== undefined &&
+          recognitionFailedAt > lostAt - NOTICED_AFTER_MS
+        ) {
+          recognitionFailedAt = undefined;
+          startListening();
         }
       },
       closed: () => {

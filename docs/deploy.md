@@ -98,7 +98,8 @@ visitor's own key. The old secret can be deleted.
 
 To change the model, set the variable `AGENT_MODEL` and run `gh workflow run deploy.yml`: no commit is
 needed. `AGENT_REASONING` and `TRANSCRIBE_MODEL` work the same way; `.env.example` says what each takes.
-Calls that are open end when the server restarts. A company or a reasoning level the server does not
+Calls that are open end when the server restarts; a save that was already clicked is finished first,
+for up to 15 seconds. A company or a reasoning level the server does not
 know stops the deploy before the running server is replaced. Whether the company has the model is
 not checked: with a mistyped name the deploy succeeds and the agent cannot answer. Make a call after
 every change.

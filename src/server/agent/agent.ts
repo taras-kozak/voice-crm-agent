@@ -127,7 +127,7 @@ const STOPPED_PARTWAY =
   "The user interrupted while this action was running, and it failed, so it may have partly happened. Do not assume either way: read the form before relying on what it holds.";
 
 const NEEDS_NEW_YES =
-  'Not saved: the user has not agreed since they interrupted you or since the last try to save, and one "yes" allows one try. Deal with what they said first. If they still want the contact saved, call read_back: it also asks them whether to save. Then wait for their answer, and do not tell them which words to say.';
+  'Not saved: the user has not agreed since they interrupted you, since they saw the form as it is now, or since the last try to save, and one "yes" allows one try. Deal with what they said first. If they still want the contact saved, call read_back: it also asks them whether to save. Then wait for their answer, and do not tell them which words to say.';
 
 const FORM_NOT_SAVED =
   "Nothing was opened: the form holds a contact that is not saved, and it still does. If the user means the same contact, use fill_form. If they mean another one, ask them whether to drop this one, and only when they agree call open_contacts, which discards it, and then start_new_contact.";
@@ -308,7 +308,7 @@ class ContactAgent implements CallAgent {
   private readonly said: string[] = [];
   /**
    * True while the latest user message can still allow a save. It allows one try, and an
-   * interruption after it takes it back.
+   * interruption after it takes it back. One said behind the call's state never allows any.
    */
   private consentStands = false;
   /** How many user messages came before the first one about the contact in progress. */
@@ -372,7 +372,7 @@ class ContactAgent implements CallAgent {
     );
   }
 
-  userText(text: string, notEcho: boolean): void {
+  userText(text: string, notEcho: boolean, behind: boolean): void {
     if (this.phase === "ended") {
       return;
     }
@@ -381,7 +381,7 @@ class ContactAgent implements CallAgent {
     this.gate.userMessages.push(text);
     this.gate.latestNotEcho = notEcho;
     this.gate.agentSentences = [...this.said];
-    this.consentStands = true;
+    this.consentStands = !behind;
     this.speakingAt = -Infinity;
     this.unheard = undefined;
     this.turn = { startedAt: Date.now(), requestAt: undefined, firstSentenceAt: undefined };
@@ -509,8 +509,10 @@ class ContactAgent implements CallAgent {
     await this.speech.ended(this.timing.goodbyeMs, undefined, sentence);
   }
 
-  close(): void {
+  async close(): Promise<void> {
     this.stop();
+    // `save` logs the outcome before this goes on: it waits for the same promise since earlier.
+    await this.saving;
   }
 
   private isEnded(): boolean {
@@ -1453,7 +1455,10 @@ class ContactAgent implements CallAgent {
         session: this.context.sessionId,
         ...(outcome.id === undefined ? {} : { id: outcome.id }),
       });
-    } else if (outcome.reason === "duplicate") {
+      return describeSave(outcome, { late: this.stalledTools !== undefined });
+    }
+    this.deps.log("save_failed", { session: this.context.sessionId, reason: outcome.reason });
+    if (outcome.reason === "duplicate") {
       const told = await this.askAboutSimilar(outcome.existing ?? [], signal);
       return describeSave(outcome, { told });
     }

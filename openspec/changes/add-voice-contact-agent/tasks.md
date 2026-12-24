@@ -59,9 +59,9 @@ Done and archived as `2026-12-21-add-voice-contact-agent-deploy`: the Dockerfile
 
 ## 7. Save rules the plan gained while the agent was built
 
-The Save check was built before these rules were added to the plan. 7.1 to 7.3 came with the agent loop and are in `openspec/specs/`; 7.4 is open and is not.
+The Save check was built before these rules were added to the plan. 7.1 to 7.3 came with the agent loop, 7.4 with `2026-12-24-resume-call`; all are in `openspec/specs/`.
 
 - [x] 7.1 End a read-back with "Shall I create this contact?" instead of "Shall I save it?", in the agent, its prompt, its tests and the echo guard's tests
 - [x] 7.2 Refuse a confirmation that holds none of the user's own agreement, only words the agent has spoken since the read-back began, the read-back included, and ask for a new read-back; make every other refusal of the Save check ask through a new read-back too, instead of telling the model to ask for "save it", in the check, its tests and "Save only after the user's confirmation"; give the echo of a part of a sentence, a sentence of the model and a form value each a test
 - [x] 7.3 Refuse every save of a form after one that ended as `unknown`, until a new form is opened, and tell the model to look for the contact
-- [ ] 7.4 When a call ends for any reason after Save was clicked, close the browser only once the save has reported its outcome or the action timeout has passed, and log that outcome without the contact's details
+- [x] 7.4 When a call ends for any reason after Save was clicked, close the browser only once the save has reported its outcome or 15 seconds have passed, and log that outcome without the contact's details (done in `2026-12-24-resume-call`)

@@ -32,6 +32,8 @@ const clientMessageSchema = z.discriminatedUnion("type", [
      * they were heard when the agent had been silent for a while.
      */
     notEcho: z.boolean().optional(),
+    /** How many of the call's messages the page had when the user began to say it (`resume.ts`). */
+    received: z.int().min(0).optional(),
   }),
   /** The user started talking over the agent; `spoken` is the part of the sentence they heard. */
   z.object({ type: z.literal("interrupt"), spoken: spokenText, approximate: z.boolean() }),
@@ -47,6 +49,16 @@ const clientMessageSchema = z.discriminatedUnion("type", [
   /** The binary messages since the last one are an utterance: the page asks for its text. */
   z.object({ type: z.literal("transcribe"), id: z.string().min(1).max(40) }),
   z.object({ type: z.literal("frame_ack") }),
+  /** Instead of `start_call`: the page returns to a call whose connection was cut. */
+  z.object({
+    type: z.literal("resume_call"),
+    /** The secret from `call_started`. */
+    call: z.string().min(1).max(64),
+    /** How many of the call's messages the page received (`resume.ts` says which count). */
+    received: z.int().min(0),
+  }),
+  /** Is the server still there? Answered with `pong`. */
+  z.object({ type: z.literal("ping") }),
   z.object({ type: z.literal("end_call") }),
 ]);
 
@@ -62,8 +74,16 @@ export type EndReason =
   | "error";
 
 export type ServerMessage =
-  /** The call passed the checks; the CRM is still opening and nothing is routed yet. */
-  | { type: "call_started" }
+  /**
+   * The call passed the checks; the CRM is still opening and nothing is routed yet. `resume` is the
+   * secret that gives the call back to the page after a cut connection.
+   */
+  | { type: "call_started"; resume: string }
+  /** The page has its call back. `received`: how many of the page's messages arrived. */
+  | { type: "call_resumed"; received: number }
+  /** There is no call to return to. */
+  | { type: "call_gone" }
+  | { type: "pong" }
   /**
    * The CRM is open and the agent listens: from now on the page's text and interrupts count, and
    * it may send speech and ask for its text.
