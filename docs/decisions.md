@@ -4,8 +4,7 @@ What was decided while this demo was built, why, and what was turned down. Each 
 holds the details. Measurements and trials are in [what-we-tried.md](what-we-tried.md).
 
 - **Changed** marks a decision that replaced an earlier one, with the reason.
-- **Not merged yet** marks a decision of an open pull request: the code on `main` does not do it.
-- Where nobody wrote a reason down, the entry says so. Those are collected [at the end](#no-reason-on-record).
+- Where nobody wrote a reason down, the question is listed [at the end](#no-reason-on-record).
 
 "The maintainer" is the owner of the repository, who made the test calls.
 
@@ -28,9 +27,9 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 
 ## The model
 
-- **Changed: Gemini in place of Claude.** The agent was built on Claude, whose API needs paid credit, and the
-  maintainer wanted to make the first real calls without paying. Google has a free tier, so Gemini was added as a
-  second choice. Rejected: the free models of OpenRouter, with 50 requests a day, enough for only a few calls.
+- **Changed: Gemini in place of Claude.** The agent was built on Claude, whose API needs paid credit. The hosted
+  demo had none, so every visitor needed a key, and the maintainer wanted to make the first real calls without
+  paying. Google has a free tier, so Gemini was added as a second choice. Rejected: the free models of OpenRouter, with 50 requests a day, enough for only a few calls.
   [Plan][gemini-key]
 - **Then Gemini only.** Every real call and every fix was made on Gemini, so a visitor with a Claude key would have
   got a call that nobody had checked. Rejected: hiding Claude behind a setting, since each change to the prompt
@@ -52,21 +51,22 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   a phone number, tried to save unasked and changed a last name, so the change was closed unmerged.
   [Trial][tried], [PR 39][pr39]
 - **A request that stays silent for 2 seconds is sent again, to the same model.** Normal replies took at most 2.2
-  seconds, the slow ones over 7, and nothing lay between. The first complete reply wins. Only at the thinking
-  level "minimal": above it the silence is the model thinking. [Plan][even-pauses]
+  seconds, the slow ones over 7, and nothing lay between. The first complete reply that can be used wins. Only at
+  the thinking level "minimal": above it the silence is the model thinking. [Plan][even-pauses]
 - **Slow replies that remain are accepted.** The likely cause is load at Google, which this server cannot change. An
   ordinary paid key promises no faster replies. [Limits][readme-limits]
-- **Not merged yet: the second request asks for Google's priority tier.** It costs about 1.8 times as much, so only
-  the request a user is already waiting for asks for it. That it is faster is taken from Google's
-  documentation: we have no key with that tier to try. [PR 47][pr47]
+- **The second request asks for Google's priority tier.** It costs about 1.8 times as much, so only the request a
+  user is already waiting for asks for it, with every key and without a setting. That it is faster is taken from
+  Google's documentation: we have no key with that tier to try. [Plan][priority]
 - **Postponed: the AI SDK's provider packages.** They passed a trial against fake servers, and are needed only when
   another company's model is wanted. Rejected: the whole `ai` package (33 packages instead of nine, for a
   tool loop we already have) and a gateway (one more company that hears the call, can fail and takes a fee).
-  [Plan][switchable]
+  [Plan][switchable], [Trial][postponed]
 - **Plain `fetch`, not Google's SDK.** The SDK adds 38 packages, one with an install script that is blocked here,
   for one streaming request and one key check. [Plan][gemini-key]
-- **`generateContent`, not the newer Interactions API.** We send the whole history with each request, so it stays
-  with us and only grows, as the loop expects. [Plan][gemini-key]
+- **`generateContent` for the agent, not the newer Interactions API.** We send the whole history with each request, so it stays
+  with us and only grows, as the loop expects. Writing speech down does use Interactions, since that model answers
+  nowhere else. [Plan][gemini-key]
 - **Our own tool loop.** Interruptions, unfinished actions and the check before a save need control between two
   actions. Rejected: a ready-made tool runner, and a hosted loop, which adds a round trip to each action.
   [Plan][agent-loop]
@@ -79,7 +79,8 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 - **Changed: Gemini writes the user's words down.** In the first real call the browser misheard almost every name
   and address, while `gemini-transcribe-1` got both right from the same recording. A general Gemini model was as
   accurate and three times slower. The browser still notices that somebody speaks, so interrupting stays fast, and
-  its words are the fallback. [Plan][transcription]
+  its words are the fallback. Rejected for now: the streaming model on the Live API, which needs a second
+  connection and would lose that fallback. [Plan][transcription]
 - **Not on phones.** There the recognizer and a recording take the microphone from each other. [Plan][transcription]
 - **Each action carries the sentence that is spoken with it.** The next action waits for that sentence, so what you
   hear is what you see. Rejected: a separate `speak` tool, with twice the calls and nothing to tie a sentence to
@@ -91,10 +92,11 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 - **An interrupted form finishes the field it is typing.** Stopping in the middle leaves "Ann" in the form;
   finishing all fields keeps the user waiting about ten seconds. [Plan][agent-loop]
 - **Changed: the computer's own sound is taken out of the microphone.** On loudspeakers the agent answered itself.
-  First its words were cut out by comparing text, which was not reliable enough. That comparison stays for phones,
-  older browsers and a refused permission. [Plan][only-the-user]
-- **Changed: one word stops the agent, not two.** The second word was a guard against the agent's own voice. With a
-  clean microphone it only made the agent talk on. Rejected: stopping at any sound, since a cough or a door would
+  First its words were cut out by comparing text, which was not reliable enough. That comparison still runs
+  everywhere, and on phones, older browsers and a refused permission the page has no other guard.
+  [Plan][only-the-user]
+- **Changed: with a clean microphone one word stops the agent, not two.** The second word was a guard against the
+  agent's own voice, and with that voice taken out it only made the agent talk on. Elsewhere two are still needed. Rejected: stopping at any sound, since a cough or a door would
   do it, and the voice cannot resume in the middle of a sentence. [Plan][hear-sooner]
 - **Changed: the agent waits for 1.5 seconds of silence, not 0.7.** It talked over people who stopped to think.
   After words like "her email is" it waits 2.5. "No" waits too: it often begins a correction.
@@ -108,10 +110,11 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   go on from the last ones. Rejected: a list of words such as "sorry". [Plan][hear-sooner]
 - **After a save the agent asks about another contact.** It used to offer to open the record, which the browser was
   already showing. [Plan][record-open]
-- **Not merged yet: a call survives a short loss of the internet.** The server keeps it for 30 seconds, and no
-  longer, because it holds one of the few places. Each side repeats what the other missed. Rejected: only
-  accepting the new connection, since a lost "yes" would leave two different conversations. A save that was already
-  clicked is finished before the browser closes. [PR 45][pr45]
+- **A call survives a short loss of the internet.** The server keeps it for 30 seconds, and no longer, because it
+  holds one of the few places. Each side repeats what the other missed. Rejected: only accepting the new connection,
+  since a lost "yes" would leave two different conversations; and waiting for the browser to report the closed
+  connection, which can take minutes, so the page pings the server. A save that was already clicked is finished
+  before the browser closes. [Plan][resume]
 
 ## Saving, and what the agent may claim
 
@@ -125,6 +128,8 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   contact may already exist, and the agent cannot delete a duplicate. [Plan][agent-loop]
 - **The server writes the sentence that reads the form back.** It is built from what the form holds, so a value that
   the model remembers wrongly cannot be confirmed by mistake. [Plan][agent-tools]
+- **The server asks "Shall I create this contact?", not the model.** A "yes" then answers that question and nothing
+  else. Rejected: letting the model ask, since its "yes" could be about something else. [Plan][agent-loop]
 - **Changed: only what changed is read again.** The whole form was read after every correction and refusal, and the
   user cut it off five times in one call. A clear request over the reading now counts, because the form is on the
   screen. [Plan][read-back]
@@ -139,7 +144,8 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   given in the call let a made-up one through for the next contact. [Plan][heard-and-said]
 - **The server asks about a similar contact.** The CRM's warning came back three times and no answer led to a save.
   Now a "yes" has one question to answer. [Plan][only-the-user]
-- **Spelling is asked for only after a second correction.** Rejected: spelling back every name and address, which is
+- **Spelling is asked for only after a second correction, or when a name could be written several ways and it
+  matters.** Rejected: spelling back every name and address, which is
   accurate and too slow for a first-time user. [Plan][main]
 - **An account is picked only when exactly one is close.** Speech brings "Strata Biz" for "Stratabiz", so the model gets
   the list of accounts, and says the name aloud so that the user can object. [Plan][main]
@@ -148,20 +154,24 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 
 - **Playwright and the page's own elements.** Rejected: a model that clicks on screenshots, which is slower, costs
   more for each step and is harder to verify; and Puppeteer, with weaker ways to find and wait for elements.
-  [Plan][driver]
+  [Plan][driver], [Libraries][main]
 - **Small actions that check themselves.** Each one checks the page, acts, and reports what the page then shows, so
   the agent speaks about facts. [Plan][driver]
 - **The browser's own screen stream.** It sends a picture only when the page changes, and a slow viewer skips pictures.
   Rejected: screenshots in a loop (a fixed cost, and later) and VNC (a desktop and a second protocol).
   [Plan][call-server]
 - **The driver is tried on the real demo, not on a copy.** A copy made by hand would prove little.
-  `pnpm check:live` creates a contact and deletes it. [Plan][driver]
+  `pnpm check:live` creates a contact and deletes it. Only what cannot be arranged there, the answer to the
+  duplicate dialog, is tried on a stand-in page. [Plan][driver], [Testing][testing]
 
 ## Cost and limits
 
 - **Changed, more than once: whose key pays.** The maintainer did not want to pay for strangers' calls, so at first
   visitors were to bring their own key. Then the server got a free Gemini key, because typing one before each call was
   a chore. Since the demo is open, everyone talks on that key. [Plan][server-key]
+- **Changed: the server has a Gemini key, which was first ruled out.** Google's terms ask for a paid key when people
+  in the EEA, Switzerland or the UK use an app, and on the free tier Google may read what is sent. The risk is
+  written down in [deploy.md](deploy.md). [First plan][gemini-key], [later plan][server-key]
 - **A visitor can still bring a key.** When the day's budget is spent, nobody could talk to the agent otherwise. The
   key lives in memory for one call and is never logged or stored. [Plan][main]
 - **A daily budget of tokens.** Starting a new call resets the limits of a call, so something has to hold across
@@ -192,7 +202,7 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 ## The server and hosting
 
 - **One Node server, one page, one WebSocket for each call.** Rejected: WebRTC, more parts for a stream of pictures
-  and short recordings. [Plan][call-server]
+  and short recordings. [Plan][main]
 - **Plain TypeScript on the page, bundled by esbuild.** Three regions and four controls do not need a framework.
   Rejected: React with Vite. [Plan][call-page]
 - **A small machine at Oracle, always on.** It had to be free. Nothing has to wake up when a reviewer opens the link, and the day's
@@ -207,9 +217,10 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   page. Its settings are inside its image, since a mounted file would stay the old one after a deploy.
   [Plan][deploy]
 - **Every merge to `main` is deployed by GitHub.** Rejected: a machine that polls the repository (nobody sees a
-  failure) and an image registry (one more service, for one machine). [Plan][deploy]
-- **The running version stays until the new one has read its settings.** A mistyped value then fails the deploy, not
-  the demo. [Plan][deploy]
+  failure) and an image registry (one more service, for one machine). GitHub sends the sources as an archive, so
+  the machine needs no git and no credential of its own. [Plan][deploy]
+- **The running version stays until the new one has read its settings.** A setting that the server cannot read
+  then fails the deploy, not the demo. [Plan][deploy]
 
 ## Security and privacy
 
@@ -224,7 +235,9 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   [Plan][call-server]
 - **Secrets live in GitHub's `demo` environment.** One place, and a new machine gets them with its first deploy.
   Rejected: typing the key on the machine by hand. Only the maintainer enters them. [Plan][deploy]
-- **The deploy key may run one program only.** The machine needs no credential of its own. [Plan][deploy]
+- **The deploy key may run one program only.** Its user is in the `docker` group, which is as good as root. This
+  does not contain a stolen key, which is still worth root. Rejected: a Compose file kept on the machine, since every
+  change to the containers would be made by hand. [Plan][deploy], [Deploy][deploy-key]
 - **No spoken word, contact detail or key in the log.** An error's text can quote the request, so only its type and
   status are written down. [Plan][agent-loop]
 - **The page asks for invented details.** The CRM is public, and the speech goes to the browser's vendor and to Google.
@@ -234,7 +247,7 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 
 - **Integration tests first.** A test drives the server and the page as their users do, and only what lies outside
   the process is faked. Rejected: a unit test for each module with its neighbours mocked; those break on every
-  refactoring and pass while the modules disagree. [Testing][testing]
+  refactoring and pass while the modules disagree. [Testing][testing], [Plan][main]
 - **The real model is tried by hand.** `pnpm check:agent` costs tokens, so it is not in CI. The script checks what the CRM
   holds and prints the wording for a person to read. [Plan][agent-check]
 - **No coverage threshold, Sonar or Snyk.** Out of proportion for a demo of this size. [Plan][setup]
@@ -258,8 +271,8 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   and a reviewer can judge the choice of tools too. Plans are written with OpenSpec.
 - **The plan is a working document.** Its gaps and open manual checks do not block a merge. Code is tried, bugs are fixed,
   and then the plan is brought up to date.
-- **A part of the plan travels with its code.** There is no pull request with a plan alone, and a finished part
-  is archived in the pull request that finishes it. [Definition of done][dod]
+- **A part of the plan travels with its code.** A finished part is archived in the pull request that finishes it,
+  not in one of its own. [Definition of done][dod]
 - **Large pull requests are split.** The call server and the page became two, since one would have been too large to
   read.
 - **After every round of fixes the change is reviewed again by us.** CodeRabbit is a second opinion: it finds real
@@ -278,7 +291,7 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 - why English only;
 - why exactly 10 minutes for a call, 2 minutes of silence and ten connections for one address (that there are limits
   has its reasons above);
-- why a plan does not get a pull request of its own.
+- why a finished part of a plan is not archived in a pull request of its own.
 
 [main]: ../openspec/changes/add-voice-contact-agent/design.md
 [setup]: ../openspec/changes/set-up-repository/design.md
@@ -315,12 +328,14 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [trials]: ../openspec/changes/archive/2026-12-24-record-trials/design.md
 [record-decisions]: ../openspec/changes/archive/2026-12-24-record-decisions/proposal.md
 [model-settings]: ../openspec/changes/archive/2026-12-24-switchable-model-settings/design.md
+[resume]: ../openspec/changes/archive/2026-12-24-resume-call/design.md
+[priority]: ../openspec/changes/archive/2026-12-24-priority-copy/design.md
 [readme-limits]: ../README.md#limits
 [readme-versions]: ../README.md#why-the-versions-are-what-they-are
 [testing]: testing.md
+[deploy-key]: deploy.md#what-the-deploy-key-can-do
 [tried]: what-we-tried.md#gemini
+[postponed]: what-we-tried.md#libraries
 [dod]: definition-of-done.md
 [pr19]: https://github.com/taras-kozak/voice-crm-agent/pull/19
 [pr39]: https://github.com/taras-kozak/voice-crm-agent/pull/39
-[pr45]: https://github.com/taras-kozak/voice-crm-agent/pull/45
-[pr47]: https://github.com/taras-kozak/voice-crm-agent/pull/47
