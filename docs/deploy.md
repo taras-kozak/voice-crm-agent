@@ -39,12 +39,11 @@ To see that the browser works in the image, on any machine with Docker:
 ```sh
 docker build -t voice-crm-agent .
 docker run --rm --init --shm-size=1g --security-opt seccomp=deploy/seccomp_profile.json \
-  -e HOST=127.0.0.1 voice-crm-agent node scripts/check-live.ts
+  voice-crm-agent node scripts/check-live.ts
 ```
 
 `check-live.ts` creates a contact in the public CRM demo, checks the stored record and deletes
-it. The check opens no port, so it runs with a local `HOST`. A Chromium without a working sandbox
-does not start, and the check fails at its first line.
+it. A Chromium without a working sandbox does not start, and the check fails at its first line.
 
 ## Connecting a machine
 
@@ -70,7 +69,8 @@ of the repository on GitHub:
 
 The last lines it prints are the demo's address, `https://<host>/`. The demo is open to everyone
 who has it. The limits on calls and the daily token budget bound what strangers can use; to stop
-calls on the server's key at once, set `DAILY_TOKEN_BUDGET` to `0` and deploy.
+calls on the server's key at once, set `DAILY_TOKEN_BUDGET` to `0` and deploy. The deploy does not pass
+`ACCESS_CODE` on: a secret with that name on GitHub has no effect and can be deleted.
 
 Optional settings, set by hand:
 

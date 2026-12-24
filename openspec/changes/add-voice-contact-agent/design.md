@@ -16,7 +16,7 @@ On the model side: `claude-opus-5-5` cannot turn thinking off; effort is the onl
 - What the agent says about the result comes from what the CRM stored.
 - Runs on a laptop with `pnpm install`, `pnpm exec playwright install chromium` and `pnpm dev`.
 - The first spoken sentence starts within 2 seconds (median) of the user's last word.
-- The reviewers get one link that opens the demo. Only people who hold that link can start a call, and a call runs on the reviewer's own Claude key; the maintainer's credits pay only for the maintainer's own testing and are capped.
+- The reviewers get one link that opens the demo. Everyone who has its address can start a call (since `2026-12-24-open-demo`). A call runs on the server's key until the day's budget is spent, or on a key the visitor brings.
 
 **Non-Goals:**
 
@@ -72,7 +72,7 @@ Done and archived as `2026-12-21-add-voice-contact-agent-voice-speech` and `2026
 
 ### A link for the reviewers
 
-The task's first step is "we'll try your demo", without the maintainer present, so the submission is a link. While the server has a Claude credential of the maintainer's (during the maintainer's own testing, see "Whose key pays"), calls without a visitor's key run on it, and two things bound the bill:
+The task's first step is "we'll try your demo", without the maintainer present, so the submission is a link. Calls without a visitor's key run on the server's key, when it has one (see "Whose key pays"). A spending cap bounds what they use; an access code can also limit who may call:
 
 - An access code, optional and not set on the hosted demo since `2026-12-24-open-demo`: the maintainer opened it to everyone, on a free Gemini key. With `ACCESS_CODE` set, `start_call` must carry the code; a wrong or missing one gets `denied` and no browser starts. The code travels in the link's fragment (`https://<host>/#code=<code>`): the reviewer clicks once and types nothing, and a fragment is not sent to the server or kept in a proxy's log. The page reads it, sends it in `start_call` and removes it from the address bar. The code is 20 characters or more from a random generator, compared in constant time; at that length guessing is not a practical attack, so there is no lockout to build.
 - A spending cap. The daily token budget stops every call on the server's credential when it is spent (calls on a visitor's key go on); the page then says so and shows the recorded video (`VIDEO_URL`), so a reviewer who arrives late still sees the three scenarios. The Claude key used for the demo is one made for it, with its own spending limit at the provider where the account allows one, so the cap does not rest on this server's code alone.
@@ -82,14 +82,14 @@ Alternative: repository and video only, each reviewer running it with their own 
 
 ### Whose key pays
 
-The maintainer's credits are for the maintainer's own testing. The reviewers are not owed a paid demo: they read the code, watch the video, and, if they want to talk to the agent, bring a Claude key of their own. So a call can run on either of two credentials:
+First, the maintainer's credits were for the maintainer's own testing only, and a reviewer who wanted to talk to the agent had to bring a key. Since `2026-12-24-open-demo` the hosted demo runs on a free Gemini key that every visitor may use, and a visitor's own key is the second way. So a call can run on either of two credentials:
 
-- The server's, from `ANTHROPIC_API_KEY` or a stored `ant auth login` profile, when there is one and the daily budget is not spent. On the hosted machine it is there for the maintainer's own testing only: before the link goes to the reviewers, the maintainer deletes the key from the deploy secrets and deploys again, so every reviewer call runs on the reviewer's own key.
+- The server's, when there is one and the daily budget is not spent. On the hosted machine it is `GEMINI_API_KEY`, and it stays there for the visitors.
 - The visitor's: `start_call` may carry a Claude API key, and that call's requests then use a client made for it. The server starts without a credential of its own; every call then needs a visitor's key.
 
 A stranger's key is a duty, and the rules for it are short. It travels only in `start_call`, over HTTPS. It lives in memory for that call and is dropped when the call ends. It is never written to a log, a file or the transcript, and never sent back to the page; error text from the API is not passed on, since it could quote the key. Before the browser starts, the server checks the key with a request that costs nothing (listing models), so a mistyped key fails in a second and not after a login to the CRM. Usage on a visitor's key does not count against the daily budget. The page keeps the key in a password field, in no storage, and says in plain words where it goes; it advises a key made for this trial, with a spend limit, revoked afterwards.
 The access code is still required when one is configured: it decides who may use the machine, whoever pays for the model.
-Alternative: the reviewers' calls always on the maintainer's credential. Rejected by the maintainer: their credits are for their own testing. Alternative: no key field, the reviewers run the repository locally with their key. Kept as the second way in, but it is four setup steps; the field makes the link work for someone who has a key and five minutes.
+Alternative: every call on the server's credential, with no key field. Rejected: when the day's budget is spent, nobody could talk to the agent. Alternative: no key field, the reviewers run the repository locally with their key. Kept as the second way in, but it is four setup steps; the field makes the link work for someone who has a key and five minutes.
 
 ### Deploys come from GitHub
 
@@ -159,7 +159,7 @@ Alternative: unit tests per module with its neighbours mocked. Rejected: they pi
 - [Web Speech recognition is Chrome and Edge only and sends audio to the browser vendor] → text input fallback; the README states the limit.
 - [Latency: model turn plus browser actions] → effort `low`, short tool results, speech starts with the first action instead of after the plan.
 - [A loop or a forgotten tab spends the credential's quota] → caps per call and a daily token budget that reconnecting cannot reset.
-- [The link leaks, or a reviewer shares it] → the daily budget and the provider's spending limit bound the loss; the code is one environment variable to change.
+- [Strangers use the open demo] → the caps on calls and the daily budget bound what they use; a budget of 0 stops calls on the server's key with the next deploy.
 - [The budget runs out, or the server has no credential, when a reviewer arrives] → the page says so and offers the field for the reviewer's own key; when the budget is spent it also shows the video.
 - [A reviewer will not paste a key into a stranger's page] → the video and the local run remain; the code that handles the key is short and open to read, and the page says what happens to it.
 - [The machine is reclaimed or down when a reviewer opens the link] → the video link is in the submission too; the link is checked the day the form is sent and every few days after.

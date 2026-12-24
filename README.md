@@ -147,11 +147,11 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   browser speech costs is under Limits; the next step, if it cannot hold a call on speakers, is a
   streaming speech-to-text service.
 - **Local by default, and still guarded.** The server listens on `127.0.0.1` until `HOST` opens it to
-  the network. Either way it checks the `Origin` of every WebSocket, limits
-  message sizes, starts a browser only on `start_call`, and caps calls: 2 at once, 2 minutes idle,
-  10 minutes and 150 model requests per call, 2 million tokens a day on the server's credential.
-  The hosted demo is open to everyone, so these caps are what bounds its cost. `ACCESS_CODE` closes
-  a server to all but those with the link `https://<host>/#code=<code>`.
+  the network. Either way it checks the `Origin` of every WebSocket, limits message sizes, starts a
+  browser only on `start_call`, and caps calls: 2 at once, 2 minutes idle, 10 minutes and 150 agent
+  requests per call, 2 million tokens a day on the server's credential. The hosted demo is open to
+  everyone, so these caps are what bounds its cost. A server of your own can be closed with
+  `ACCESS_CODE`: a call then starts only from the link `https://<host>/#code=<code>`.
 - **The sandbox stays on.** Chromium runs as an unprivileged user with its sandbox, in the
   container too, with Playwright's seccomp profile instead of `--no-sandbox`.
 

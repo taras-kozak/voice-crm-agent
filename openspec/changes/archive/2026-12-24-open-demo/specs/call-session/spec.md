@@ -2,7 +2,7 @@
 
 ### Requirement: Local by default
 
-The server SHALL listen on `127.0.0.1` unless the `HOST` variable names another address, so a plain local run is not reachable from the network. On another address it SHALL start with or without an access code; without one, everyone who can reach the server can start a call, within the limits on sessions and cost.
+The server SHALL listen on `127.0.0.1` unless the `HOST` variable names another address, so a plain local run is not reachable from the network. On another address it SHALL start with or without an access code; without one, everyone who opens the page from an allowed origin can start a call, within the limits on sessions and cost.
 
 #### Scenario: Default start
 
