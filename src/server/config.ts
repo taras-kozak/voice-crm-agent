@@ -21,14 +21,14 @@ function integer(defaultValue: number, min: number, max: number) {
 }
 
 /** Reads `<company>/<model>`. The model's own name may hold a slash too. */
-function readModelName(value: string, context: z.RefinementCtx): ModelName {
+function readModelName(value: string, context: z.RefinementCtx, orElse = ""): ModelName {
   const slash = value.indexOf("/");
   const provider = value.slice(0, Math.max(slash, 0));
-  const model = value.slice(slash + 1).trim();
+  const model = value.slice(slash + 1);
   if (!isProviderId(provider) || model === "") {
     context.addIssue({
       code: "custom",
-      message: `must be <company>/<model>, with one of these companies: ${PROVIDER_IDS.join(", ")}`,
+      message: `must be <company>/<model>${orElse}, with one of these companies: ${PROVIDER_IDS.join(", ")}`,
     });
     return z.NEVER;
   }
@@ -46,12 +46,19 @@ const environmentSchema = z.object({
   ESPOCRM_URL: z.url().default("https://demo.us.espocrm.com/"),
   HOST: z.string().default("127.0.0.1"),
   PORT: integer(3000, 1, 65_535),
-  AGENT_MODEL: z.string().default("google/gemini-3.5-flash-lite").transform(readModelName),
+  AGENT_MODEL: z
+    .string()
+    .trim()
+    .default("google/gemini-3.5-flash-lite")
+    .transform((value, context) => readModelName(value, context)),
   AGENT_REASONING: z.enum(REASONING_LEVELS).default("minimal"),
   TRANSCRIBE_MODEL: z
     .string()
+    .trim()
     .default("google/gemini-transcribe-1")
-    .transform((value, context) => (value === "off" ? undefined : readModelName(value, context))),
+    .transform((value, context) =>
+      value === "off" ? undefined : readModelName(value, context, ' or "off"'),
+    ),
   ALLOWED_ORIGINS: z.string().optional(),
   ACCESS_CODE: z
     .string()

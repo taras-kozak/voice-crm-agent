@@ -144,6 +144,13 @@ describe("loadConfig", () => {
     expect(error?.message).toContain("TRANSCRIBE_MODEL=google/gemini-y");
   });
 
+  it("takes a model's setting without the spaces around it", () => {
+    const config = loadConfig({ AGENT_MODEL: " google/gemini-x ", TRANSCRIBE_MODEL: " off " });
+
+    expect(config.agentModel).toEqual({ provider: "google", model: "gemini-x" });
+    expect(config.transcribeModel).toBeUndefined();
+  });
+
   it.each(["", " "])("passes over settings with an old name that hold %j", (empty) => {
     const config = loadConfig({
       GEMINI_MODEL: empty,
