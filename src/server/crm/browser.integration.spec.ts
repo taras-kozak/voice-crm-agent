@@ -6,6 +6,7 @@ import type { Browser, BrowserContext, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadConfig } from "../config.ts";
+import { until } from "../testing/harness.ts";
 import { launchBrowser, openContext } from "./browser.ts";
 
 type Handler = (request: IncomingMessage, response: ServerResponse) => void;
@@ -48,6 +49,8 @@ describe("Given a call's browser, whose CRM lives on one site, and another site"
   let context: BrowserContext;
   let tab: Page;
   let nextAnswers = 0;
+  /** What the third hop of the endless chain waits for before it answers. */
+  let thirdHop = Promise.resolve();
 
   beforeAll(async () => {
     outside = await serve((_, response) => page(response, "outside"));
@@ -66,8 +69,13 @@ describe("Given a call's browser, whose CRM lives on one site, and another site"
         redirect(response, "/espo/out");
       } else if (path === "/espo/out") {
         redirect(response, `${outside.origin}/`);
+      } else if (path === "/espo/broken") {
+        response.destroy();
       } else if (loop !== null) {
-        redirect(response, `/espo/loop/${Number(loop[1]) + 1}`);
+        const hop = Number(loop[1]);
+        void (hop === 3 ? thirdHop : Promise.resolve()).then(() => {
+          redirect(response, `/espo/loop/${hop + 1}`);
+        });
       } else {
         page(response, path.slice("/espo/".length));
       }
@@ -82,6 +90,7 @@ describe("Given a call's browser, whose CRM lives on one site, and another site"
 
   beforeEach(async () => {
     nextAnswers = 0;
+    thirdHop = Promise.resolve();
     outside.asked.length = 0;
     crm.asked.length = 0;
     const config = loadConfig({ ESPOCRM_URL: `${crm.origin}/espo/`, ACTION_TIMEOUT_MS: "5000" });
@@ -144,6 +153,81 @@ describe("Given a call's browser, whose CRM lives on one site, and another site"
 
       expect((await stopped).url()).toBe(`${crm.origin}/espo/loop/5`);
       expect(crm.asked).not.toContain("/espo/loop/6");
+    });
+  });
+
+  describe("when the call's page opens a window", () => {
+    // Vitest fails the run for one of these, but not the test it belongs to.
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+
+    beforeEach(async () => {
+      unhandled.length = 0;
+      process.on("unhandledRejection", onUnhandled);
+      await tab.goto(`${crm.origin}/espo/b`);
+    });
+
+    afterEach(() => {
+      process.off("unhandledRejection", onUnhandled);
+    });
+
+    async function openWindow(address: string): Promise<Page> {
+      const opened = tab.waitForEvent("popup");
+      await tab.evaluate(`void window.open(${JSON.stringify(address)})`);
+      return opened;
+    }
+
+    /** The other site was never asked, and the call's own page still works. */
+    async function expectCallGoesOn(): Promise<void> {
+      await tab.goto(`${crm.origin}/espo/c`);
+      expect(await tab.title()).toBe("c");
+      expect(outside.asked).toEqual([]);
+      expect(unhandled).toEqual([]);
+    }
+
+    it("then a CRM page that redirects to another CRM page arrives there, and the call goes on", async () => {
+      const opened = await openWindow(`${crm.origin}/espo/a`);
+      await opened.waitForURL(`${crm.origin}/espo/b`);
+
+      expect(crm.asked.filter((path) => path === "/espo/a")).toHaveLength(1);
+      await expectCallGoesOn();
+    });
+
+    it("then an endless chain in it is stopped, whatever the call's page opens meanwhile", async () => {
+      let answerThirdHop: () => void = () => undefined;
+      thirdHop = new Promise((resolve) => {
+        answerThirdHop = resolve;
+      });
+      const stopped = context.waitForEvent("requestfailed", { timeout: 2000 });
+      await openWindow(`${crm.origin}/espo/loop/0`);
+      await until(() => crm.asked.includes("/espo/loop/3"));
+      await tab.goto(`${crm.origin}/espo/a`);
+      await tab.waitForURL(`${crm.origin}/espo/b`);
+
+      answerThirdHop();
+
+      // One hop later than in the call's page: the window's first request has no frame to count for.
+      expect((await stopped).url()).toBe(`${crm.origin}/espo/loop/6`);
+      expect(crm.asked).not.toContain("/espo/loop/7");
+      await expectCallGoesOn();
+    });
+
+    it.each([
+      { title: "the other site", address: () => `${outside.origin}/direct` },
+      { title: "a CRM page that redirects there", address: () => `${crm.origin}/espo/out` },
+      { title: "a CRM page that does not answer", address: () => `${crm.origin}/espo/broken` },
+    ])("then $title does not load in it, and the call goes on", async ({ address }) => {
+      const url = address();
+      const failed = context.waitForEvent("requestfailed", {
+        predicate: (request) => request.url() === url,
+        timeout: 2000,
+      });
+
+      await Promise.all([failed, openWindow(url)]);
+
+      await expectCallGoesOn();
     });
   });
 
