@@ -26,6 +26,14 @@ const REAL_PAUSE_MS = 20;
 const WAIT = { timeout: 4000, interval: 10 };
 /** A little more than the page waits between two attempts. */
 const NEXT_ATTEMPT_MS = 1100;
+/** Longer than a new connection may take to bring the call back. */
+const AFTER_AN_ATTEMPT_MS = 6000;
+/** Within this the page notices that the server no longer answers. */
+const NOTICED_MS = 12_000;
+/** A failure of recognition that is this old when the page notices an outage has another cause. */
+const ROUNDS_OF_16_S = 16_000 / PING_MS;
+/** Longer than the page waits for more words after the last ones. */
+const TURN_END_MS = 2000;
 /** Recognition starts again this long after a run that failed. */
 const NEXT_RUN_MS = 300;
 
@@ -85,6 +93,22 @@ async function pass(page: Page, ms: number): Promise<void> {
   }
 }
 
+/** Lets the page ask the server this often whether it is there, and waits for each answer. */
+async function answered({ page, arrived }: OpenPage, rounds: number): Promise<void> {
+  const pongs = () => arrived.filter((text) => text.includes('"pong"')).length;
+  for (let round = 1; round <= rounds; round += 1) {
+    const before = pongs();
+    await page.clock.runFor(PING_MS);
+    await until(() => pongs() > before);
+  }
+}
+
+async function hear(page: Page, text: string, kind: "interim" | "final"): Promise<void> {
+  await page.evaluate(
+    `window.recognitionStandIn.hear(${JSON.stringify(text)}, ${String(kind === "final")})`,
+  );
+}
+
 async function type(page: Page, text: string): Promise<void> {
   await page.locator(`#${ids.textInput}`).fill(text);
   await page.locator(`#${ids.textInput}`).press("Enter");
@@ -118,13 +142,18 @@ function recognitionRuns(page: Page): Promise<boolean> {
   return page.evaluate<boolean>("window.recognitionStandIn.state.running");
 }
 
-/** Recognition loses its service as often as it takes for the page to give it up. */
-async function failRecognition(page: Page): Promise<void> {
-  for (let run = 1; run <= 3; run += 1) {
+/** Recognition loses its service in this many runs, one after the other. */
+async function failRuns(page: Page, runs: number): Promise<void> {
+  for (let run = 1; run <= runs; run += 1) {
     await expect.poll(() => recognitionRuns(page), WAIT).toBe(true);
     await page.evaluate('window.recognitionStandIn.fail("network")');
     await page.clock.runFor(NEXT_RUN_MS);
   }
+}
+
+/** As often as it takes for the page to give it up. */
+async function failRecognition(page: Page): Promise<void> {
+  await failRuns(page, 3);
   expect(await microphoneIsOn(page)).toBe("false");
 }
 
@@ -220,6 +249,88 @@ describe("Given a call whose connection is cut", () => {
     });
   });
 
+  describe("when the user says yes during the outage and the page is back before they are done", () => {
+    it("then it counts as said without the news, and a yes after the return does not", async () => {
+      const { page, server: started, line: network } = await openOverLine();
+      const inCall = await status(page);
+      network.down();
+      await expect.poll(() => status(page), WAIT).not.toBe(inCall);
+      started.agents[0]?.context.port.say("s1", SENTENCE);
+      await hear(page, "yes", "interim");
+      network.up();
+      await pass(page, NEXT_ATTEMPT_MS);
+      await expect.poll(() => lines(page, "agent"), WAIT).toEqual([SENTENCE]);
+      expect(userTexts(started)).toEqual([]);
+
+      await hear(page, "yes", "final");
+      await pass(page, TURN_END_MS);
+      await until(() => userTexts(started).length === 1);
+      await hear(page, "yes", "interim");
+      await hear(page, "yes", "final");
+      await pass(page, TURN_END_MS);
+      await until(() => userTexts(started).length === 2);
+
+      expect(started.agents[0]?.saidBehind).toEqual([true, false]);
+    });
+  });
+
+  describe("when the user types a line while the server's answer to the return is on its way", () => {
+    it("then the line arrives once and in order", async () => {
+      const { page, server: started, line: network } = await openOverLine();
+      const inCall = await status(page);
+      network.delay();
+      network.cut();
+      await until(() => logged(started, "call_resumed") === 1);
+
+      await type(page, FIRST_LINE);
+      network.flow();
+
+      await expect.poll(() => status(page), WAIT).toBe(inCall);
+      await type(page, SECOND_LINE);
+      await until(() => userTexts(started).includes(SECOND_LINE));
+      expect(userTexts(started)).toEqual([FIRST_LINE, SECOND_LINE]);
+    });
+  });
+
+  describe("when the page is back", () => {
+    it("then it stays on that connection, and notices when it goes silent too", async () => {
+      const { page, server: started, line: network } = await openOverLine();
+      const inCall = await status(page);
+      network.cut();
+      await until(() => logged(started, "call_resumed") === 1);
+      await expect.poll(() => status(page), WAIT).toBe(inCall);
+      const connections = network.connections();
+
+      await pass(page, AFTER_AN_ATTEMPT_MS);
+      expect(await status(page)).toBe(inCall);
+      expect(network.connections()).toBe(connections);
+
+      network.hold("both");
+      await pass(page, NOTICED_MS);
+      expect(await status(page)).not.toBe(inCall);
+      await until(() => network.connections() > connections);
+    });
+  });
+
+  describe("when the call ends on the server before the page is back", () => {
+    it("then the page can start a new call at its next attempt", async () => {
+      const { page, server: started, line: network } = await openOverLine();
+      const inCall = await status(page);
+      network.down();
+      await expect.poll(() => status(page), WAIT).not.toBe(inCall);
+      await until(() => logged(started, "call_kept") === 1);
+      started.agents[0]?.context.requestEnd("idle");
+      await until(() => logged(started, "call_closed") === 1);
+
+      network.up();
+      await pass(page, NEXT_ATTEMPT_MS);
+
+      const panel = page.locator(`#${ids.startPanel}`);
+      await expect.poll(() => panel.isVisible(), WAIT).toBe(true);
+      expect(logged(started, "resume_refused")).toBe(1);
+    });
+  });
+
   describe("when the user ends the call before it is back", () => {
     it("then the page stops trying, and the next call starts empty", async () => {
       const { page, server: started, line: network } = await openOverLine();
@@ -248,14 +359,11 @@ describe("Given a call whose connection is cut", () => {
 describe("Given a call whose line can go silent without closing", () => {
   describe("when the server stops answering", () => {
     it("then the page notices within 12 seconds, and gives up an attempt that hangs too", async () => {
-      const { page, server: started, line: network, arrived } = await openOverLine();
+      const opened = await openOverLine();
+      const { page, server: started, line: network } = opened;
       const inCall = await status(page);
       const before = network.connections();
-      const pongs = () => arrived.filter((text) => text.includes('"pong"')).length;
-      for (let round = 1; round <= 4; round += 1) {
-        await page.clock.runFor(PING_MS);
-        await until(() => pongs() >= round);
-      }
+      await answered(opened, 4);
       expect(network.connections()).toBe(before);
 
       network.hold("both");
@@ -329,15 +437,14 @@ describe("Given an outage that stops speech recognition too", () => {
   const failsBeforeNotice = async ({ page, line: network }: OpenPage) => {
     network.hold("both");
     await failRecognition(page);
-    await pass(page, 12_000);
+    await pass(page, NOTICED_MS);
     network.flow();
     await pass(page, 5000);
   };
-  const failsDuring = async ({ page, line: network }: OpenPage) => {
+  const goesDown = async ({ page, line: network }: OpenPage) => {
     const inCall = await status(page);
     network.down();
     await expect.poll(() => status(page), WAIT).not.toBe(inCall);
-    await failRecognition(page);
   };
   const comesBack = async ({ page, line: network }: OpenPage) => {
     network.up();
@@ -354,7 +461,39 @@ describe("Given an outage that stops speech recognition too", () => {
       when: "it failed during the outage",
       comesOn: true,
       outage: async (opened: OpenPage) => {
-        await failsDuring(opened);
+        await goesDown(opened);
+        await failRecognition(opened.page);
+        await comesBack(opened);
+      },
+    },
+    {
+      when: "it failed twice during the outage and once more after it",
+      comesOn: true,
+      outage: async (opened: OpenPage) => {
+        const inCall = await status(opened.page);
+        await goesDown(opened);
+        await failRuns(opened.page, 2);
+        await comesBack(opened);
+        await expect.poll(() => status(opened.page), WAIT).toBe(inCall);
+        await failRuns(opened.page, 1);
+      },
+    },
+    {
+      when: "it failed 16 seconds before a short cut",
+      comesOn: false,
+      outage: async (opened: OpenPage) => {
+        await failRecognition(opened.page);
+        await answered(opened, ROUNDS_OF_16_S);
+        opened.line.cut();
+      },
+    },
+    {
+      when: "the browser blocked the microphone during the outage",
+      comesOn: false,
+      outage: async (opened: OpenPage) => {
+        await goesDown(opened);
+        await expect.poll(() => recognitionRuns(opened.page), WAIT).toBe(true);
+        await opened.page.evaluate('window.recognitionStandIn.fail("not-allowed")');
         await comesBack(opened);
       },
     },
@@ -362,7 +501,8 @@ describe("Given an outage that stops speech recognition too", () => {
       when: "the user then turned the microphone on and off",
       comesOn: false,
       outage: async (opened: OpenPage) => {
-        await failsDuring(opened);
+        await goesDown(opened);
+        await failRecognition(opened.page);
         const button = opened.page.locator(`#${ids.microphone}`);
         await button.click();
         await expect.poll(() => recognitionRuns(opened.page), WAIT).toBe(true);

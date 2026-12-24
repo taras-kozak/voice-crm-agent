@@ -40,6 +40,8 @@ const WORDS_LAST_MS = 300;
 /** Words said sooner than this after an utterance without a recorded text go out as the browser heard them. */
 const AFTER_LATE_WORDS_MS = 1000;
 const BYTES_PER_MS = 32;
+/** The page's class for a user line whose words may still change. */
+const HEARING = "hearing";
 /** A wait on the page gives up this long before the test's own timeout, and says what it waited for. */
 const TIME_TO_REPORT_MS = 500;
 /** A beep of the test browser's microphone is far louder than this, and silence far quieter. */
@@ -284,7 +286,8 @@ describe("Given a call in a desktop browser", () => {
       await until(() => texts().length === 2);
       expect(texts()).toEqual([RECORDED, "Her phone is 555 0100."]);
       expect(await userLines(page)).toEqual(texts());
-    });
+      // Its real pauses alone take almost the 5 seconds a test has by default.
+    }, 10_000);
   });
 
   describe("when the user is done in a room with a steady noise", () => {
@@ -336,6 +339,27 @@ describe("Given a call in a desktop browser", () => {
       await until(() => texts().length === 2);
       expect(texts()).toEqual([MISHEARD, next]);
       expect(await userLines(page)).toEqual(texts());
+    }, 10_000);
+  });
+
+  describe("when the user speaks while the connection is down", () => {
+    it("then the browser's words stand in the transcript before it is back, and arrive after it", async () => {
+      const { page, asked, texts } = await callWith(async () => RECORDED, { overLine: true });
+      const status = page.locator(`#${ids.callStatus}`);
+      const inCall = await status.textContent();
+      line?.down();
+      await expect.poll(() => status.textContent()).not.toBe(inCall);
+
+      await sound(page);
+      await say(page, MISHEARD);
+
+      await page.locator(`#${ids.transcript} li.user:not(.${HEARING})`).waitFor();
+      expect(await userLines(page)).toEqual([MISHEARD]);
+      expect(texts()).toEqual([]);
+      line?.up();
+      await until(() => texts().length === 1);
+      expect(texts()).toEqual([MISHEARD]);
+      expect(asked).toEqual([]);
     }, 10_000);
   });
 

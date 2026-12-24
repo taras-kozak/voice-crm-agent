@@ -583,6 +583,21 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
   };
 }
 
+/** Waits for this promise; the error of a wait that failed names what did not happen. */
+export async function inTime<T>(promise: Promise<T>, awaited: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`Timed out waiting for ${awaited}.`));
+    }, WAIT_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([promise, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Resolves when the condition holds; the error of a wait that failed quotes the condition. */
 export async function until(condition: () => boolean): Promise<void> {
   const deadline = Date.now() + WAIT_TIMEOUT_MS;

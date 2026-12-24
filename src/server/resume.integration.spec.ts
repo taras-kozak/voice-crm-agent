@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   GOODBYE_ID,
   hold,
+  inTime,
   startTestServer,
   until,
   type TestServer,
@@ -97,7 +98,7 @@ describe("Given an open call", () => {
       const returned = await returnTo(page);
 
       expect((await returned.next("call_resumed")).received).toBe(1);
-      await page.closed;
+      await inTime(page.closed, "the old connection to close");
       await reaches(returned, "Anna Testenko");
       agents[0]?.context.port.say("s1", "All right.");
       await returned.next("say");
@@ -107,32 +108,76 @@ describe("Given an open call", () => {
     });
   });
 
-  describe("when the page returns without the last thing the agent said", () => {
-    /** `had`: how many messages the page had before the one that was lost. */
-    async function givenReturnLackingOne() {
+  describe("when a page that returned goes on for longer than a cut call is kept", () => {
+    it("then the call is still there", async () => {
+      const resumeMs = 500;
+      const { page, returnTo, reaches } = await givenKeptCall({ resumeMs });
+
+      const returned = await returnTo(page);
+      await sleep(resumeMs + 100);
+
+      await reaches(returned, "Anna Testenko");
+    });
+  });
+
+  describe("when the page moved to another connection and answers every ping there", () => {
+    it("then that connection stays, whatever became of the old one's pings", async () => {
+      const heartbeatMs = 100;
+      const { page, returnTo, reaches, logs } = await givenCall({ heartbeatMs });
+
+      const returned = await returnTo(page);
+      // A ping without an answer closes the connection at the next one.
+      await sleep(3.5 * heartbeatMs);
+
+      await reaches(returned, "Anna Testenko");
+      expect(logs.map((line) => line.event)).not.toContain("call_kept");
+    });
+  });
+
+  describe("when the page sent words that the server cannot read, and returns", () => {
+    it("then they count as arrived, so the page does not repeat what came before", async () => {
+      const { page, returnTo, logged } = await givenCall();
+      page.sendRaw(JSON.stringify({ type: "user_text", text: 5 }));
+      await logged("message_ignored");
+
+      const returned = await returnTo(page);
+
+      expect((await returned.next("call_resumed")).received).toBe(1);
+    });
+  });
+
+  describe("when the connection is cut after the agent said something", () => {
+    /** `had`: how many messages the page had before the agent said it. */
+    async function givenReturn(lacking: 0 | 1) {
       const call = await givenCall();
       call.agent.context.port.say("s1", "The form is filled.");
       await call.page.sentence(1);
       const had = call.page.counted - 1;
       call.page.cut();
       await call.logged("call_kept");
-      const returned = await call.returnTo(call.page, { lacking: 1 });
-      await returned.sentence(1);
+      const returned = await call.returnTo(call.page, { lacking });
+      await returned.next(lacking === 1 ? "say" : "call_resumed");
       return { ...call, returned, had };
     }
 
-    it("then words from before it count as behind, and words said with it do not", async () => {
-      const { returned, had, reaches, agent } = await givenReturnLackingOne();
+    it.each<{ title: string; lacking: 0 | 1 }>([
+      { title: "the page lost it", lacking: 1 },
+      { title: "the page had it, and only the user's words were lost", lacking: 0 },
+    ])(
+      "then words from before it are behind, and later ones are not: $title",
+      async ({ lacking }) => {
+        const { returned, had, reaches, agent } = await givenReturn(lacking);
 
-      returned.send({ type: "user_text", text: "Yes", received: had });
-      returned.send({ type: "user_text", text: "Yes, please", received: undefined });
-      await reaches(returned, "Save it");
+        returned.send({ type: "user_text", text: "Yes", received: had });
+        returned.send({ type: "user_text", text: "Yes, please", received: undefined });
+        await reaches(returned, "Save it");
 
-      expect(agent.saidBehind).toEqual([true, true, false]);
-    });
+        expect(agent.saidBehind).toEqual([true, true, false]);
+      },
+    );
 
     it("then the old words are still behind when a second cut comes before they arrive", async () => {
-      const { returned, had, reaches, returnTo, logged, agent } = await givenReturnLackingOne();
+      const { returned, had, reaches, returnTo, logged, agent } = await givenReturn(1);
       returned.cut();
       await logged("call_kept", 2);
 
@@ -224,7 +269,7 @@ describe("Given an open call", () => {
 
   describe("when the idle period has partly passed before the page returns", () => {
     it("then the whole period starts again with the return", async () => {
-      const idleMs = 500;
+      const idleMs = 1000;
       const { page, returnTo } = await givenCall({ config: { idleMs } });
       page.cut();
       await sleep(150);
@@ -297,7 +342,7 @@ describe("Given a call that is still opening its browser", () => {
 describe("Given a call that waits for its page", () => {
   describe("when nobody returns in time", () => {
     it("then its place is taken until then, and free afterwards, and a late page is told", async () => {
-      const call = await givenKeptCall({ environment: ONE_PLACE, resumeMs: 300 });
+      const call = await givenKeptCall({ environment: ONE_PLACE, resumeMs: 1000 });
       const tooEarly = await startCall(call);
       await tooEarly.next("busy");
       expect(call.crm.closed).toBe(false);
@@ -310,15 +355,13 @@ describe("Given a call that waits for its page", () => {
       await next.next("call_open");
       const late = await call.returnTo(call.page);
       await late.next("call_gone");
-      await late.closed;
+      await inTime(late.closed, "the late connection to close");
     });
   });
 
-  describe("when the call reaches a limit meanwhile", () => {
+  describe("when the idle period ends meanwhile", () => {
     it("then it closes at once, its place is free, and a page that returns is told", async () => {
-      const call = await givenKeptCall({ environment: ONE_PLACE });
-
-      call.agent.context.requestEnd("idle");
+      const call = await givenKeptCall({ environment: ONE_PLACE, config: { idleMs: 500 } });
 
       await call.logged("call_closed");
       expect(call.crm.closed).toBe(true);
@@ -334,7 +377,7 @@ describe("Given a call that waits for its page", () => {
       const call = await givenKeptCall();
       server = undefined;
 
-      await call.close();
+      await inTime(call.close(), "the server to stop");
 
       expect(call.crm.closed).toBe(true);
     });
@@ -359,7 +402,7 @@ describe("Given a call in progress and a page that asks for a call it cannot hav
         const over = await startCall(call);
         await over.next("call_open");
         over.send({ type: "end_call" });
-        await over.closed;
+        await inTime(over.closed, "the ended call to close its connection");
         return { call: over.secret, received: over.counted };
       },
     },
@@ -376,7 +419,7 @@ describe("Given a call in progress and a page that asks for a call it cannot hav
       const refused = await call.returnTo(call.page, asked);
 
       await refused.next("call_gone");
-      await refused.closed;
+      await inTime(refused.closed, "the refused connection to close");
       expect(call.logText()).not.toContain(asked.call);
       await call.reaches(call.page, "Anna Testenko");
       const returned = await call.returnTo(call.page);
@@ -402,7 +445,7 @@ describe("Given a call whose key is still being checked", () => {
       await until(() => keysChecked.length === 1);
       server = undefined;
 
-      await close();
+      await inTime(close(), "the server to stop");
 
       expect(crmCalls).toHaveLength(0);
     });

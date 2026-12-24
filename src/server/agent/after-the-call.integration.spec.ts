@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   hold,
+  inTime,
   startTestServer,
   until,
   type TestServer,
@@ -212,6 +213,31 @@ describe("Given a save that was clicked and has not reported yet", () => {
     );
   });
 
+  describe("when the server stops before it does", () => {
+    it("then the server waits until the contact is stored, and only then closes the browser", async () => {
+      const call = await givenClickedSave();
+      server = undefined;
+
+      let isStopped = false;
+      const stopped = call.close().then(() => {
+        isStopped = true;
+      });
+      await call.logged("connection_closed");
+      // Long enough for a server that does not wait to close everything.
+      await new Promise((resolve) => {
+        setTimeout(resolve, 50);
+      });
+      const whileHeld = { isStopped, closed: call.crmCall.closed };
+      call.release();
+      await inTime(stopped, "the server to stop");
+
+      expect(whileHeld).toEqual({ isStopped: false, closed: false });
+      expect(call.crm.saved).toHaveLength(1);
+      expect(call.log().map((line) => line.event)).toContain("contact_saved");
+      expect(call.crmCall.closed).toBe(true);
+    });
+  });
+
   describe("when the tab is closed and the save then stores nothing", () => {
     it.each<{ title: string; prepare: (crm: Crm) => void; event: string; reason?: string }>([
       {
@@ -275,7 +301,7 @@ describe("Given a save whose cursor has not reached the button yet", () => {
   describe("when the tab is closed", () => {
     it("then Save is not clicked, and the log says that the save was interrupted", async () => {
       const call = await givenYes({}, (crm) => {
-        crm.actionMs = 100;
+        crm.actionMs = 500;
       });
       await until(() => call.crm.actions.includes("save"));
 

@@ -28,7 +28,9 @@ export interface Line {
    * `afterHandshake`: a new WebSocket still opens, and only what the server sends on it is lost.
    */
   hold(direction: Direction | "both", options?: { afterHandshake?: boolean }): void;
-  /** Ends `hold`. A connection that lost something stays silent: TCP never skips bytes. */
+  /** New WebSockets open, but what the server sends on them arrives only after `flow`. */
+  delay(): void;
+  /** Ends `hold` and `delay`. A connection that lost something stays silent: TCP never skips bytes. */
   flow(): void;
   close(): Promise<void>;
 }
@@ -38,6 +40,7 @@ export async function openLine(server: TestServer): Promise<Line> {
   const open = new Set<Socket>();
   let held: ReadonlySet<Direction> = new Set();
   let handshakePasses = false;
+  let delaying = false;
   let refusing = false;
   let asked = 0;
 
@@ -52,6 +55,15 @@ export async function openLine(server: TestServer): Promise<Line> {
         head += chunk.toString("latin1");
       }
       if (lost) {
+        return;
+      }
+      if (delaying && direction === "toPage" && inHead && head.includes(END_OF_HEAD)) {
+        const headBytes = head.indexOf(END_OF_HEAD) + END_OF_HEAD.length - headBefore;
+        to.write(chunk.subarray(0, headBytes));
+        from.pause();
+        if (headBytes < chunk.length) {
+          from.unshift(chunk.subarray(headBytes));
+        }
         return;
       }
       if (!held.has(direction)) {
@@ -116,8 +128,15 @@ export async function openLine(server: TestServer): Promise<Line> {
       held = new Set(direction === "both" ? (["toServer", "toPage"] as const) : [direction]);
       handshakePasses = afterHandshake;
     },
+    delay: () => {
+      delaying = true;
+    },
     flow: () => {
       held = new Set();
+      delaying = false;
+      for (const socket of open) {
+        socket.resume();
+      }
     },
     close: () =>
       new Promise((resolve) => {
