@@ -14,20 +14,11 @@ export interface CrmCall {
   startScreen(send: SendFrame): Promise<ScreenStream>;
   /** Calls `listener` once if the page crashes or the browser dies before `close`. */
   onLost(listener: () => void): void;
+  /** Resolves once the page is closed or its browser is gone. Never rejects. */
   close(): Promise<void>;
 }
 
 export type OpenCrm = () => Promise<{ ok: true; call: CrmCall } | { ok: false; error: string }>;
-
-/**
- * How long Chromium may take to close a call's page, or to start its screen stream. It needs far
- * less, on a busy machine too.
- */
-const PAGE_ANSWER_MS = 15_000;
-
-export interface OpenerOptions extends SharedBrowserOptions {
-  pageAnswerMs?: number;
-}
 
 /**
  * Opens the CRM for one call after another. They share one Chromium process, each in a context of
@@ -35,11 +26,9 @@ export interface OpenerOptions extends SharedBrowserOptions {
  */
 export function crmOpener(
   config: Config,
-  { pageAnswerMs = PAGE_ANSWER_MS, ...options }: OpenerOptions = {},
+  options: SharedBrowserOptions = {},
 ): { open: OpenCrm; shutdown(): Promise<void> } {
   const shared = new SharedBrowser(config, options);
-  // Three steps of the login have a limit of `actionTimeoutMs` each; opening the page has none.
-  const loginMs = 3 * config.actionTimeoutMs + pageAnswerMs;
 
   return {
     async open() {
@@ -47,7 +36,9 @@ export function crmOpener(
       let login: Awaited<ReturnType<typeof openCrmSession>>;
       try {
         browser = await shared.get();
-        login = await shared.giveUpIfSlow(browser, loginMs, openCrmSession(browser, config));
+        login = await openCrmSession(browser, config, (work) =>
+          shared.replaceIfSlow(browser, work),
+        );
       } catch (error) {
         return {
           ok: false,
@@ -70,8 +61,7 @@ export function crmOpener(
         ok: true,
         call: {
           driver: new EspoDriver(page, config),
-          startScreen: (send) =>
-            shared.giveUpIfSlow(browser, pageAnswerMs, startScreencast(page, send)),
+          startScreen: (send) => shared.replaceIfSlow(browser, startScreencast(page, send)),
           onLost: (listener) => {
             lost = listener;
             page.once("crash", onLost);
@@ -82,9 +72,7 @@ export function crmOpener(
             closing = true;
             // The browser serves every call: drop this call's listener from it.
             browser.off("disconnected", onLost);
-            await shared
-              .giveUpIfSlow(browser, pageAnswerMs, context.close())
-              .catch(() => undefined);
+            await shared.replaceIfSlow(browser, context.close()).catch(() => undefined);
           },
         },
       };

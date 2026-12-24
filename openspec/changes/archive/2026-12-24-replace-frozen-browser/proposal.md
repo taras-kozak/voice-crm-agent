@@ -6,7 +6,7 @@ A second, small gap: the page takes "O-K" for "OK", and the check before a save 
 
 ## What Changes
 
-- Closing a call's page and starting its screen stream may take 15 seconds, and the whole login the limits of its steps and 15 seconds more. After that the browser counts as frozen: the next call starts a new one, and the old one is closed, or killed 30 seconds later. The call's place is free then.
+- Opening and closing a call's page and starting its screen stream may take 15 seconds each. The steps of the login keep their own limits, so a slow CRM is not taken for a frozen browser. After those 15 seconds the browser counts as frozen: the next call starts a new one, and the old one is closed, or killed 30 seconds later. The call's place is free then.
 - A call that is over closes its page before it waits for a screen stream that is still starting: a frozen page never starts it.
 - The shared browser moves out of `src/server/crm/call.ts` into `shared-browser.ts`, so each file has one job.
 - The save check reads "O-K" as "OK".
@@ -27,7 +27,7 @@ None.
 
 ### Modified Capabilities
 
-- `call-session`: adds what happens to a frozen browser.
+- `call-session`: adds what happens to a frozen browser, and closes the page at once when the user leaves while the screen stream starts.
 
 ## Impact
 

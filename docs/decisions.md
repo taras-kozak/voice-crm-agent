@@ -210,8 +210,9 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 - **One Node server, one page, one WebSocket for each call.** Rejected: WebRTC, more parts for a stream of pictures
   and short recordings. [Plan][main]
 - **One Chromium for all calls, and a new one when it freezes.** The machine has one core, so a browser for each call
-  is too much. A frozen browser would keep the places of its calls for good, so after 15 seconds without an answer it
-  is replaced. The other calls on it end too, but it does not serve them either. [Plan][frozen-browser]
+  is too much. A frozen browser would keep the places of its calls for good, so one that takes longer than 15 seconds
+  to open or close a page is replaced. The other calls on it end too, but it does not serve them either.
+  [Plan][frozen-browser]
 - **Plain TypeScript on the page, bundled by esbuild.** Three regions and four controls do not need a framework.
   Rejected: React with Vite. [Plan][call-page]
 - **A small machine at Oracle, always on.** It had to be free. Nothing has to wake up when a reviewer opens the link, and the day's

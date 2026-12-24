@@ -331,8 +331,8 @@ export class CallSession {
       const starting = this.start(message);
       this.starting = starting;
       starting.catch((error: unknown) => {
-        if (this.state === "closed") {
-          // The page left, and closing the browser under the start is what ended it.
+        if (this.stopped()) {
+          // The call is over already, and closing its page is what made the start fail.
           return;
         }
         this.deps.log("call_start_failed", { session: this.id, error: errorName(error) });
@@ -704,17 +704,19 @@ export class CallSession {
   /** Closes what the call opened, once a save that was clicked has finished. */
   private async closeCall(saved: Promise<void>): Promise<void> {
     if (this.crm === undefined) {
+      // The start may still open a page: wait for it, to close that page too.
       await this.startSettled();
     }
     await this.settled(saved);
-    // The browser goes first. A frozen page never starts its stream and never stops it, and only
-    // closing the browser context ends those two waits. Else the call would keep its place.
-    const browserClosed = this.crm?.close();
+    // The page goes before the stream. On a frozen page the stream never starts and never stops, and
+    // only closing the page ends those waits: waiting for the stream first could take for ever.
+    const pageClosed = this.crm?.close();
     this.crm = undefined;
+    // The stream may have started meanwhile: then it has to be stopped too.
     await this.startSettled();
     const screenStopped = this.screen?.stop();
     this.screen = undefined;
-    await Promise.all([browserClosed, screenStopped]);
+    await Promise.all([pageClosed, screenStopped]);
   }
 
   /** Waits until the start of the call is over, well or not. */

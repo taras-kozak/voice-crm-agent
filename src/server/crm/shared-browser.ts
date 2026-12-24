@@ -6,14 +6,22 @@ import type { Config } from "../config.ts";
 import type { Logger } from "../log.ts";
 import { launchBrowser, type LaunchOptions } from "./browser.ts";
 
+/**
+ * How long Chromium may take to open or close a call's page, or to start its screen stream. That
+ * normally takes well under a second, and a wrong guess ends every call, so the limit is generous.
+ */
+const BROWSER_ANSWER_MS = 15_000;
+
 export interface SharedBrowserOptions extends LaunchOptions {
+  browserAnswerMs?: number;
   log?: Logger;
 }
 
 export class SharedBrowser {
   private readonly config: Config;
   private readonly options: SharedBrowserOptions;
-  private browser: Promise<Browser> | undefined;
+  /** The latest launch: running, still starting, or failed. */
+  private launch: Promise<Browser> | undefined;
   private readonly frozen = new WeakSet<Browser>();
 
   constructor(config: Config, options: SharedBrowserOptions = {}) {
@@ -23,28 +31,28 @@ export class SharedBrowser {
 
   /** The running browser, or a new one when there is none that works. */
   async get(): Promise<Browser> {
-    const known = this.browser;
-    const current = await known?.catch(() => undefined);
-    if (current?.isConnected() === true && !this.frozen.has(current)) {
-      return current;
+    const { launch } = this;
+    const browser = await launch?.catch(() => undefined);
+    if (browser?.isConnected() === true && !this.frozen.has(browser)) {
+      return browser;
     }
-    if (this.browser !== known) {
-      // Another call found it broken too and already started the replacement: share that one.
+    if (this.launch !== launch) {
+      // While this call waited, another one started a new browser: share that one.
       return this.get();
     }
-    this.browser = launchBrowser(this.config, this.options);
-    return this.browser;
+    this.launch = launchBrowser(this.config, this.options);
+    return this.launch;
   }
 
   /**
-   * Waits for work that Playwright itself would wait for without a limit. When it takes longer than
-   * `limitMs`, the browser is frozen and is given up. That settles the work, at the latest when
-   * Playwright kills the process.
+   * Waits for `work`, which Playwright itself would do without a limit. If the browser has not done
+   * it in time, the browser is frozen and gets replaced. The wait goes on until the old browser is
+   * gone, up to 30 seconds more: that is what makes the work fail.
    */
-  async giveUpIfSlow<T>(browser: Browser, limitMs: number, work: Promise<T>): Promise<T> {
+  async replaceIfSlow<T>(browser: Browser, work: Promise<T>): Promise<T> {
     const timer = setTimeout(() => {
-      this.giveUp(browser);
-    }, limitMs);
+      this.replace(browser);
+    }, this.options.browserAnswerMs ?? BROWSER_ANSWER_MS);
     try {
       return await work;
     } finally {
@@ -53,12 +61,16 @@ export class SharedBrowser {
   }
 
   async shutdown(): Promise<void> {
-    const current = await this.browser?.catch(() => undefined);
-    await current?.close().catch(() => undefined);
+    const browser = await this.launch?.catch(() => undefined);
+    if (browser === undefined || this.frozen.has(browser)) {
+      // A frozen one is being closed already, and Playwright kills it when this process exits.
+      return;
+    }
+    await browser.close().catch(() => undefined);
   }
 
   /** The next call gets a new browser. The other calls on this one end when it is gone. */
-  private giveUp(browser: Browser): void {
+  private replace(browser: Browser): void {
     if (this.frozen.has(browser)) {
       return;
     }

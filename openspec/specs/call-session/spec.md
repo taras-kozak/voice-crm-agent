@@ -38,7 +38,7 @@ The server SHALL start a new browser context and driver for a WebSocket connecti
 #### Scenario: Page leaves while the browser starts
 
 - **WHEN** the page closes the WebSocket during the CRM login or while the screen stream starts
-- **THEN** no agent is created, the browser context is closed once that step is over, and only then is the call's place free for another call
+- **THEN** no agent is created, the browser context is closed once the login is over, or at once while the stream starts, and only then is the call's place free for another call
 
 #### Scenario: End call while the browser starts
 
@@ -474,7 +474,7 @@ The server SHALL open one call at a time for each address, and SHALL start none 
 
 ### Requirement: A frozen browser does not keep a place
 
-The server SHALL give up the browser that the calls share when it does not close a call's page or start its screen stream within 15 seconds, or does not finish a login within the limits of its steps and 15 seconds more. It SHALL then start a new browser for the next call, close the old one, and have it killed when it does not close within 30 seconds. The place of every call on the old browser SHALL be free once that browser is gone. The log SHALL hold one `browser_frozen` line for it.
+The server SHALL replace the browser that the calls share when it does not open or close a call's page, or start its screen stream, within 15 seconds. The time the CRM takes during a login SHALL NOT count. The server SHALL then start a new browser for the next call, close the old one, and have it killed when it does not close within 30 seconds. A call that waits for the old browser SHALL be over once that browser is gone, and its place free. Every other call on it SHALL then end as when its CRM page is lost. The log SHALL hold one `browser_frozen` line for it.
 
 #### Scenario: The browser freezes during a call
 
@@ -485,6 +485,16 @@ The server SHALL give up the browser that the calls share when it does not close
 
 - **WHEN** the user leaves while the screen stream of the call is still starting, and it never starts
 - **THEN** the call's page is closed and its place is free
+
+#### Scenario: A call starts on a frozen browser
+
+- **WHEN** the browser does not open the page for a new call
+- **THEN** that call ends with the reason `crm_unreachable` once the old browser is gone, and the next call opens in a new browser
+
+#### Scenario: The CRM is slow
+
+- **WHEN** a login takes longer than 15 seconds because the CRM answers slowly, each step within its own limit
+- **THEN** the call opens, and the browser and the other calls on it stay
 
 #### Scenario: The browser answers in time
 

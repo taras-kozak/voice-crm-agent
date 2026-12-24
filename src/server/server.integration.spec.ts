@@ -355,6 +355,8 @@ describe("Given a local server without an access code", () => {
       const page = await connect();
       page.send({ type: "start_call" });
       await until(() => agents[0]?.started === true);
+      // The page needs the secret of its call to ask for it back later.
+      await page.next("call_started");
 
       // It reads nothing more, so the connection ends like one that a dropped network cut.
       page.pause();
@@ -635,6 +637,8 @@ describe("Given a local server without an access code", () => {
       await until(() => crm?.screenStopped === true);
       const attempts = crm?.sendAttempts;
       await sleep(FRAME_RETRIES_MS);
+      // The page is not closed yet, so the place is still taken.
+      expect(logs.map((line) => line.event)).not.toContain("call_closed");
       browser.release();
 
       await until(() => logs.some((line) => line.event === "call_closed"));

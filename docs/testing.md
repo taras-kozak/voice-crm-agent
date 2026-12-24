@@ -79,8 +79,9 @@ lead to, and a company's address is no setting.
 
 The real driver against the real CRM is not part of the suite: a hand-made copy of EspoCRM's
 pages would prove little. The browser's own guard is, because it does not depend on EspoCRM: it
-runs in real Chromium against two local servers, a CRM and another site. So is the replacement of
-a frozen browser: the test stops its own Chromium with a signal, and ends it afterwards. So is the
+runs in real Chromium against two local servers, a CRM and another site. The replacement of a
+frozen browser runs in real Chromium too: the test stops the one it started with a signal, and ends it
+itself, because Playwright would kill it only after 30 seconds. Also part of the suite is the
 driver's answer to the duplicate dialog, on a stand-in page: an interruption at the right moment, or
 a button that cannot be pressed, cannot be arranged on the demo. `pnpm check:live` runs
 the driver against the public demo instead, and `pnpm check:agent` runs typed conversations
