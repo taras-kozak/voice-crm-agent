@@ -66,8 +66,8 @@ const SOUND_ALIKES: readonly [RegExp, string][] = [
   [/\bde ?witt?\b/g, "do it"],
 ];
 
-/** "O.K." and "O K" are one word. */
-const SPELLED_OK = /\bo[. ]{1,2}k\b/g;
+/** "O.K.", "O K" and "O-K" are one word, as they are for the page (`request-words.ts`). */
+const SPELLED_OK = /\bo(?:\.\s?|[\s-])k\b/g;
 
 /** Lower-case words, without punctuation and apostrophes. */
 function wordsOf(text: string): string[] {

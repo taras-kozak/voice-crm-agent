@@ -199,14 +199,23 @@ export function firstLine(error: unknown): string {
   return (message.split("\n")[0] ?? message).slice(0, 200);
 }
 
+/** Waits for work that Playwright does without a limit of its own. */
+type WaitForBrowser = <T>(work: Promise<T>) => Promise<T>;
+
 /**
  * Logs into the demo as its administrator (the login form has the user preset and no
- * password) and reports ready only once the navigation bar links to Contacts.
+ * password) and reports ready only once the navigation bar links to Contacts. Opening and closing
+ * the page goes through `waitForBrowser`; each step of the login has the limit of the config. So a
+ * slow CRM is never taken for a browser that does not answer.
  */
-export async function openCrmSession(browser: Browser, config: Config): Promise<LoginResult> {
+export async function openCrmSession(
+  browser: Browser,
+  config: Config,
+  waitForBrowser: WaitForBrowser = (work) => work,
+): Promise<LoginResult> {
   let session: CrmSession;
   try {
-    session = await openContext(browser, config);
+    session = await waitForBrowser(openContext(browser, config));
   } catch (error) {
     return { ok: false, error: `Could not open a browser for the call (${firstLine(error)})` };
   }
@@ -222,7 +231,7 @@ export async function openCrmSession(browser: Browser, config: Config): Promise<
     await page.locator(NAVBAR_CONTACTS).first().waitFor({ state: "visible" });
     return { ok: true, session };
   } catch (error) {
-    await session.context.close().catch(() => undefined);
+    await waitForBrowser(session.context.close()).catch(() => undefined);
     return {
       ok: false,
       error: `The CRM demo is unreachable: could not ${step} (${firstLine(error)})`,

@@ -66,22 +66,34 @@ class FakeCrmCall implements CrmCall {
   private gate: FrameGate | undefined;
   /** How many frames the page confirmed. */
   acks = 0;
+  /** How often a frame was offered to the connection, taken or not. */
+  sendAttempts = 0;
   private lost: (() => void) | undefined;
   private crashed = false;
   private readonly contextClosed = hold();
   private readonly screenStart: Promise<void> | undefined;
+  private readonly closeAnswer: Promise<void> | undefined;
 
-  constructor(screenStart: Promise<void> | undefined) {
+  constructor({ screenStart, crmClose }: Pick<TestServerOptions, "screenStart" | "crmClose">) {
     this.screenStart = screenStart;
+    this.closeAnswer = crmClose;
   }
 
   async startScreen(send: SendFrame) {
     // The real gate decides which frames travel; only the source of frames is fake. As with
     // Chromium's screencast, frames can travel before the stream has finished starting.
-    const gate = new FrameGate(send);
+    const gate = new FrameGate((frame) => {
+      this.sendAttempts += 1;
+      return send(frame);
+    });
     this.gate = gate;
     this.screenRequested = true;
-    await this.screenStart;
+    // A page that is gone never starts the stream: closing its context ends the wait with an error.
+    const pageGone = this.contextClosed.wait.then(() => {
+      gate.stop();
+      throw new Error("The page was closed.");
+    });
+    await Promise.race([this.screenStart, pageGone]);
     this.screenStarted = true;
     return {
       ack: () => {
@@ -119,6 +131,7 @@ class FakeCrmCall implements CrmCall {
 
   async close(): Promise<void> {
     this.closed = true;
+    await this.closeAnswer;
     this.contextClosed.release();
   }
 }
@@ -218,6 +231,8 @@ export interface TestServerOptions {
   crmLogin?: Promise<void>;
   /** The screen stream starts only once this settles. */
   screenStart?: Promise<void>;
+  /** The browser closes a call's page only once this settles. */
+  crmClose?: Promise<void>;
   budgetSpent?: boolean;
   /** The limits per address, for a test that sets their time or their clock. */
   addressCalls?: AddressCalls;
@@ -518,7 +533,7 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
       if (options.crmUnreachable === true) {
         return { ok: false, error: "The CRM demo is unreachable." };
       }
-      const call = new FakeCrmCall(options.screenStart);
+      const call = new FakeCrmCall(options);
       crmCalls.push(call);
       return { ok: true, call };
     },

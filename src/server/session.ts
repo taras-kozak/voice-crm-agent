@@ -331,6 +331,10 @@ export class CallSession {
       const starting = this.start(message);
       this.starting = starting;
       starting.catch((error: unknown) => {
+        if (this.stopped()) {
+          // The call is over already. Its CRM page was closed or lost, which made the start fail.
+          return;
+        }
         this.deps.log("call_start_failed", { session: this.id, error: errorName(error) });
         this.refuse("error");
       });
@@ -697,20 +701,27 @@ export class CallSession {
       });
   }
 
-  /**
-   * Waits for a start that is still opening the browser, and for a save that was clicked, then
-   * closes what the call opened.
-   */
+  /** Closes what the call opened, once a save that was clicked has finished. */
   private async closeCall(saved: Promise<void>): Promise<void> {
-    await this.starting?.catch(() => undefined);
+    if (this.crm === undefined) {
+      // The start may still open a CRM page: wait for it, to close that page too.
+      await this.startSettled();
+    }
     await this.settled(saved);
-    const crm = this.crm;
-    const screen = this.screen;
+    // The CRM page goes before its stream. On a frozen page the stream never starts and never stops,
+    // and only closing the page ends those waits: waiting for the stream first could take for ever.
+    const crmPageClosed = this.crm?.close();
     this.crm = undefined;
+    // The stream may have started meanwhile: then it has to be stopped too.
+    await this.startSettled();
+    const screenStopped = this.screen?.stop();
     this.screen = undefined;
-    // Together: a crashed or frozen page never answers the stop, and only closing its context
-    // settles it. One after the other, such a call would keep its browser and its place.
-    await Promise.all([screen?.stop(), crm?.close()]);
+    await Promise.all([crmPageClosed, screenStopped]);
+  }
+
+  /** Waits until the start of the call is over, well or not. */
+  private async startSettled(): Promise<void> {
+    await this.starting?.catch(() => undefined);
   }
 
   private async closeAgent(): Promise<void> {
