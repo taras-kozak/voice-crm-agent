@@ -55,6 +55,15 @@ describe("unheardDetails", () => {
     expect(unheardDetails(EMAIL, inProgress([...said, "at gmail"]))).toEqual([]);
   });
 
+  it("takes an address from before the contact only once a cut-off one is given up", () => {
+    const earlier = ["anna.testenko@example.com"];
+
+    expect(unheardDetails(EMAIL, { current: ["No, anna@"], earlier })).toEqual(["email address"]);
+    expect(unheardDetails(EMAIL, { current: ["No, anna@", "Keep the old one"], earlier })).toEqual(
+      [],
+    );
+  });
+
   it.each([
     "At this point, add her email",
     "At another point, add her email",
@@ -132,12 +141,14 @@ describe("unheardDetails", () => {
     ["+1 555 0100", "plus one five five five oh one zero zero"],
     ["+1 555 0100", "1-555-0100"],
     ["555 0100", "Five five five oh one oh oh"],
+    ["555 0100", "Five five five oh one hundred"],
   ])("takes the number %j as given for the next contact by %j", (phoneNumber, said) => {
     expect(unheardDetails({ phoneNumber }, before([said]))).toEqual([]);
   });
 
   it.each([
     ["+1 555 0100", "555 0199"],
+    ["15550100", "anna15550100@example.com"],
     // Without a digit there is nothing to compare, even with the same word.
     ["unknown", "Her number is unknown, or 555 0100"],
   ])("does not take the number %j as given for the next contact by %j", (phoneNumber, said) => {
