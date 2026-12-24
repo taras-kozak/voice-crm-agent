@@ -14,6 +14,7 @@ import type { AgentContext, CallAgent, CreateAgent } from "../call-agent.ts";
 import { loadConfig, type Config } from "../config.ts";
 import type { CrmCall } from "../crm/call.ts";
 import { CallSlots, DailyBudget } from "../limits.ts";
+import { chosenModels } from "../llm/providers.ts";
 import type { Logger } from "../log.ts";
 import { messageText } from "../message-text.ts";
 import type { CheckKey, KeyCheck } from "../model-api.ts";
@@ -450,7 +451,7 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     maxConnections: options.maxConnections,
     log,
     checkKey,
-    transcribe: config.transcribeModel && (options.transcribe ?? (async () => "")),
+    transcribe: chosenModels(config).transcribe && (options.transcribe ?? (async () => "")),
     openCrm: async () => {
       await options.crmLogin;
       if (options.crmUnreachable === true) {

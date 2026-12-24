@@ -5,15 +5,15 @@ import { createContactAgent } from "./agent/agent.ts";
 import { ConfigError, loadConfig } from "./config.ts";
 import { crmOpener } from "./crm/call.ts";
 import { CallSlots, DailyBudget } from "./limits.ts";
-import { PROVIDERS } from "./llm/providers.ts";
+import { chosenModels } from "./llm/providers.ts";
 import { consoleLogger } from "./log.ts";
 import { createCallServer } from "./server.ts";
 
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
   const log = consoleLogger();
-  const { agentModel, transcribeModel } = config;
-  const provider = PROVIDERS[agentModel.provider];
+  const { agentModel } = config;
+  const { provider, modelFor, transcribe } = chosenModels(config);
   if (config.modelKeys[agentModel.provider] === undefined) {
     log("server_key_missing", {
       hint: `Every call needs the visitor's own ${provider.name} key. To give the server one, set ${provider.keyVariable} and restart the server.`,
@@ -27,15 +27,13 @@ async function main(): Promise<void> {
     slots: new CallSlots(config.maxConcurrentCalls),
     budget,
     checkKey: provider.checkKey(log),
-    transcribe:
-      transcribeModel && PROVIDERS[transcribeModel.provider].transcribe(transcribeModel.model),
+    transcribe,
     openCrm: crm.open,
     createAgent: createContactAgent({
       config,
       log,
       budget,
-      modelFor: (key) =>
-        provider.model(key, { model: agentModel.model, reasoning: config.agentReasoning }),
+      modelFor,
     }),
     publicDir: fileURLToPath(new URL("../../public/", import.meta.url)),
   });

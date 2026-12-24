@@ -6,7 +6,7 @@
 import { ConfigError, loadConfig } from "../src/server/config.ts";
 import { crmOpener } from "../src/server/crm/call.ts";
 import { EspoDriver } from "../src/server/crm/driver.ts";
-import { PROVIDERS } from "../src/server/llm/providers.ts";
+import { chosenModels } from "../src/server/llm/providers.ts";
 import { runAgentCheck } from "./agent-check/run.ts";
 
 /**
@@ -35,7 +35,7 @@ function stopOnSignal(): AbortSignal {
 async function main(): Promise<number> {
   const config = loadConfig(process.env);
   const { agentModel, agentReasoning } = config;
-  const provider = PROVIDERS[agentModel.provider];
+  const { provider, modelFor } = chosenModels(config);
   const key = config.modelKeys[agentModel.provider];
   if (key === undefined) {
     console.error(
@@ -74,8 +74,7 @@ async function main(): Promise<number> {
       checkKey,
       openCrm: crm.open,
       inspected: login.call.driver,
-      modelFor: (callKey) =>
-        provider.model(callKey, { model: agentModel.model, reasoning: agentReasoning }),
+      modelFor,
       keep: process.argv.includes("--keep"),
       signal,
       print: (line) => {

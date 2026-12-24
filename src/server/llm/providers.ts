@@ -1,6 +1,7 @@
 // The companies whose models the agent can run on. All that differs between them is behind one
 // entry here: the rest of the server knows a company by its id and asks this file for the rest.
 import type { Model } from "../agent/model.ts";
+import type { Config } from "../config.ts";
 import type { Logger } from "../log.ts";
 import type { CheckKey } from "../model-api.ts";
 import type { Transcribe } from "../transcriber.ts";
@@ -44,6 +45,30 @@ export const PROVIDER_IDS = Object.keys(PROVIDERS) as ProviderId[];
 export interface ModelName {
   provider: ProviderId;
   model: string;
+}
+
+interface ChosenModels {
+  /** The company of the agent's model. */
+  provider: Provider;
+  /** The agent's model on a call's key. */
+  modelFor: (key: string) => Model;
+  /** Undefined when the settings turn it off: no recording may leave the server then. */
+  transcribe: Transcribe | undefined;
+}
+
+/** What the settings choose, ready to use. */
+export function chosenModels({
+  agentModel,
+  agentReasoning,
+  transcribeModel,
+}: Pick<Config, "agentModel" | "agentReasoning" | "transcribeModel">): ChosenModels {
+  const provider: Provider = PROVIDERS[agentModel.provider];
+  return {
+    provider,
+    modelFor: (key) => provider.model(key, { model: agentModel.model, reasoning: agentReasoning }),
+    transcribe:
+      transcribeModel && PROVIDERS[transcribeModel.provider].transcribe(transcribeModel.model),
+  };
 }
 
 export function isProviderId(name: string): name is ProviderId {

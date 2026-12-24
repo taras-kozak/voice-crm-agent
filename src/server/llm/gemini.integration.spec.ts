@@ -547,7 +547,7 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
     it("then the request is tried again, and no copy is sent", async () => {
       const { url, requests } = await givenApi(
         answer,
-        // The new try is still silent when the copy would be due.
+        // Slow, so that a copy sent by mistake does not answer before the new try goes out.
         { chunks: [piece([{ text: "Hi" }], "STOP")], afterMs: 800 },
       );
 
@@ -835,6 +835,15 @@ describe("Given a reply that does not end", () => {
       const outcome = await outcomeOf(modelAt(url).request([QUESTION]).reply);
 
       expect(outcome).toEqual({ errorType: "UNAVAILABLE", status: 503 });
+    });
+  });
+
+  describe("when the API reports in the stream that the key's quota is spent", () => {
+    it("then the agent learns that it means the quota", async () => {
+      const error = { code: 429, status: "RESOURCE_EXHAUSTED" };
+      const { url } = await givenApi({ chunks: [started, { error }] });
+
+      await expect(modelAt(url).request([QUESTION]).reply).rejects.toMatchObject({ kind: "quota" });
     });
   });
 
