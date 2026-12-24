@@ -15,7 +15,7 @@ What a pull request needs before it is merged. CodeRabbit applies this file to e
 ## Tests
 
 - New behaviour and every fixed bug have a test that fails without the change. What the suite cannot
-  reach ([testing.md](testing.md) says what: the real CRM, the real model) is named in the
+  reach ([testing.md](testing.md) says what: the real CRM, the real model, real speech) is named in the
   description, with how it was checked.
 - Tests follow the same document: the outcome is asserted, not the structure, and only what
   lies outside the process is faked.
@@ -42,9 +42,10 @@ What a pull request needs before it is merged. CodeRabbit applies this file to e
 
 - A new or updated package has an exact version, at least 3 days old, from the registry. Its install
   scripts stay off unless the pull request says why they are needed.
-- The policy in `pnpm-workspace.yaml` is not loosened to make an install pass. The one exception is a
-  security update younger than 3 days: a `minimumReleaseAgeExclude` entry for that exact version, with
-  a comment, removed once the version is 3 days old.
+- The policy in `pnpm-workspace.yaml` is not loosened to make an install pass. Two exceptions: a
+  security update younger than 3 days gets a `minimumReleaseAgeExclude` entry for that exact version, with
+  a comment, removed once the version is 3 days old; a `trustPolicyExclude` entry has a
+  comment that names the maintainer's approval.
 
 ## Exceptions
 

@@ -36,8 +36,8 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
                     events   ──HTTPS──► Gemini API
 ```
 
-The page sends `start_call`, user text, interrupts, recognition activity, speech progress (`speech_done` per sentence: complete, or cut off with the spoken part) and frame acknowledgements; the server sends JPEG frames (binary), sentences to speak (each with an id), transcript events and call state (JSON). Every incoming message is parsed with a zod schema. The browser for a call starts on `start_call`, not on connect, so an idle or hostile connection costs no Chromium and no login on the demo.
-Alternative: WebRTC for media. Rejected: there is no audio on the server, and one WebSocket carries frames and events with less moving parts.
+The page sends `start_call`, user text, interrupts, recognition activity, speech progress (`speech_done` per sentence: complete, or cut off with the spoken part), frame acknowledgements, and short recordings of the user's speech (binary) with `transcribe`; the server sends JPEG frames (binary), sentences to speak (each with an id), transcript events, the written-down speech and call state (JSON). Every incoming JSON message is parsed with a zod schema. The browser for a call starts on `start_call`, not on connect, so an idle or hostile connection costs no Chromium and no login on the demo.
+Alternative: WebRTC for media. Rejected: the server gets the user's speech only as short recordings to be written down, and one WebSocket carries frames and events with less moving parts.
 
 ### Screen: CDP screencast, not screenshots
 

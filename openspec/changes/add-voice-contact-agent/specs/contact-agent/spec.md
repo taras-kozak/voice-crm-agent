@@ -23,7 +23,7 @@ The agent SHALL ask the user when a detail it needs is missing or ambiguous (an 
 
 ### Requirement: Accurate account of what was done
 
-When the user asks what the agent did, or after a save, the agent SHALL describe only actions whose `tool_result` reported success, using the values the driver read back. The server itself tells the user that the contact is saved ("Interruption before and after Save"), so the agent SHALL NOT repeat it when the `tool_result` says they were told. After a save the agent SHALL name every field whose stored value differs from the value the form held.
+When the user asks what the agent did, or after a save, the agent SHALL describe only actions whose `tool_result` reported success, using the values the driver read back. The server itself tells the user that the contact is saved ("Interruption before and after Save"), so the agent SHALL NOT repeat it when the `tool_result` says they were told, unless a later note says that they may not know; otherwise the agent SHALL tell them. After a save the agent SHALL name every field whose stored value differs from the value the form held.
 
 #### Scenario: After a save
 
