@@ -258,7 +258,8 @@ watches for new security releases of Node either. All of that is left to whoever
 | `pnpm build:client` | Bundles the page                                                                                                          |
 
 The integration tests drive the server through a real WebSocket and the built page in Chromium,
-the way their real callers do. [docs/testing.md](docs/testing.md) says how tests are chosen here.
+the way their real callers do. [docs/testing.md](docs/testing.md) says how tests are chosen here, and
+[docs/definition-of-done.md](docs/definition-of-done.md) what a pull request needs before it is merged.
 
 ## Deploying
 
