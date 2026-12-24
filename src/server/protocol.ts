@@ -32,7 +32,7 @@ const clientMessageSchema = z.discriminatedUnion("type", [
      * they were heard when the agent had been silent for a while.
      */
     notEcho: z.boolean().optional(),
-    /** How many of the call's messages the page had when the user said it (`resume.ts`). */
+    /** How many of the call's messages the page had when the user began to say it (`resume.ts`). */
     received: z.int().min(0).optional(),
   }),
   /** The user started talking over the agent; `spoken` is the part of the sentence they heard. */

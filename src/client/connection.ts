@@ -68,11 +68,7 @@ export class CallConnection {
 
   /** While the page returns to the call, the message is kept and sent after that. */
   send(message: ClientMessage): void {
-    // Words must not count as an answer to what the user had not seen yet. Spoken ones bring the
-    // count from when the user began to say them.
-    const text = JSON.stringify(
-      message.type === "user_text" ? { received: this.received, ...message } : message,
-    );
+    const text = JSON.stringify(message);
     if (this.secret !== undefined && isCounted(message.type)) {
       this.sent.push(text);
     }
