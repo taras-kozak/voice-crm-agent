@@ -1,0 +1,41 @@
+## ADDED Requirements
+
+### Requirement: The demo is deployed only from a checked main
+
+The deploy SHALL run the same checks on the commit it is about to send, and SHALL NOT start when one of them fails. This holds for a push to `main` and for a deploy started by hand.
+
+#### Scenario: Two pull requests that pass alone and fail together
+
+- **WHEN** both are merged and a test fails on the resulting `main`
+- **THEN** nothing is sent to the machine, and the demo stays on the version it had
+
+## MODIFIED Requirements
+
+### Requirement: Pull requests run the checks
+
+A GitHub Actions workflow SHALL run on every pull request that is not a draft, whatever branch it targets (opened, synchronized, reopened, marked ready for review) and on manual dispatch. It SHALL install with the frozen lockfile, install the Chromium build that the locked `playwright` version expects, let Chromium's sandbox start on the runner, and run `format:check`, `lint`, `deps:check`, `typecheck`, `build:client` and `test`. The tests SHALL run in parts, side by side with the other checks. One last job named `checks` SHALL pass only when every other job passed: it is the check that a merge into `main` requires.
+
+#### Scenario: A ready pull request with a lint warning
+
+- **WHEN** a non-draft pull request contains a lint warning
+- **THEN** the workflow fails on the lint step
+
+#### Scenario: A failing test
+
+- **WHEN** a test fails
+- **THEN** the `checks` job fails, the other parts still run to their end, and the report of the failed part can be downloaded from the run
+
+#### Scenario: The page does not build
+
+- **WHEN** `build:client` fails
+- **THEN** the `checks` job fails, whatever the tests say
+
+#### Scenario: A stacked pull request
+
+- **WHEN** a pull request targets a feature branch and its branch contains the workflow
+- **THEN** the checks run on it as they do on a pull request into `main`
+
+#### Scenario: A draft pull request
+
+- **WHEN** a pull request is still a draft
+- **THEN** every job is skipped until it is marked ready for review

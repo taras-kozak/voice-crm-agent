@@ -1,5 +1,7 @@
 # Runs the repository's checks on every pull request that is not a draft, whatever branch it
-# targets: a stacked pull request is checked before the one below it is merged.
+# targets: a stacked pull request is checked before the one below it is merged. The deploy calls
+# this workflow too, so what reaches `main` is checked once more before it goes to the demo: two
+# pull requests can each be fine alone and not fit together.
 #
 # It needs no secrets. The checks that talk to the real CRM or the real model stay out of it:
 # they are separate scripts, run by hand.
@@ -8,35 +10,29 @@ name: Checks
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: checks-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # The event is in the name, so a run by hand and a deploy's never wait for each other.
+  group: checks-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  checks:
+  static:
+    name: Format, lint, types, build
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # No version here: it comes from `packageManager` in package.json.
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
 
       - name: Check formatting
         run: pnpm format:check
@@ -50,9 +46,40 @@ jobs:
       - name: Check types
         run: pnpm typecheck
 
-      # The page tests drive the built page in Chromium.
+      - name: Build
+        run: pnpm build:client
+
+  test:
+    name: Tests ${{ matrix.shard }}/3
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      # One failing part does not hide what the others would say.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      # The page tests drive the built page in Chromium. The lockfile names the Playwright version,
+      # and that version names the browser build, so another lockfile gets another cache.
+      - name: Restore Chromium
+        id: chromium
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      # Without `--with-deps`: the runner's image has the libraries Chromium needs. What that option
+      # added here was fonts and package updates, and it took most of the step's time.
       - name: Install Chromium
-        run: pnpm exec playwright install --with-deps chromium
+        if: steps.chromium.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install chromium
 
       # Ubuntu 24.04 forbids the user namespaces that Chromium's sandbox is made of. The runner is
       # thrown away after the job, so the limit is lifted here and the sandbox stays on in the code.
@@ -60,9 +87,32 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Test
-        run: pnpm test
+        timeout-minutes: 5
+        run: >-
+          pnpm test --shard=${{ matrix.shard }}/3
+          --reporter=default --reporter=junit --outputFile.junit=test-results/junit.xml
 
-      # Last, so it runs only when every check passed. A branch from before the call page has no
-      # `build:client` script: there is nothing to build there, and the step passes.
-      - name: Build
-        run: pnpm run --if-present build:client
+      - name: Keep the report of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-report-${{ matrix.shard }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The one check that a merge into `main` waits for, so its name must not change.
+  checks:
+    needs: [static, test]
+    # Also after a failed or cancelled job: a job that is skipped counts as passed.
+    if: ${{ always() && !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require every job to have passed
+        env:
+          STATIC: ${{ needs.static.result }}
+          TEST: ${{ needs.test.result }}
+        run: |
+          echo "static: $STATIC, test: $TEST"
+          [ "$STATIC" = success ] && [ "$TEST" = success ]

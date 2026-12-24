@@ -265,6 +265,11 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   day or two, and other people will clone and run this project. [README][readme-versions]
 - **CI on every pull request except drafts, with pinned actions.** Without it a failing test could be merged unseen. A filter
   for `main` would miss pull requests that stand on each other. [Plan][ci]
+- **The checks run again on `main`, before the deploy.** Two pull requests can each be green and break a test together: on
+  24 December two green ones failed once the newest `main` was merged into them. Rejected: making every pull request take in the newest `main`
+  before it may be merged, which repeats the whole wait for each one. [Plan][faster-checks]
+- **Four jobs side by side, not one.** One job was right while the repository was private and each started minute was
+  counted. It is public now, minutes are free, and the wait is what costs. [Plan][faster-checks]
 - **Dependabot, not Renovate.** It is built into GitHub; Renovate needs an app to be installed. [Plan][ci]
 - **Planned, not built: git hooks with husky and commitlint.** No hook before a commit, to keep commits fast.
   Rejected: lefthook and simple-git-hooks, which gain nothing here. [Plan][setup]
@@ -326,6 +331,7 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [server-key]: ../openspec/changes/archive/2026-12-23-server-gemini-key/design.md
 [wait]: ../openspec/changes/archive/2026-12-23-wait-for-the-user/design.md
 [bound-use]: ../openspec/changes/archive/2026-12-24-bound-use/design.md
+[faster-checks]: ../openspec/changes/archive/2026-12-24-faster-checks/proposal.md
 [heard-and-said]: ../openspec/changes/archive/2026-12-24-heard-and-said/design.md
 [address-limit]: ../openspec/changes/archive/2026-12-24-limit-each-address/design.md
 [open-demo]: ../openspec/changes/archive/2026-12-24-open-demo/design.md

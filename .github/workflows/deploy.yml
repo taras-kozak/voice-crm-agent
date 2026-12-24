@@ -1,6 +1,6 @@
-# Deploys the demo to its machine on every push to main: sends the sources and the server's
-# .env over SSH, lets the machine build and start the containers, then asks the public health
-# address whether the server answers.
+# Deploys the demo to its machine on every push to main, once the checks have passed on what was
+# pushed: sends the sources and the server's .env over SSH, lets the machine build and start the
+# containers, then asks the public health address whether the server answers.
 #
 # Everything it needs is in the `demo` environment, which only the main branch may deploy to
 # (docs/deploy.md says how to fill it):
@@ -30,7 +30,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  checks:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/checks.yml
+
   deploy:
+    needs: checks
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment: demo
