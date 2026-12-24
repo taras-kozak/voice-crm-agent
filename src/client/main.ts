@@ -20,6 +20,7 @@ import {
   MICROPHONE,
   NO_ANSWER,
   NOT_SECURE,
+  RECONNECTING,
   REFUSALS,
 } from "./messages.ts";
 import { canRecord, Recorder } from "./recorder.ts";
@@ -72,6 +73,8 @@ let inCall = false;
 /** The server routes the page's text and interrupts: from `call_open` until `call_ending`. */
 let listening = false;
 let keyPanelOpen = false;
+/** Speech recognition gave up while the network was away: it starts again when the call is back. */
+let microphoneWaits = false;
 
 function setStatus(text: string): void {
   ui.status.textContent = text;
@@ -149,7 +152,9 @@ const voice = new VoiceInput({
   listening: () => listening,
   interrupt,
   send,
-  recordedText: (from, beforeSending) => transcription?.textSince(from, beforeSending),
+  // Without a connection the browser's own words are used at once.
+  recordedText: (from, beforeSending) =>
+    connection?.returning === true ? undefined : transcription?.textSince(from, beforeSending),
   recording: () => transcription !== undefined && recorder.recording,
   lastSound: () => (transcription === undefined ? undefined : recorder.lastSound),
   hearsOnlyUser: () => recorder.hearsOnlyUser,
@@ -173,6 +178,7 @@ const listener =
           },
           failed: (reason) => {
             recorder.stop();
+            microphoneWaits = reason === "failing" && connection?.returning === true;
             showMicrophone(reason);
           },
           listening: () => {
@@ -236,6 +242,7 @@ function leaveCall(note: string | undefined, by: "user" | "server" = "server"): 
   const wasInCall = inCall;
   inCall = false;
   listening = false;
+  microphoneWaits = false;
   speaker.cancel();
   stopListening();
   voice.reset();
@@ -419,6 +426,7 @@ function startCall(): void {
   markKeyInvalid(false);
   setStatus("Connecting…");
   let answered = false;
+  let statusBefore = "";
   // Events of an earlier call's socket can still arrive while the next call opens: each
   // handler acts only while its own connection is the current one.
   const own: CallConnection = new CallConnection(
@@ -439,6 +447,24 @@ function startCall(): void {
           frames.show(jpeg, () => {
             send({ type: "frame_ack" });
           });
+        }
+      },
+      lost: () => {
+        if (connection === own) {
+          statusBefore = ui.status.textContent;
+          setStatus(RECONNECTING);
+          // Speech on its way to the server did not all arrive: the browser's own words are used.
+          transcription?.reset();
+        }
+      },
+      returned: () => {
+        if (connection !== own) {
+          return;
+        }
+        setStatus(statusBefore);
+        if (microphoneWaits && listening) {
+          microphoneWaits = false;
+          startListening();
         }
       },
       closed: () => {

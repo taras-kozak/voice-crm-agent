@@ -68,6 +68,12 @@ export class Transcriber {
     this.bytes += chunk.length;
   }
 
+  /** The connection was cut: what is here of an utterance lacks its end. */
+  dropAudio(): void {
+    this.pcm = undefined;
+    this.bytes = 0;
+  }
+
   /** The utterance is complete: its text is answered under this id. */
   finish(id: string): void {
     const pcm = this.pcm?.subarray(0, this.bytes);

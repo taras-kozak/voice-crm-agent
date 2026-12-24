@@ -5,6 +5,8 @@ import type { Page } from "playwright";
 export interface ScreenStream {
   /** The page shows the last frame: the next one may be sent. */
   ack(): void;
+  /** The page is on a new connection: it gets the newest frame again. */
+  refresh(): void;
   stop(): Promise<void>;
 }
 
@@ -25,6 +27,8 @@ export class FrameGate {
   private readonly send: SendFrame;
   private waitingForAck = false;
   private held: Buffer | undefined;
+  /** The last frame sent. It may not have arrived when the connection was cut. */
+  private last: Buffer | undefined;
   private retry: NodeJS.Timeout | undefined;
   private stopped = false;
 
@@ -46,9 +50,15 @@ export class FrameGate {
     this.sendHeld();
   }
 
+  refresh(): void {
+    this.held ??= this.last;
+    this.ack();
+  }
+
   stop(): void {
     this.stopped = true;
     this.held = undefined;
+    this.last = undefined;
     clearTimeout(this.retry);
   }
 
@@ -58,6 +68,7 @@ export class FrameGate {
     }
     clearTimeout(this.retry);
     if (this.send(this.held)) {
+      this.last = this.held;
       this.held = undefined;
       this.waitingForAck = true;
       return;
@@ -91,6 +102,9 @@ export async function startScreencast(page: Page, send: SendFrame): Promise<Scre
   return {
     ack: () => {
       gate.ack();
+    },
+    refresh: () => {
+      gate.refresh();
     },
     stop: async () => {
       gate.stop();

@@ -485,8 +485,10 @@ class ContactAgent implements CallAgent {
     await this.speech.ended(this.timing.goodbyeMs, undefined, sentence);
   }
 
-  close(): void {
+  async close(): Promise<void> {
     this.stop();
+    // `save` logs the outcome before this goes on: it waits for the same promise since earlier.
+    await this.saving;
   }
 
   private isEnded(): boolean {
@@ -1344,6 +1346,11 @@ class ContactAgent implements CallAgent {
     } else if (outcome.reason === "duplicate") {
       const told = await this.askAboutSimilar(outcome.existing ?? [], signal);
       return describeSave(outcome, { told });
+    } else {
+      this.deps.log("save_failed", {
+        session: this.context.sessionId,
+        reason: outcome.reason,
+      });
     }
     // Set only while an action runs on after the call went on without its result.
     return describeSave(outcome, { late: this.stalledTools !== undefined });

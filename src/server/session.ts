@@ -1,9 +1,10 @@
-// One call: one WebSocket connection, one browser context, one agent. Nothing that costs
-// anything (a browser, a login on the demo, a request to the model) starts before the page
-// sent `start_call` and passed the checks.
-import { randomUUID } from "node:crypto";
+// One call: one browser context, one agent, and one WebSocket connection at a time. Nothing that
+// costs anything (a browser, a login on the demo, a request to the model) starts before the page
+// sent `start_call` and passed the checks. When the connection is cut, the call is kept for a while
+// and goes on over the connection the page returns on (`resume.ts`).
+import { randomBytes, randomUUID } from "node:crypto";
 
-import type { RawData, WebSocket } from "ws";
+import { WebSocket, type RawData } from "ws";
 
 import type { CallAgent, CreateAgent } from "./call-agent.ts";
 import type { Config } from "./config.ts";
@@ -18,6 +19,7 @@ import {
   type EndReason,
   type ServerMessage,
 } from "./protocol.ts";
+import { CUT_CODE, isCounted, RESUME_MS, RETURNING_CODE } from "./resume.ts";
 import type { ScreenStream } from "./screencast.ts";
 import { Transcriber, type Transcribe } from "./transcriber.ts";
 
@@ -29,6 +31,13 @@ const GOODBYE_TIMEOUT_MS = 12_000;
 const CLOSE_TIMEOUT_MS = 5_000;
 /** The page is pinged this often; a connection that misses one pong is closed. */
 const HEARTBEAT_MS = 20_000;
+/** How long a clicked save may take to report before the browser under it is closed anyway. */
+const CLICKED_SAVE_MS = 15_000;
+/**
+ * Messages kept for a page that may return. Only a page that asks for answers without end gets this
+ * many; its call can then no longer be resumed.
+ */
+const MAX_KEPT_MESSAGES = 5_000;
 /**
  * No frame is sent while this much is still waiting in the socket. A page that confirms frames
  * it has not received would otherwise make them pile up in the server's memory.
@@ -61,6 +70,8 @@ export interface SessionDeps {
   heartbeatMs?: number;
   goodbyeTimeoutMs?: number;
   closeTimeoutMs?: number;
+  resumeMs?: number;
+  clickedSaveMs?: number;
 }
 
 type Refusal = Extract<
@@ -69,22 +80,37 @@ type Refusal = Extract<
 >;
 
 type StartCall = Extract<ClientMessage, { type: "start_call" }>;
+type ResumeCall = Extract<ClientMessage, { type: "resume_call" }>;
+
+/** The calls a page can return to, under the secret each page was given. */
+export type KeptCalls = Map<string, CallSession>;
 
 /** The messages an open call passes to its agent. */
-type CallMessage = Exclude<ClientMessage, { type: "start_call" | "end_call" | "frame_ack" }>;
+type CallMessage = Exclude<
+  ClientMessage,
+  { type: "start_call" | "resume_call" | "ping" | "end_call" | "frame_ack" }
+>;
 
 function errorName(error: unknown): string {
   return error instanceof Error ? error.name : "unknown";
 }
 
 export class CallSession {
-  /** Settles once the connection is gone and everything the call opened is closed. */
+  /** Settles once the call is over and everything it opened is closed. */
   readonly ended: Promise<void>;
   private markEnded: () => void = () => undefined;
   private readonly id = randomUUID().slice(0, 8);
-  private readonly socket: WebSocket;
+  /** Undefined while the call waits for its page to return. */
+  private socket: WebSocket | undefined;
   private readonly deps: SessionDeps;
-  /** Cancels the session's requests (the key check) once the connection is gone. */
+  private readonly calls: KeptCalls;
+  /** Gives the call back to its page. Never logged: whoever has it gets the call. */
+  private secret: string | undefined;
+  /** What was sent to the page in this call, to repeat what a cut connection lost. */
+  private readonly sent: string[] = [];
+  /** How many messages of the page arrived in this call. */
+  private received = 0;
+  /** Cancels the session's requests (the key check) once the call is over. */
   private readonly closing = new AbortController();
   private state: "waiting" | "starting" | "open" | "ending" | "closed" = "waiting";
   /** The running `start`: what it opens is closed only once it has settled. */
@@ -101,52 +127,133 @@ export class CallSession {
   private durationTimer: NodeJS.Timeout | undefined;
   private heartbeat: NodeJS.Timeout | undefined;
   private closeTimer: NodeJS.Timeout | undefined;
+  private returnTimer: NodeJS.Timeout | undefined;
   private answeredPing = true;
 
-  constructor(socket: WebSocket, deps: SessionDeps) {
+  constructor(socket: WebSocket, deps: SessionDeps, calls: KeptCalls) {
     this.ended = new Promise((resolve) => {
       this.markEnded = resolve;
     });
-    this.socket = socket;
     this.deps = deps;
+    this.calls = calls;
+    this.connect(socket);
     this.startTimer = setTimeout(() => {
       deps.log("connection_closed_without_call", { session: this.id, reason: "timeout" });
       this.closeSocket(POLICY_VIOLATION, "no start_call");
     }, deps.startCallTimeoutMs ?? START_CALL_TIMEOUT_MS);
+  }
+
+  /** Ends the call now, without keeping it for its page: the server stops. */
+  stop(): void {
+    this.forgetSecret();
+    if (this.socket === undefined) {
+      this.dispose();
+    } else {
+      this.socket.terminate();
+    }
+  }
+
+  /**
+   * Makes this the call's connection. The listeners stay on the socket, so each acts only while its
+   * socket is the current one: a call can move to another, and a socket to another call.
+   */
+  private connect(socket: WebSocket): void {
+    this.socket = socket;
+    this.answeredPing = true;
+    clearInterval(this.heartbeat);
     // A connection whose peer vanished without closing it (a dropped network) is found here,
     // instead of holding its browser until the idle limit.
     this.heartbeat = setInterval(() => {
-      this.checkHeartbeat();
-    }, deps.heartbeatMs ?? HEARTBEAT_MS);
+      this.checkHeartbeat(socket);
+    }, this.deps.heartbeatMs ?? HEARTBEAT_MS);
     socket.on("pong", () => {
-      this.answeredPing = true;
+      if (this.socket === socket) {
+        this.answeredPing = true;
+      }
     });
     socket.on("message", (data, isBinary) => {
-      this.onMessage(data, isBinary);
+      if (this.socket === socket) {
+        this.onMessage(data, isBinary);
+      }
     });
-    socket.on("close", () => {
-      this.onClose();
+    socket.on("close", (code) => {
+      if (this.socket === socket) {
+        this.onClose(code);
+      }
     });
     // An oversized frame ends the connection here; "close" follows and does the cleanup.
     socket.on("error", (error) => {
-      deps.log("socket_error", { session: this.id, error: error.name });
+      if (this.socket === socket) {
+        this.deps.log("socket_error", { session: this.id, error: error.name });
+      }
     });
   }
 
-  private checkHeartbeat(): void {
+  private checkHeartbeat(socket: WebSocket): void {
     if (!this.answeredPing) {
       this.deps.log("connection_lost", { session: this.id });
-      this.socket.terminate();
+      socket.terminate();
       return;
     }
     this.answeredPing = false;
-    this.socket.ping();
+    socket.ping();
+  }
+
+  /** Gives this connection to the call the page returns to. This session has then done its part. */
+  private handOver({ call, received }: ResumeCall): void {
+    const kept = this.calls.get(call);
+    const socket = this.socket;
+    if (socket === undefined || kept === undefined || received > kept.sent.length) {
+      this.deps.log("resume_refused", { session: this.id });
+      this.send({ type: "call_gone" });
+      this.closeSocket(POLICY_VIOLATION, "no such call");
+      return;
+    }
+    this.state = "closed";
+    this.socket = undefined;
+    this.clearTimers();
+    clearInterval(this.heartbeat);
+    kept.resume(socket, received);
+    this.markEnded();
+  }
+
+  /**
+   * The page is back: the call goes on over this connection, from where the page's messages end.
+   * Called by the session this connection came to.
+   */
+  resume(socket: WebSocket, received: number): void {
+    const old = this.socket;
+    clearTimeout(this.returnTimer);
+    this.connect(socket);
+    // The server may not have noticed yet that this one is dead.
+    old?.terminate();
+    this.transcriber?.dropAudio();
+    this.deps.log("call_resumed", {
+      session: this.id,
+      repeated: this.sent.length - received,
+    });
+    this.send({ type: "call_resumed", received: this.received });
+    for (const text of this.sent.slice(received)) {
+      this.transmit(text);
+    }
+    this.screen?.refresh();
+  }
+
+  /** From here no page can return to the call. */
+  private forgetSecret(): void {
+    if (this.secret !== undefined) {
+      this.calls.delete(this.secret);
+    }
+  }
+
+  private isKept(): boolean {
+    return this.secret !== undefined && this.calls.has(this.secret);
   }
 
   private onMessage(data: RawData, isBinary: boolean): void {
     // `ws` still delivers messages while the closing handshake runs: a `start_call` in that
     // window would open a browser for a connection the server has already given up.
-    if (this.socket.readyState !== this.socket.OPEN) {
+    if (this.socket?.readyState !== WebSocket.OPEN) {
       return;
     }
     if (isBinary && this.state === "open") {
@@ -156,6 +263,10 @@ export class CallSession {
     const parsed = isBinary
       ? ({ ok: false, type: "binary" } as const)
       : parseClientMessage(messageText(data));
+    if (!isBinary && this.secret !== undefined) {
+      // Also one that does not parse: the page counted it when it sent it.
+      this.received += isCounted(parsed.ok ? parsed.message.type : parsed.type) ? 1 : 0;
+    }
     if (this.state === "waiting") {
       this.onFirstMessage(parsed.ok ? parsed.message : undefined, parsed.ok ? "" : parsed.type);
       return;
@@ -167,7 +278,7 @@ export class CallSession {
     this.dispatch(parsed.message);
   }
 
-  /** Only `start_call` may come first: anything else closes the connection. */
+  /** Only `start_call` or `resume_call` may come first: anything else closes the connection. */
   private onFirstMessage(message: ClientMessage | undefined, invalidType: string): void {
     if (message?.type === "start_call") {
       const starting = this.start(message);
@@ -176,6 +287,10 @@ export class CallSession {
         this.deps.log("call_start_failed", { session: this.id, error: errorName(error) });
         this.refuse("error");
       });
+      return;
+    }
+    if (message?.type === "resume_call") {
+      this.handOver(message);
       return;
     }
     this.deps.log("connection_closed_without_call", {
@@ -187,8 +302,12 @@ export class CallSession {
   }
 
   private dispatch(message: ClientMessage): void {
-    if (message.type === "start_call") {
+    if (message.type === "start_call" || message.type === "resume_call") {
       // One call per connection.
+      return;
+    }
+    if (message.type === "ping") {
+      this.send({ type: "pong" });
       return;
     }
     if (message.type === "end_call") {
@@ -285,7 +404,9 @@ export class CallSession {
       this.refuse(refusal);
       return;
     }
-    this.send({ type: "call_started" });
+    this.secret = randomBytes(24).toString("base64url");
+    this.calls.set(this.secret, this);
+    this.send({ type: "call_started", resume: this.secret });
     log("call_started", {
       session: this.id,
       credential: onVisitorKey ? "visitor" : "server",
@@ -447,27 +568,50 @@ export class CallSession {
    * that never answers the close may not hold them: it is cut off.
    */
   private closeSocket(code: number, reason: string): void {
-    this.socket.close(code, reason);
+    this.forgetSecret();
+    const { socket } = this;
+    if (socket === undefined) {
+      // The call ended while it waited for its page.
+      this.dispose();
+      return;
+    }
+    socket.close(code, reason);
     clearTimeout(this.closeTimer);
     this.closeTimer = setTimeout(() => {
-      this.socket.terminate();
+      socket.terminate();
     }, this.deps.closeTimeoutMs ?? CLOSE_TIMEOUT_MS);
   }
 
-  private onClose(): void {
+  /** A cut connection leaves the call waiting for its page; any other end is the end of the call. */
+  private onClose(code: number): void {
+    this.socket = undefined;
+    clearInterval(this.heartbeat);
+    clearTimeout(this.closeTimer);
+    this.deps.log("connection_closed", { session: this.id });
+    if (!this.isKept() || (code !== CUT_CODE && code !== RETURNING_CODE)) {
+      this.dispose();
+      return;
+    }
+    this.deps.log("call_kept", { session: this.id });
+    this.returnTimer = setTimeout(() => {
+      this.deps.log("page_did_not_return", { session: this.id });
+      this.dispose();
+    }, this.deps.resumeMs ?? RESUME_MS);
+  }
+
+  /** The call is over: closes everything it opened. */
+  private dispose(): void {
     if (this.state === "closed") {
       return;
     }
     this.state = "closed";
+    this.forgetSecret();
     this.clearTimers();
-    clearInterval(this.heartbeat);
-    clearTimeout(this.closeTimer);
-    this.deps.log("connection_closed", { session: this.id });
     this.closing.abort();
     this.transcriber?.close();
     // Aborts a running action at once; the browser context under it closes in `closeCall`.
-    this.closeAgent();
-    this.closeCall()
+    const saved = this.closeAgent();
+    this.closeCall(saved)
       .catch(() => undefined)
       .finally(() => {
         // Only now: until the browser is closed, the place under the cap is still taken.
@@ -478,9 +622,13 @@ export class CallSession {
       });
   }
 
-  /** Waits for a start that is still opening the browser, then closes what it opened. */
-  private async closeCall(): Promise<void> {
+  /**
+   * Waits for a start that is still opening the browser, and for a save that was clicked, then
+   * closes what the call opened.
+   */
+  private async closeCall(saved: Promise<void>): Promise<void> {
     await this.starting?.catch(() => undefined);
+    await this.settled(saved);
     const crm = this.crm;
     const screen = this.screen;
     this.crm = undefined;
@@ -490,13 +638,24 @@ export class CallSession {
     await Promise.all([screen?.stop(), crm?.close()]);
   }
 
-  private closeAgent(): void {
+  private async closeAgent(): Promise<void> {
+    const agent = this.agent;
+    this.agent = undefined;
     try {
-      this.agent?.close();
+      await agent?.close();
     } catch (error) {
       this.deps.log("agent_failed", { session: this.id, error: errorName(error) });
     }
-    this.agent = undefined;
+  }
+
+  /** Waits for a clicked save, but not for longer than one can take. */
+  private async settled(saved: Promise<void>): Promise<void> {
+    let timeout: NodeJS.Timeout | undefined;
+    const limit = new Promise<void>((resolve) => {
+      timeout = setTimeout(resolve, this.deps.clickedSaveMs ?? CLICKED_SAVE_MS);
+    });
+    await Promise.race([saved, limit]);
+    clearTimeout(timeout);
   }
 
   private armIdleTimer(): void {
@@ -510,28 +669,39 @@ export class CallSession {
     clearTimeout(this.startTimer);
     clearTimeout(this.idleTimer);
     clearTimeout(this.durationTimer);
+    clearTimeout(this.returnTimer);
   }
 
   private send(message: ServerMessage): void {
-    if (this.socket.readyState !== this.socket.OPEN) {
+    const text = JSON.stringify(message);
+    if (this.isKept() && isCounted(message.type)) {
+      this.sent.push(text);
+      if (this.sent.length > MAX_KEPT_MESSAGES) {
+        this.forgetSecret();
+      }
+    }
+    this.transmit(text);
+  }
+
+  private transmit(text: string): void {
+    const { socket } = this;
+    if (socket?.readyState !== WebSocket.OPEN) {
       return;
     }
-    if (this.socket.bufferedAmount > MAX_BUFFERED_BYTES) {
+    if (socket.bufferedAmount > MAX_BUFFERED_BYTES) {
       this.deps.log("page_too_slow", { session: this.id });
-      this.socket.terminate();
+      socket.terminate();
       return;
     }
-    this.socket.send(JSON.stringify(message));
+    socket.send(text);
   }
 
   private sendFrame(frame: Buffer): boolean {
-    if (
-      this.socket.readyState !== this.socket.OPEN ||
-      this.socket.bufferedAmount > MAX_BUFFERED_FRAME_BYTES
-    ) {
+    const { socket } = this;
+    if (socket?.readyState !== WebSocket.OPEN || socket.bufferedAmount > MAX_BUFFERED_FRAME_BYTES) {
       return false;
     }
-    this.socket.send(frame, { binary: true });
+    socket.send(frame, { binary: true });
     return true;
   }
 }

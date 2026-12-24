@@ -37,8 +37,11 @@ export interface CallAgent {
    * is a limit, and resolves once that was spoken.
    */
   end(reason: EndReason): Promise<void>;
-  /** The connection is gone: stop at once, speak nothing. */
-  close(): void;
+  /**
+   * The call is over: stop at once, speak nothing. Resolves once a save that was already clicked
+   * has reported how it ended.
+   */
+  close(): Promise<void>;
 }
 
 export type CreateAgent = (context: AgentContext) => CallAgent;

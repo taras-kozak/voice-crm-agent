@@ -87,6 +87,9 @@ class FakeCrmCall implements CrmCall {
         this.acks += 1;
         gate.ack();
       },
+      refresh: () => {
+        gate.refresh();
+      },
       stop: async () => {
         gate.stop();
         this.screenStopped = true;
@@ -187,7 +190,7 @@ class RecordingAgent implements CallAgent {
     await spoken;
   }
 
-  close(): void {
+  async close(): Promise<void> {
     this.closed = true;
   }
 }

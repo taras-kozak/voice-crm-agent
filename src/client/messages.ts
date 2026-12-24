@@ -34,6 +34,10 @@ export const ENDINGS: Record<EndReason, string> = {
 
 export const CONNECTION_LOST = "The connection to the server was lost.";
 
+/** While the page tries to return to the call. */
+export const RECONNECTING =
+  "The connection was lost. Reconnecting… The call goes on when it is back.";
+
 export const NO_ANSWER =
   "The server did not answer, so the call could not start. Please try again in a moment.";
 
