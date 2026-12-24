@@ -125,7 +125,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   list_accounts:
     "List the names of the accounts in the CRM. Use it when select_account finds nothing for a name the user said.",
   read_back:
-    "Read the form's current values aloud to the user. The server builds the sentence from the form, then asks the user whether to save, so add nothing after it. Call it when the user has nothing more to add and has not asked for the save yet. When they already heard the form as it is now, only the question is asked.",
+    "Read the form's current values aloud to the user. The server builds the sentence from the form, then asks the user whether to save, so add nothing after it. Call it when the user has nothing more to add, has not asked for the save yet and has no question that you did not answer. When they already heard the form as it is now, only the question is asked.",
   save_contact:
     "Save the new contact. Call it as soon as the user's latest message, in any words, agrees to the contact on the form or asks for it. Not when that message refuses, corrects, asks or answers something else. When the CRM has a similar contact, the first call tells the user and asks them whether to create this one; the next call creates it. The result holds the stored record.",
   cancel_form: "Leave the new contact form without saving.",

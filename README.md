@@ -111,7 +111,7 @@ that conversation's seven turns; the check itself prints one median over all tur
 run). It has two more conversations: an account that matches twice, and an account named like an
 instruction. In the third run everything the script checks held in all three, with 21 requests and
 107,595 tokens in all. Of the replies it leaves for a person to read,
-[two were not right](docs/what-we-tried.md). In the first two runs Google refused the free key (429)
+two were not right; new rules in the prompt [correct them](docs/what-we-tried.md). In the first two runs Google refused the free key (429)
 in the second conversation, so the check now waits a minute between conversations. The first
 sentences of the two extra conversations took 0.9 to 3.7 seconds.
 
@@ -224,8 +224,8 @@ of it, is in [docs/what-we-tried.md](docs/what-we-tried.md).
   the work, tuned on the phrases of a few calls by one person.
 - **Few runs with a real model.** A contact was created and saved by voice in a few calls
   by one person. `pnpm check:agent` checks what the agent did and prints its replies for a person
-  to read. Its own checks have all passed once, with two replies not right (see
-  [What a call costs](#what-a-call-costs)).
+  to read. It ran seven times. The model varies from run to run: with the rules as they are now everything
+  was right, but that is one run (see [what we tried](docs/what-we-tried.md)).
 - **A shared public demo.** It can reset its data, change its pages or be down. Invented details
   only. `pnpm check:live` tells in under a minute whether the driver still fits the demo.
 - **One workflow.** The agent creates a contact. It cannot edit one after Save: it says what was
