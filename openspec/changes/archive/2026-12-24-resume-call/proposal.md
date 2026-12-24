@@ -18,6 +18,7 @@ None.
 ### Modified Capabilities
 
 - `call-session`: a call outlives its connection for a limited time, and a clicked save outlives its call.
+- `contact-agent`: words from before the return allow no save.
 - `voice-interface`: the page finds out that the connection is gone and returns to the call.
 
 ## Impact

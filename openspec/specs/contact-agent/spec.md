@@ -127,6 +127,7 @@ The server SHALL decide in code what does not depend on meaning. `save_contact` 
 3. The `user_confirmation` the model gives means that message and not an earlier one: at least half of its words are in it. The model tidies up what it quotes, so an exact quote is not needed.
 4. The message is not the agent's own voice ("The agent's own words are no confirmation").
 5. No save was tried since that message, and no interruption came after it: one confirmation allows one try.
+6. The user did not begin to say it before the page had everything sent up to its last return to the call (`call-session`, "A call outlives a cut connection").
 
 #### Scenario: Confirmed
 

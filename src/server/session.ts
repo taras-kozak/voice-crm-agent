@@ -112,7 +112,7 @@ export class CallSession {
   private received = 0;
   /**
    * How many messages the page needs to have for the user to know where the call is: all that were
-   * sent when it last returned without some of them.
+   * sent when it last returned. Words it repeats can be older than what it had by then.
    */
   private neededToKnow = 0;
   /** Cancels the session's requests (the key check) once the call is over. */
@@ -237,9 +237,7 @@ export class CallSession {
     // The server may not have noticed yet that this one is dead.
     old?.terminate();
     this.transcriber?.dropAudio();
-    if (received < this.sent.length) {
-      this.neededToKnow = this.sent.length;
-    }
+    this.neededToKnow = this.sent.length;
     if (this.state === "open") {
       // The user could not be heard meanwhile: the silence was not theirs.
       this.armIdleTimer();

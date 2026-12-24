@@ -68,6 +68,7 @@ beforeEach(() => {
     recording: () => recordings !== undefined,
     lastSound: () => soundAt,
     hearsOnlyUser: () => hearsOnlyUser,
+    received: () => 0,
     send: (message) => {
       sent.push(message);
     },

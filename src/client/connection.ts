@@ -43,8 +43,7 @@ export class CallConnection {
   private secret: string | undefined;
   /** What was sent in this call, to repeat what a cut connection lost. */
   private readonly sent: string[] = [];
-  /** How many of the call's messages arrived. */
-  private received = 0;
+  private receivedCount = 0;
   /** When the page stops trying to return; undefined while it is connected. */
   private returnUntil: number | undefined;
   private unanswered = 0;
@@ -62,11 +61,17 @@ export class CallConnection {
     return this.returnUntil !== undefined;
   }
 
+  /** How many of the call's messages arrived. */
+  get received(): number {
+    return this.receivedCount;
+  }
+
   /** While the page returns to the call, the message is kept and sent after that. */
   send(message: ClientMessage): void {
-    // Words kept for later must not count as an answer to what the user had not seen yet.
+    // Words must not count as an answer to what the user had not seen yet. Spoken ones bring the
+    // count from when the user began to say them.
     const text = JSON.stringify(
-      message.type === "user_text" ? { ...message, received: this.received } : message,
+      message.type === "user_text" ? { received: this.received, ...message } : message,
     );
     if (this.secret !== undefined && isCounted(message.type)) {
       this.sent.push(text);
@@ -143,7 +148,7 @@ export class CallConnection {
       default:
         break;
     }
-    this.received += isCounted(message.type) ? 1 : 0;
+    this.receivedCount += isCounted(message.type) ? 1 : 0;
     this.handlers.message(message);
   }
 

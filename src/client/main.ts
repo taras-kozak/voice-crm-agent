@@ -156,6 +156,7 @@ const voice = new VoiceInput({
   listening: () => listening,
   interrupt,
   send,
+  received: () => connection?.received ?? 0,
   // Without a connection the browser's own words are used at once.
   recordedText: (from, beforeSending) =>
     connection?.returning === true ? undefined : transcription?.textSince(from, beforeSending),
@@ -469,6 +470,7 @@ function startCall(): void {
           return;
         }
         setStatus(statusBefore);
+        listener?.networkBack();
         // It failed because of the outage: it starts again now that the call is back.
         if (
           listening &&
