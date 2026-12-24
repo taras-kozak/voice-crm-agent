@@ -5342,6 +5342,12 @@ function hasHeard(page: Page, text: string): Promise<void> {
   return until(() => page.said().some((sentence) => sentence.text === text));
 }
 
+/** The user stops the agent, and the action that runs with this signal has learned of it. */
+async function interruptedBy(page: Page, signal: AbortSignal): Promise<void> {
+  page.send({ type: "interrupt", spoken: "", approximate: false });
+  await until(() => signal.aborted);
+}
+
 const LAST_REPLY = "Anything else?";
 const SAVED_ID = "c0000000000000009";
 
@@ -5429,31 +5435,44 @@ describe("Given a call whose page has to know which form is on the screen", () =
 
     it("then the page is told that no form is open: the user interrupted", async () => {
       const { crm, page, say } = await openCall(starts());
-      crm.actionMs = 100;
-      say("The contact is Anna Kovalenko");
-      await until(() => crm.actions.includes("openContacts"));
+      crm.openContacts = async (signal) => {
+        await interruptedBy(page, signal);
+        crm.page = "list";
+        return { ok: true, page: "the Contacts list" };
+      };
 
-      page.send({ type: "interrupt", spoken: "", approximate: false });
+      say("The contact is Anna Kovalenko");
       await page.next("action");
 
       expect(formsTold(page)).toEqual(["closed"]);
       expect(crm.actions).not.toContain("startNewContact");
     });
 
-    it.each([
+    describe.each([
       { title: "the form did not open", shown: "list", told: ["closed"] },
       { title: "the form opened, though the step failed", shown: "create", told: ["new"] },
-    ] as const)("then the page is told what the screen shows: $title", async ({ shown, told }) => {
-      const { crm, page, say } = await openCall(starts());
-      crm.startNewContact = async () => {
-        crm.page = shown;
-        return { ok: false, error: "The page stopped answering." };
-      };
+    ] as const)("and $title", ({ shown, told }) => {
+      it.each([
+        { title: "and the user waits", interrupts: false },
+        { title: "and the user interrupts meanwhile", interrupts: true },
+      ])("then the page is told what the screen shows, $title", async ({ interrupts }) => {
+        const { crm, page, say } = await openCall(starts());
+        const failure = { ok: false, error: "The page stopped answering." } as const;
+        crm.startNewContact = async (signal) => {
+          if (interrupts) {
+            await interruptedBy(page, signal);
+          }
+          crm.page = shown;
+          // Its fields have not loaded.
+          crm.readForm = async () => failure;
+          return failure;
+        };
 
-      say("The contact is Anna Kovalenko");
-      await hasHeard(page, LAST_REPLY);
+        say("The contact is Anna Kovalenko");
+        await page.next("action");
 
-      expect(formsTold(page)).toEqual(told);
+        expect(formsTold(page)).toEqual(told);
+      });
     });
   });
 });

@@ -1231,9 +1231,11 @@ class ContactAgent implements CallAgent {
     }
     const started = await driver.startNewContact(signal);
     if (!started.ok) {
-      // The click can open the form before the step fails.
-      const { ok: isFormOpen } = await driver.readForm();
-      return { ...(isFormOpen ? FORM_OPENED : LIST_OPENED), ...failed(started) };
+      // The click can open the form before the step fails. Told here: after an interruption the
+      // failure is reported to the model in other words, without the action.
+      const { action, form } = driver.isFormOpen() ? FORM_OPENED : LIST_OPENED;
+      port.action(action, form);
+      return failed(started);
     }
     this.formChanged(false);
     this.earlierUnconfirmed ||= this.saveUnconfirmed;

@@ -151,6 +151,10 @@ export class InMemoryCrm implements CrmDriver {
     return { ok: true, form: copy(this.form) };
   }
 
+  isFormOpen(): boolean {
+    return this.page === "create";
+  }
+
   /** Like the real driver: the signal is checked after the cursor reached the button. */
   async save(signal: AbortSignal, known: ReadonlySet<string> = new Set()): Promise<SaveOutcome> {
     this.actions.push("save");
