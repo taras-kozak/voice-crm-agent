@@ -50,7 +50,10 @@ on, and on Linux Chromium refuses to start as root with it, so no call would ope
 Recent Ubuntu versions forbid the user namespaces that sandbox is made of, and then the page opens
 but no call does. These two commands install Chromium's libraries and lift the limit until the
 next restart. The second one loosens a protection of the whole machine, so set it back to `1` when
-you are done.
+you are done. On a machine you keep, an [AppArmor
+profile](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md)
+that grants `userns` only to `chrome` and `chrome-headless-shell` under `~/.cache/ms-playwright` is
+the better way.
 
 ```sh
 pnpm exec playwright install --with-deps chromium
