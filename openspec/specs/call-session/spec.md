@@ -147,7 +147,7 @@ The server SHALL read the Gemini key and models for the agent and for speech, th
 
 ### Requirement: Local by default
 
-The server SHALL listen on `127.0.0.1` unless the `HOST` variable names another address, so a plain local run is not reachable from the network. It MUST refuse to start on any other address when no access code of at least 20 characters is configured.
+The server SHALL listen on `127.0.0.1` unless the `HOST` variable names another address, so a plain local run is not reachable from the network. On another address it SHALL start with or without an access code; without one, everyone who opens the page from an allowed origin can start a call, within the limits on sessions and cost.
 
 #### Scenario: Default start
 
@@ -157,11 +157,11 @@ The server SHALL listen on `127.0.0.1` unless the `HOST` variable names another 
 #### Scenario: Network address without a code
 
 - **WHEN** the server starts with `HOST=0.0.0.0` and no `ACCESS_CODE`
-- **THEN** it exits with a message that says a code is required to listen on the network
+- **THEN** it starts, and a `start_call` without a code is not answered with `denied`
 
 ### Requirement: Calls need the access code
 
-When an access code is configured, the server MUST start a call only for a `start_call` that carries that code, compared in constant time, and SHALL answer any other `start_call` with `denied` and close the connection. The code MUST NOT appear in the server log.
+The access code is optional, and the deploy of the hosted demo SHALL NOT set one: its address is open to everyone. When an access code is configured, the server MUST start a call only for a `start_call` that carries that code, compared in constant time, and SHALL answer any other `start_call` with `denied` and close the connection. The code MUST NOT appear in the server log.
 
 #### Scenario: Link with the code
 
@@ -173,9 +173,9 @@ When an access code is configured, the server MUST start a call only for a `star
 - **WHEN** a page sends `start_call` without a code, or with another value
 - **THEN** the page receives `denied`, no browser is started, no request reaches a model API, and the log records the refusal without the value
 
-#### Scenario: Local run without a code
+#### Scenario: Server without a code
 
-- **WHEN** no access code is configured and the server listens on `127.0.0.1`
+- **WHEN** no access code is configured
 - **THEN** `start_call` opens a call without a code
 
 ### Requirement: Limits on sessions and cost

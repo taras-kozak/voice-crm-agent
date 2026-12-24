@@ -401,7 +401,7 @@ function startCall(): void {
   const key = keyPanelOpen ? ui.key.value.trim() : "";
   showVideo(undefined);
   // A call may carry a code or a key, so none starts over an unencrypted socket, not even one
-  // without them: the server would only ask for one. Loopback counts as secure, for development.
+  // without them. Loopback counts as secure, for development.
   if (!window.isSecureContext) {
     showStartMessage(NOT_SECURE);
     return;

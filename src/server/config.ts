@@ -3,7 +3,6 @@ import { z } from "zod";
 
 import { MAX_ACCESS_CODE_LENGTH } from "./start-call-limits.ts";
 
-const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 const MIN_ACCESS_CODE_LENGTH = 20;
 // The code travels in a link (`#code=<code>`), so it keeps to characters a link carries as is.
 const ACCESS_CODE_CHARACTERS = /^[A-Za-z0-9_-]+$/;
@@ -115,15 +114,6 @@ export function loadConfig(environment: Record<string, string | undefined>): Con
     );
   }
   const values = parsed.data;
-  // Only the bind address is known here: a reverse proxy that puts a loopback HOST on the
-  // network needs ACCESS_CODE set as well, which `.env.example` says.
-  if (!LOOPBACK_HOSTS.has(values.HOST) && values.ACCESS_CODE === undefined) {
-    throw new ConfigError(
-      `An access code is required to listen on the network: HOST is ${values.HOST}, so set ` +
-        `ACCESS_CODE to ${MIN_ACCESS_CODE_LENGTH} or more random characters.`,
-      ["ACCESS_CODE"],
-    );
-  }
   return {
     espoUrl: crmBase(values.ESPOCRM_URL),
     host: values.HOST,

@@ -6,12 +6,11 @@
 #   deploy/connect-github.sh opc@203.0.113.7 203-0-113-7.sslip.io -i ~/.ssh/machine_key
 #
 # It makes a deploy key, allows it on the machine (setup-machine.sh), and fills the `demo`
-# environment of this repository on GitHub: the key, the machine's host key, the addresses,
-# and a new access code. The private key goes from a temporary folder straight into the
-# GitHub secret and is then deleted; the access code is printed once, inside the reviewers'
-# link. The Gemini key is not set here: see the last line of the output.
+# environment of this repository on GitHub: the key, the machine's host key and the addresses.
+# The private key goes from a temporary folder straight into the GitHub secret and is then
+# deleted. The Gemini key is not set here: see the last line of the output.
 #
-# Needs gh (signed in, with access to this repository), ssh, ssh-keygen and openssl.
+# Needs gh (signed in, with access to this repository), ssh and ssh-keygen.
 set -euo pipefail
 
 target="${1:?Give the admin login, for example opc@203.0.113.7}"
@@ -63,11 +62,9 @@ gh secret set DEPLOY_SSH_KEY --env demo --repo "$repo" <"$work/key"
 gh secret set DEPLOY_HOST_KEY --env demo --repo "$repo" --body "$host_key"
 gh variable set DEPLOY_HOST --env demo --repo "$repo" --body "$address"
 gh variable set DEMO_HOST --env demo --repo "$repo" --body "$demo_host"
-access_code="$(openssl rand -hex 16)"
-printf '%s' "$access_code" | gh secret set ACCESS_CODE --env demo --repo "$repo"
 
 echo
-echo "Done. The reviewers' link, shown only here (it works after the next deploy):"
-echo "  https://$demo_host/#code=$access_code"
+echo "Done. The demo's address (it works after the next deploy):"
+echo "  https://$demo_host/"
 echo "For calls on your own key, set one yourself (it asks for the value):"
 echo "  gh secret set GEMINI_API_KEY --env demo --repo $repo"

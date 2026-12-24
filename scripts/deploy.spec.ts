@@ -7,8 +7,6 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { loadConfig } from "../src/server/config.ts";
-
 // Runs the deploy scripts themselves. Only the programs that reach another system or change this
 // one are stand-ins: docker, ssh, gh and sudo. So is flock, which macOS does not have. ssh-keygen
 // is the real one behind a stand-in that writes down where the key goes.
@@ -17,7 +15,7 @@ const repository = fileURLToPath(new URL("..", import.meta.url));
 const FIRST = "1".repeat(40);
 const SECOND = "2".repeat(40);
 const THIRD = "3".repeat(40);
-const SETTINGS = { ACCESS_CODE: "a-code-of-twenty-characters", DEMO_HOST: "demo.example" };
+const SETTINGS = { DEMO_HOST: "demo.example" };
 
 // Writes down each request. `compose run` does what the container would do with the server's
 // settings: runs the given code on this repository's sources, with the values of `.env`.
@@ -120,7 +118,7 @@ describe("Given the machine's deploy program", () => {
       expect(env).toContain(`DEMO_HOST='${SETTINGS.DEMO_HOST}'\n`);
       expect(env).not.toContain("VIDEO_URL");
       expect(await fileInHome("voice-crm-agent/DEPLOYED_COMMIT")).toBe(`${FIRST}\n`);
-      // They hold the access code and the Gemini key: no other user of the machine may read them.
+      // They hold the Gemini key: no other user of the machine may read them.
       expect((await stat(join(home, "voice-crm-agent/.env"))).mode & 0o777).toBe(0o600);
     });
   });
@@ -129,7 +127,6 @@ describe("Given the machine's deploy program", () => {
     // Where each setting is kept: GitHub gives an empty value for a secret read as a variable. A
     // name the script gains fails the test until it is added here and to the workflow.
     const KEPT_IN: Record<string, "secrets" | "vars"> = {
-      ACCESS_CODE: "secrets",
       DEMO_HOST: "vars",
       GEMINI_API_KEY: "secrets",
       VIDEO_URL: "vars",
@@ -229,7 +226,7 @@ describe("Given the machine's deploy program", () => {
     it("then nothing starts", async () => {
       sendSources(FIRST);
 
-      const cut = request(`start ${FIRST}`, "ACCESS_CODE='a-code-of-twenty-characters'\n");
+      const cut = request(`start ${FIRST}`, `DEMO_HOST='${SETTINGS.DEMO_HOST}'\n`);
 
       expect(cut.status).not.toBe(0);
       expect(await started()).toBe(false);
@@ -413,6 +410,22 @@ describe("Given the script that connects a machine to GitHub", () => {
     return run("connect-github.sh", ["admin@machine", demoHost, ...sshOptions], env);
   }
 
+  // Runs the workflow's first step on what GitHub holds. As on GitHub, a value that nobody stored
+  // is empty.
+  async function checkSettings(): Promise<number | null> {
+    const workflow = await readFile(join(repository, ".github/workflows/deploy.yml"), "utf8");
+    const [job = "", step = ""] = workflow.split(/^ {6}- /m);
+    const [header = "", script = ""] = step.split("run: |\n");
+    const env: Record<string, string> = { PATH: process.env["PATH"] ?? "" };
+    for (const [, name = "", kind, stored = ""] of `${job}${header}`.matchAll(
+      /^ +(\w+): \$\{\{ (secrets|vars)\.(\w+) \}\}$/gm,
+    )) {
+      const folder = kind === "secrets" ? "secret" : "variable";
+      env[name] = (await fileInHome(`github/${folder}/${stored}`)) ?? "";
+    }
+    return spawnSync("bash", ["-c", script], { env }).status;
+  }
+
   function publicKeyIn(text: string | undefined): string | undefined {
     return /ssh-ed25519 [A-Za-z0-9+/=]+/.exec(text ?? "")?.[0];
   }
@@ -494,14 +507,18 @@ if [[ -n "\${body+set}" ]]; then printf '%s' "$body"; else cat; fi >"$HOME/githu
       expect(existsSync(key)).toBe(false);
     });
 
-    // The link is shown only once: with another code in it, reviewers stay out of a green deploy.
-    it("then the printed link opens the demo that GitHub will deploy", async () => {
-      const [, origin, code] = /(\S+)\/#code=(\S+)/.exec(connect({}).stdout) ?? [];
-
-      expect(origin).toBe(`https://${SETTINGS.DEMO_HOST}`);
-      expect(await fileInHome("github/secret/ACCESS_CODE")).toBe(code);
-      expect(loadConfig({ HOST: "0.0.0.0", ACCESS_CODE: code }).accessCode).toBe(code);
+    it("then the printed address is the demo that GitHub will deploy", async () => {
+      expect(connect({}).stdout).toContain(`https://${SETTINGS.DEMO_HOST}/\n`);
       expect(await fileInHome("github/variable/DEMO_HOST")).toBe(SETTINGS.DEMO_HOST);
+    });
+
+    it("then the workflow's check of its settings passes with what was stored", async () => {
+      // Nothing is stored yet, so only an empty or missing step could pass here.
+      expect(await checkSettings()).not.toBe(0);
+
+      expect(connect({}).status).toBe(0);
+
+      expect(await checkSettings()).toBe(0);
     });
   });
 
