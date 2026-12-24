@@ -394,6 +394,25 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
     });
   });
 
+  describe("when the model stays overloaded and the backup never answers", () => {
+    it("then the overload is reported soon after the last try, not at the time limit", async () => {
+      const { url } = await givenApi(
+        overloaded,
+        // The copy goes out before the first new try.
+        { silent: true },
+        overloaded,
+      );
+      const askedAt = performance.now();
+
+      const outcome = await outcomeOf(
+        modelAt(url, { GEMINI_BACKUP_MODEL: "backup" }).request([QUESTION]).reply,
+      );
+
+      expect(outcome).toMatchObject({ status: 503 });
+      expect(performance.now() - askedAt).toBeLessThan(10_000);
+    }, 15_000);
+  });
+
   describe("when the model is silent and there is a backup model", () => {
     it("then the copy goes to the backup", async () => {
       const { url, requests } = await givenApi(

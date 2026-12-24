@@ -18,6 +18,11 @@ const REQUEST_TIMEOUT_MS = 60_000;
  * thinks.
  */
 const SILENT_AFTER_MS = 2000;
+/**
+ * How long a silent copy is waited for once the first request has failed for good. The backup model
+ * can hang as well, and then an apology is better than a minute of silence.
+ */
+const LAST_CHANCE_MS = 3000;
 /** Thinking and reply together. */
 const MAX_OUTPUT_TOKENS = 16_000;
 
@@ -290,6 +295,21 @@ async function needsCopy(
   return isNeeded;
 }
 
+/** Stops a copy that is the only hope left and stays silent. */
+async function limitLastChance(first: Attempt, second: Attempt): Promise<void> {
+  const hasFailed = await usableReply(first).then(
+    () => false,
+    () => true,
+  );
+  if (!hasFailed) {
+    return;
+  }
+  await sleep(LAST_CHANCE_MS);
+  if (second.isSilent()) {
+    second.abort();
+  }
+}
+
 /** Streaming requests on the call's key. Tests point them elsewhere and wait less. */
 export function geminiModel(
   key: string,
@@ -330,6 +350,9 @@ export function geminiModel(
         }
         const second = startAttempt({ ...request, model: config.geminiBackupModel }, signal, true);
         copy = second;
+        if (config.geminiThinkingLevel === "minimal") {
+          void limitLastChance(first, second);
+        }
         try {
           const [reply, winner] = await Promise.any(
             [first, second].map(async (attempt) => [await usableReply(attempt), attempt] as const),
