@@ -219,6 +219,10 @@ export interface TestServerOptions {
   heartbeatMs?: number;
   goodbyeTimeoutMs?: number;
   closeTimeoutMs?: number;
+  /** How long a cut call waits for its page. */
+  resumeMs?: number;
+  /** How long a clicked save may keep a call that is over. */
+  clickedSaveMs?: number;
   maxConnections?: number;
   createAgent?: CreateAgent;
   /** The default agent says a goodbye when the call ends and waits until it was spoken. */
@@ -451,6 +455,8 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     heartbeatMs: options.heartbeatMs,
     goodbyeTimeoutMs: options.goodbyeTimeoutMs,
     closeTimeoutMs: options.closeTimeoutMs,
+    resumeMs: options.resumeMs,
+    clickedSaveMs: options.clickedSaveMs,
     maxConnections: options.maxConnections,
     log,
     checkKey,

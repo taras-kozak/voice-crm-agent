@@ -36,7 +36,7 @@ const greetingAgent: CreateAgent = ({ port }) => ({
   activity: () => undefined,
   speechDone: () => undefined,
   end: async () => undefined,
-  close: () => undefined,
+  close: async () => undefined,
 });
 
 let server: TestServer | undefined;
@@ -508,7 +508,7 @@ describe("Given a local server without an access code", () => {
 
   describe("when the page stops answering pings", () => {
     it("then its call is closed, while a page that answers keeps its call", async () => {
-      const { connect, crmCalls, agents } = await given({ heartbeatMs: 100 });
+      const { connect, crmCalls, agents } = await given({ heartbeatMs: 100, resumeMs: 50 });
       const silent = await connect(undefined, { autoPong: false });
       silent.send({ type: "start_call" });
       await until(() => agents[0]?.started === true);
@@ -867,7 +867,7 @@ describe("Given a local server without an access code", () => {
 
   describe("when the page leaves too much text unread", () => {
     it("then it is cut off and its browser is closed", async () => {
-      const { connect, crmCalls, agents, logs } = await given();
+      const { connect, crmCalls, agents, logs } = await given({ resumeMs: 50 });
       const page = await connect();
       page.send({ type: "start_call" });
       await until(() => agents[0]?.started === true);

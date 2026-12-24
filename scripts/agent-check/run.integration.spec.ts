@@ -169,7 +169,11 @@ async function runCheck({
       }
       const call: CrmCall = {
         driver: crm,
-        startScreen: async () => ({ ack: () => undefined, stop: async () => undefined }),
+        startScreen: async () => ({
+          ack: () => undefined,
+          refresh: () => undefined,
+          stop: async () => undefined,
+        }),
         onLost: (listener) => {
           loseCrm = listener;
         },
