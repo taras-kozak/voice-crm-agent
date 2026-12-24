@@ -57,6 +57,22 @@ pnpm exec playwright install --with-deps chromium
 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 ```
 
+On a machine you keep, an AppArmor profile can take the place of the second command: it leaves the
+limit on for other programs. Follow option 2 of [Chromium's
+instructions](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md),
+which are written for a Chromium you built yourself, with two changes. Name the profile
+`playwright-chromium`, and put this line, quotes included, in place of the first one, which sets
+the path. Unlike theirs, it has no slash before `@{HOME}`: that value starts with a slash already,
+and a path that starts with two matches no program.
+
+```sh
+export CHROMIUM_BUILD_PATH='@{HOME}/.cache/ms-playwright/chromium{,_headless_shell}-*/chrome*/chrome{,-headless-shell}'
+```
+
+Do not skip the last line of theirs, `sudo service apparmor reload`: without it the profile takes
+effect only after a restart. The profile goes by path, so any program that can write to
+`~/.cache/ms-playwright` can use the exception too.
+
 ### What to try
 
 - **Watch it work.** "Create a contact: Anna Kovalenko, anna@example.com, she works at …" The
