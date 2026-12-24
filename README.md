@@ -57,6 +57,26 @@ pnpm exec playwright install --with-deps chromium
 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 ```
 
+## Why the versions are what they are
+
+Most of these choices look arbitrary until you know what they are protecting against.
+
+**Node 26.15.1, and nothing older.** That release fixes CVE-2026-143945: memory corruption in JSON.parse, CVSS 9.8, affecting 26.0.0 through 26.15.0. This server parses JSON arriving over a WebSocket from anyone who opens the page, so the floor is not a style preference. engines is >=26.15.1, a floor rather than an exact pin, so a newer release installs fine. .nvmrc holds the exact version used for development and for the Docker image, and scripts/image-versions.spec.ts fails if .nvmrc, the Dockerfile ARG and package.json drift apart. The property being protected expires the moment Node ships the next security release, so it has to be rechecked, not set once.
+
+**Exact dependency versions, no carets.** saveExact: true in pnpm-workspace.yaml, plus scripts/check-dependency-specifiers.ts in CI, which fails on any direct dependency that is not pinned exactly. A caret range means the next person to run pnpm install gets whatever was published since, which is how a working project acquires a vulnerable tree without anyone changing a line.
+
+**New releases must be three days old.** minimumReleaseAge: 4320. The window exists so that a bad publish is caught by other people before it reaches this project.
+
+**No downgrades.** trustPolicy: no-downgrade, with trustPolicyIgnoreAfter: 43200. A version that suddenly goes backwards is the signature of a stolen publishing token republishing an older, vulnerable release. The 30-day window keeps legitimate deprecations from tripping it.
+
+**Install scripts off.** allowBuilds permits esbuild and nothing else. A postinstall script is the cheapest way to run code during an install, and most packages do not need one.
+
+**Dependabot with the same cooldown.** cooldown: 3 days, matching minimumReleaseAge, so automated updates respect the same window instead of opening PRs that cannot install. A security update ignores the cooldown by design; the comment in dependabot.yml says what to do when that happens.
+
+**CI pins its own actions.** Every action is referenced by full commit SHA with the version in a comment, with permissions: contents: read and persist-credentials: false.
+
+None of these rules depends on remembering them. Each one is enforced by pnpm at install, by a CI step, or by a test that fails when the pins drift.
+
 ### What to try
 
 - **Watch it work.** "Create a contact: Anna Kovalenko, anna@example.com, she works at …" The
