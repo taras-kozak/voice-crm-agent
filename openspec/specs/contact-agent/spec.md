@@ -32,7 +32,11 @@ Every tool input SHALL be described by one schema, from which both the definitio
 
 ### Requirement: Contact details come from the user
 
-Neither `fill_form` nor `start_new_contact` SHALL type an email address when no message of the user in this call holds anything like one: an "@", two words joined by a dot, or a word people say in an address ("dot", "com", "gmail"), or "point" or "period" after "at" and a word. A message that ends in "@" or "at" holds none, since the rest of the address is missing, unless a whole address stands before the "at" or the "at" follows a dot ("firma.at", "firma dot at"). After one that ends in a name and "@", only the messages that follow it count. Neither SHALL type a phone number when no message holds three digits or number words in a row, those of an email address left out. In both cases no form is opened and nothing is typed, and the `tool_result` SHALL tell the model to ask for the detail. The value itself is not compared, because speech arrives misheard and the model repairs it. Emptying a field is always allowed.
+Neither `fill_form` nor `start_new_contact` SHALL type an email address when no message of the user about the contact in progress holds anything like one: an "@", two words joined by a dot, or a word people say in an address ("dot", "com", "gmail"), or "point" or "period" after "at" and a word. A message that ends in "@" or "at" holds none, since the rest of the address is missing, unless a whole address stands before the "at" or the "at" follows a dot ("firma.at", "firma dot at"). After one that ends in a name and "@", only the messages that follow it count. Neither SHALL type a phone number when no message holds three digits or number words in a row, those of an email address left out. The messages about the contact in progress begin with the one that confirmed the save of the contact before it, or that led to its unsaved form being dropped; before that, all messages of the call count.
+
+What the user said earlier in the call, and an address or number accepted earlier in it, SHALL count only when it holds the value itself: the address as written or as spoken ("bob at example dot com"), or the digits of the number, as digits or as words. So details given for two contacts at once, and the same address for a second contact, are typed.
+
+When the user did not give the detail, no form is opened and nothing is typed, and the `tool_result` SHALL tell the model to ask for the detail. For the contact in progress the value itself is not compared, because speech arrives misheard and the model repairs it. Emptying a field is always allowed.
 
 #### Scenario: Address the user did not say
 
@@ -48,6 +52,21 @@ Neither `fill_form` nor `start_new_contact` SHALL type an email address when no 
 
 - **WHEN** the user's words arrived as "Then dog and example.com" and the model fills an address
 - **THEN** the address is typed, and the read-back lets the user check it
+
+#### Scenario: Address made up for the second contact
+
+- **WHEN** a contact with an email address was saved, the user says "Now Bob Testenko", and the model calls `start_new_contact` with `bob.testenko@example.com`
+- **THEN** no form is opened, and the model learns that it has to ask for the address
+
+#### Scenario: Two contacts in one message
+
+- **WHEN** the user said "Create Anna Testenko, anna at example dot com, and Bob Testenko, bob at example dot com", the first contact was saved, and the model calls `start_new_contact` with `bob@example.com`
+- **THEN** the form is opened and the address is typed
+
+#### Scenario: Next contact in the confirmation
+
+- **WHEN** the user confirms the save with "Yes, and then add Olha Kovalenko, her mail is Olga gmail com", and the model fills an address for the second contact
+- **THEN** the address is typed
 
 ### Requirement: Read-back comes from the form
 
@@ -371,6 +390,13 @@ Words that come before the user heard anything of the answer to their last messa
 ### Requirement: Narrated actions
 
 Every tool that changes the screen SHALL require a `say` field: one short sentence the agent speaks while the action runs. The sentence SHALL be sent for speech at the moment its action starts, and never earlier. The agent SHALL start the next screen-changing action only after the page reported the previous action's sentence as finished or cut off, or after a timeout without that report: 6 seconds plus 200 milliseconds per character, which is longer than the page itself waits for its voice (`voice-interface`, "Speech progress is reported").
+
+Text that a reply holds next to its tool calls SHALL NOT be spoken. The next request SHALL then tell the model, before any words of the user, that the user did not hear that text, since the text stays in the history. The server log SHALL record that it happened, without the text.
+
+#### Scenario: Question next to an action
+
+- **WHEN** a reply holds the text "What is her phone number?" and a call of `start_new_contact`
+- **THEN** only the `say` sentence of the action is spoken, and the next request says that the text next to the action was not spoken
 
 #### Scenario: Action with speech
 

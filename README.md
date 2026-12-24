@@ -121,8 +121,8 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
 
 - **The voice narrates the screen.** Every tool that changes the screen carries a `say` sentence.
   The sentence is spoken when the action starts, and the next action waits for it, for a limited
-  time, so what you hear is what you see. Text a model writes between tool calls cannot be used
-  for this: on this model it comes back as thinking, not as text.
+  time, so what you hear is what you see. Text the model writes next to a tool call is not spoken,
+  and the next request tells it so.
 - **A slow request is sent twice.** Many of Gemini's replies are there in one to two seconds, but
   some hang for seven to nine. After two silent seconds the same request goes out again, and the
   first complete reply that can be used wins. It costs some extra tokens, and does not help when
@@ -139,9 +139,10 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
 - **Say it all at once.** The browser cuts speech at every pause. The page waits 1.5 seconds of
   silence for the rest, and longer after "her email is". So "Create Anna Testenko, her email is ...,
   and save it" reaches the agent as one message. "Yes" and "no" wait too, since a correction can
-  follow. When the user said nothing like an email address or a phone number, the server refuses one
-  the agent fills in, and the agent asks. It does not compare the value: the read-back does that
-  with the user.
+  follow. When the user said nothing like an email address or a phone number for this contact, the
+  server refuses one the agent fills in, and the agent asks. What was said for an earlier contact
+  counts only when it holds the value itself. For this one the value is not compared: the user sees
+  it on the form, and hears it in the read-back.
 - **An interruption is honest.** The page stops the voice at once and reports how much of the
   sentence was spoken. The agent's history only grows: a note records what the user heard of its
   answer, and the tool results say which actions ran.
