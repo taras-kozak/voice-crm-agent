@@ -7,7 +7,7 @@ The server SHALL accept in `start_call` an optional API key of the company in `A
 #### Scenario: Call on the visitor's key
 
 - **WHEN** `start_call` carries a valid key and the right access code
-- **THEN** the call opens, every request of the agent in that call goes out with that key, and the daily budget's count does not change
+- **THEN** the call opens, every request of the agent in that call goes out with that key, and those requests do not change the daily budget's count
 
 #### Scenario: Key the API refuses
 

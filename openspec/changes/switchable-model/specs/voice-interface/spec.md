@@ -2,7 +2,7 @@
 
 ### Requirement: The call starts on the user's action
 
-The page SHALL open the call only when the user presses Start call, and SHALL show next to that button a notice that the CRM demo is public, that speech recognition sends audio to the browser vendor and to the company that writes speech down, that what is said goes to the company whose model answers, each by its name, and that only invented contact details belong in the call.
+The page SHALL open the call only when the user presses Start call, and SHALL show next to that button a notice that the CRM demo is public, that speech recognition sends audio to the browser vendor and, unless `TRANSCRIBE_MODEL` is `off`, to the company that writes speech down, that what is said goes to the company whose model answers, each by its name, and that only invented contact details belong in the call.
 
 #### Scenario: Page opened
 
@@ -66,4 +66,4 @@ The page SHALL offer a field for the visitor's own API key of the company in use
 #### Scenario: Another company in use
 
 - **WHEN** the server runs on a model of OpenAI's and the page is opened
-- **THEN** the notice and the key field name OpenAI, the link leads to OpenAI's page for keys, and Google is named only as the company that writes speech down
+- **THEN** the notice and the key field name OpenAI, the link leads to OpenAI's page for keys, and Google is named only as the company that writes speech down, or not at all when `TRANSCRIBE_MODEL` is `off`

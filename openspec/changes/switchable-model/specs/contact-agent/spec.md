@@ -41,7 +41,7 @@ On the call's key, the visitor's or the server's, the agent SHALL run its loop o
 
 ### Requirement: A failed request says what helps
 
-When a request to the model fails, the agent SHALL say so in one short sentence that quotes nothing of the error, and SHALL listen again. On a visitor's key the sentence SHALL tell a usage limit (429) from a refusal of the key or its account (400, 401, 402 or 403), and in both cases SHALL offer another key. It SHALL name the company in use where it names one. For any other failure, for a request that the API reports as malformed (at Gemini `INVALID_ARGUMENT` without a narrower reason, such as `API_KEY_INVALID`; at OpenAI and Anthropic a 400), and for every failure on the server's own credential, it SHALL ask the user to try again in a moment.
+When a request to the model fails, the agent SHALL say so in one short sentence that quotes nothing of the error, and SHALL listen again. On a visitor's key the sentence SHALL tell a usage limit (429) from a refusal of the key or its account (401, 402, 403, or at Gemini a 400 that is not malformed), and in both cases SHALL offer another key. It SHALL name the company in use where it names one. For any other failure, for a request that the API reports as malformed (at Gemini `INVALID_ARGUMENT` without a narrower reason, such as `API_KEY_INVALID`; at OpenAI and Anthropic a 400), and for every failure on the server's own credential, it SHALL ask the user to try again in a moment.
 
 #### Scenario: Key without credit
 
