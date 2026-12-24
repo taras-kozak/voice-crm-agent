@@ -73,8 +73,12 @@ let inCall = false;
 /** The server routes the page's text and interrupts: from `call_open` until `call_ending`. */
 let listening = false;
 let keyPanelOpen = false;
-/** Speech recognition gave up while the network was away: it starts again when the call is back. */
-let microphoneWaits = false;
+/** When speech recognition gave up. The user did not turn it off since. */
+let recognitionFailedAt: number | undefined;
+/** When the page noticed that the connection was cut. */
+let lostAt = 0;
+/** Recognition can fail this long before the page notices why: it asks the server a few times. */
+const NOTICED_AFTER_MS = 15_000;
 
 function setStatus(text: string): void {
   ui.status.textContent = text;
@@ -178,7 +182,7 @@ const listener =
           },
           failed: (reason) => {
             recorder.stop();
-            microphoneWaits = reason === "failing" && connection?.returning === true;
+            recognitionFailedAt = reason === "failing" ? performance.now() : undefined;
             showMicrophone(reason);
           },
           listening: () => {
@@ -211,6 +215,8 @@ function toggleMicrophone(): void {
   if (listener === undefined || !listening) {
     return;
   }
+  // From here the user decides whether the microphone is on.
+  recognitionFailedAt = undefined;
   if (listener.on) {
     // Before the recording is gone.
     voice.finishTurn();
@@ -242,7 +248,7 @@ function leaveCall(note: string | undefined, by: "user" | "server" = "server"): 
   const wasInCall = inCall;
   inCall = false;
   listening = false;
-  microphoneWaits = false;
+  recognitionFailedAt = undefined;
   speaker.cancel();
   stopListening();
   voice.reset();
@@ -451,6 +457,7 @@ function startCall(): void {
       },
       lost: () => {
         if (connection === own) {
+          lostAt = performance.now();
           statusBefore = ui.status.textContent;
           setStatus(RECONNECTING);
           // Speech on its way to the server did not all arrive: the browser's own words are used.
@@ -462,8 +469,13 @@ function startCall(): void {
           return;
         }
         setStatus(statusBefore);
-        if (microphoneWaits && listening) {
-          microphoneWaits = false;
+        // It failed because of the outage: it starts again now that the call is back.
+        if (
+          listening &&
+          recognitionFailedAt !== undefined &&
+          recognitionFailedAt > lostAt - NOTICED_AFTER_MS
+        ) {
+          recognitionFailedAt = undefined;
           startListening();
         }
       },
