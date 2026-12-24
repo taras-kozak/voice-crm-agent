@@ -52,7 +52,8 @@ The machine needs Docker with the Compose plugin, ports 80 and 443 open, and a h
 points at it (`<address with dashes>.sslip.io` needs no account). SSH must answer on port 22 at
 an address GitHub can reach. The repository needs a `demo` environment that accepts deploys from
 `main` only (Settings, Environments, "Deployment branches and tags"): the script fills it, and
-neither creates it nor checks that rule. Then, in your own terminal:
+neither creates it nor checks that rule. The lasting link also needs GitHub Pages with the source
+"GitHub Actions" (Settings, Pages). Then, in your own terminal:
 
 ```sh
 deploy/connect-github.sh opc@203.0.113.7 203-0-113-7.sslip.io -i ~/.config/voice-crm-agent/oci_ed25519
@@ -129,7 +130,8 @@ disk, and is root from there. Treat the key as root's. If it leaks, a new key is
 rebuild the machine, connect it again, and replace the API keys.
 
 The workflow accepts the machine only by the host key in `DEPLOY_HOST_KEY`. If the machine is
-replaced, run `connect-github.sh` for the new one; it replaces every value.
+replaced, run `connect-github.sh` for the new one; it replaces every value. Deploy, and then point the
+lasting link at the new machine with `gh workflow run link.yml`.
 
 A push does not update `remote-deploy.sh` on the machine: that copy belongs to root, and only
 `setup-machine.sh` installs it. After a change to that file, run `connect-github.sh` again before the next

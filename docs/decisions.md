@@ -215,11 +215,11 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   Cloud Run would have fitted and was proposed first; the maintainer chose Oracle. [Plan][main]
 - **For now a machine on trial credits.** The free ARM machines were out of capacity. When the trial ends, the demo has
   to move. [Plan][main]
-- **A free host name that holds the address.** It needs no account. The price is that the link changes with the machine.
+- **A free host name that holds the address.** It needs no account. The price is that the name changes with the machine.
   [Plan][main]
 - **A lasting link on GitHub Pages.** The host name above changes with the machine, and a link that was sent out cannot be
   changed. A page there sends the visitor on, and one command points it to a new machine. Rejected: free
-  subdomains (is-a.dev needs a request to its maintainers for each change, DuckDNS has outages that stop certificates
+  subdomains (is-a.dev needs a request to its maintainers for each change, DuckDNS has [outages][duckdns] that stop certificates
   from being renewed); a paid domain is not needed for this. The address bar still shows the machine's name.
   [Plan][lasting-link]
 - **Caddy in front.** It gets the HTTPS certificate by itself, and browsers give the microphone only to a secure
@@ -332,6 +332,7 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [wait]: ../openspec/changes/archive/2026-12-23-wait-for-the-user/design.md
 [bound-use]: ../openspec/changes/archive/2026-12-24-bound-use/design.md
 [lasting-link]: ../openspec/changes/archive/2026-12-24-lasting-link/proposal.md
+[duckdns]: https://community.letsencrypt.org/t/renewal-fails-with-duckdns-dns-problem-server-failure-at-resolver-looking-up-a/228548
 [heard-and-said]: ../openspec/changes/archive/2026-12-24-heard-and-said/design.md
 [address-limit]: ../openspec/changes/archive/2026-12-24-limit-each-address/design.md
 [open-demo]: ../openspec/changes/archive/2026-12-24-open-demo/design.md

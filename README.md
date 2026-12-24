@@ -12,9 +12,10 @@ One workflow, end to end: **create a contact**.
 
 ### The hosted demo
 
-**<https://taras-kozak.github.io/voice-crm-agent/>** leads to the demo, which is open to everyone: no code and no account. At most three
-calls run at once, one from each network, and a network gets half an hour of calls within an hour.
-When the page says the demo is busy, try again a few minutes later.
+**<https://taras-kozak.github.io/voice-crm-agent/>** leads to the demo, which is open to
+everyone: no code and no account. At most three calls run at once, one from each network, and a
+network gets half an hour of calls within an hour. When the page says the demo is busy, try again a
+few minutes later.
 
 1. Open the link in **Chrome or Edge**. Other browsers may have no speech recognition, or one this
    page was not tried with; typing always works. Headphones help: on speakers the microphone can

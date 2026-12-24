@@ -37,7 +37,9 @@ jobs:
             echo "::error::DEMO_HOST in the demo environment is not a host name."
             exit 1
           fi
-          sed -i "s/DEMO_HOST/$DEMO_HOST/g" link/index.html
+          # Not `sed -i`: macOS spells it differently, and scripts/link.spec.ts runs this step there too.
+          page="$(cat link/index.html)"
+          printf '%s\n' "${page//DEMO_HOST/$DEMO_HOST}" > link/index.html
 
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
