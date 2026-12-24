@@ -1,7 +1,7 @@
 // Decides whether a recognition result is the agent's own voice coming back through the
 // microphone. Browser speech recognition has no echo cancellation, so on speakers the
 // recognizer hears the agent too.
-import { SAVE_QUESTION } from "../server/agent/read-back.ts";
+import { SAVE_QUESTION } from "../shared/agent-wording.ts";
 import { aboutThisContact, asksToSave, permits, SOUNDS_LIKE_SHALL_I } from "./request-words.ts";
 import { changesBetween } from "./taken-words.ts";
 

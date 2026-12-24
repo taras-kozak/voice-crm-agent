@@ -1,17 +1,19 @@
 import { describe, expect, it } from "vitest";
 
-import { CONTACT_FIELDS, type ContactField, type ContactSnapshot } from "../crm/types.ts";
 import {
-  changesSentence,
   CLOSED_FORM_ACTION,
   FILLED_ACTION,
-  isEmptyForm,
   isFormOpenAfter,
   isSimilarWarning,
   OPENED_FORM_ACTION,
+  SAVED_ACTION,
+} from "../../shared/agent-wording.ts";
+import { CONTACT_FIELDS, type ContactField, type ContactSnapshot } from "../crm/types.ts";
+import {
+  changesSentence,
+  isEmptyForm,
   readBackSentence,
   savedRecordSentence,
-  SAVED_ACTION,
   similarHeardEnough,
   similarSentence,
 } from "./read-back.ts";

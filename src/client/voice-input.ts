@@ -1,6 +1,6 @@
 // What the page does with the words the recognizer hears: drop the agent's own echo, stop the
 // agent when the user talks over it, show the words and send the final ones to the server.
-import type { ClientMessage } from "../server/protocol.ts";
+import type { ClientMessage } from "../shared/protocol.ts";
 import {
   ECHO_SPAN_MS,
   ECHO_TAIL_MS,

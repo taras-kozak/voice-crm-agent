@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { SAVE_QUESTION } from "./read-back.ts";
+import { SAVE_QUESTION } from "../../shared/agent-wording.ts";
 import { checkSave, type SaveGateState } from "./save-gate.ts";
 
 const VALUES = "Here is what the form holds. Last name: Testenko.";

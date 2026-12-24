@@ -83,6 +83,16 @@ reviews:
         - SECURITY: The Gemini API key never reaches the client, logs or error messages.
         - SECURITY: No user-controlled value is passed to a shell, `eval` or a dynamic import.
 
+    - path: "src/shared/**/*.ts"
+      instructions: |
+        ## Shared Code Review
+
+        The page's bundle and the server both use this folder.
+
+        - VERIFY: Every message the page may send has a zod schema in `protocol.ts`, with a limit on its length.
+        - REJECT: Code that needs Node or the browser, and dependencies other than zod in `protocol.ts`.
+        - SECURITY: No API key or other secret.
+
     - path: "src/client/**/*.ts"
       instructions: |
         ## Voice Client Review

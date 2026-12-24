@@ -4,7 +4,6 @@ import type { BrowserContext, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { pageLocators as ids } from "../client/locators.ts";
-import { PING_MS } from "../server/resume.ts";
 import {
   startTestServer,
   until,
@@ -12,6 +11,7 @@ import {
   type TestServerOptions,
 } from "../server/testing/harness.ts";
 import { openLine, type Line } from "../server/testing/line.ts";
+import { PING_MS } from "../shared/resume.ts";
 import { buildPageAndBrowser, TINY_JPEG, type BuiltPage } from "./page-harness.ts";
 import { RECOGNITION_STAND_IN, SPEECH_STAND_IN } from "./speech-stand-in.ts";
 

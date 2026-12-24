@@ -131,6 +131,8 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
 - **The server** (`src/server/`, Node running TypeScript directly) opens one Chromium context
   per call, logs in to the demo, and streams the browser's screen to the page as JPEG frames
   over the same WebSocket that carries the conversation.
+- **What both need** (`src/shared/`) is the messages between them, and the few rules and words that
+  they have to agree on. The page and the server do not import each other; the linter checks it.
 - **The driver** (`src/server/crm/`) is one function per CRM action. An action that needs a
   certain page checks it first, and each reports what the CRM shows afterwards. Save
   reads the stored record back through EspoCRM's REST API and compares it with the form.

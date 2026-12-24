@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
+import { SAVE_QUESTION } from "../../shared/agent-wording.ts";
+import type { ClientMessage } from "../../shared/protocol.ts";
 import {
   SERVER_KEY,
   startTestServer,
@@ -8,12 +10,10 @@ import {
   type TestServerOptions,
 } from "../testing/harness.ts";
 import { ModelApiError, type ApiErrorKind } from "../model-api.ts";
-import type { ClientMessage } from "../protocol.ts";
 import { calls, HeldReply, replies, ScriptedModel, toolUse } from "../testing/scripted-model.ts";
 import { WENT_ON } from "./agent.ts";
 import { CRM_DATA_TAG } from "./crm-text.ts";
 import type { ContentBlock, HistoryMessage } from "./model.ts";
-import { SAVE_QUESTION } from "./read-back.ts";
 import { describeSave, NOT_EXECUTED } from "./tool-results.ts";
 
 const SAY = "I'm doing that now.";

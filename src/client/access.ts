@@ -1,6 +1,6 @@
 // The access code travels in the link's fragment (`#code=…`): a fragment is not sent to the
 // server and does not land in a proxy's log.
-import { MAX_ACCESS_CODE_LENGTH } from "../server/start-call-limits.ts";
+import { MAX_ACCESS_CODE_LENGTH } from "../shared/start-call-limits.ts";
 
 interface AddressBar {
   readonly hash: string;

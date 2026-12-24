@@ -5,6 +5,7 @@
 // check, and the SDK brings 38 packages for them.
 import { z } from "zod";
 
+import { SAMPLE_RATE } from "../../shared/speech-audio.ts";
 import type { Logger } from "../log.ts";
 import {
   CHECK_TIMEOUT_MS,
@@ -13,7 +14,6 @@ import {
   type ApiErrorKind,
   type CheckKey,
 } from "../model-api.ts";
-import { SAMPLE_RATE } from "../speech-audio.ts";
 import type { Transcribe } from "../transcriber.ts";
 import type { TryWatch } from "./patience.ts";
 

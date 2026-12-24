@@ -1,5 +1,6 @@
 // What the model is told after each action. The first line is written here and says what
 // happened; every value read from the CRM follows inside a data block.
+import { FILLED_ACTION, SAVE_QUESTION } from "../../shared/agent-wording.ts";
 import type {
   AccountOutcome,
   ActionFailure,
@@ -10,7 +11,6 @@ import type {
   SaveOutcome,
 } from "../crm/types.ts";
 import { crmDataBlock } from "./crm-text.ts";
-import { FILLED_ACTION, SAVE_QUESTION } from "./read-back.ts";
 
 export interface ToolOutcome {
   text: string;

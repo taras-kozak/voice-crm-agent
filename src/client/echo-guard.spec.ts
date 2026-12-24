@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { readBackSentence, SAVE_QUESTION, savedRecordSentence } from "../server/agent/read-back.ts";
+import { readBackSentence, savedRecordSentence } from "../server/agent/read-back.ts";
+import { SAVE_QUESTION } from "../shared/agent-wording.ts";
 import {
   ECHO_SPAN_MS,
   ECHO_TAIL_MS,

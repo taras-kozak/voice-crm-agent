@@ -266,6 +266,9 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 
 - **TypeScript everywhere.** It is the usual language of front-end work, and one language serves the page and the server,
   which share the types of their messages.
+- **The page and the server share one folder, `src/shared/`, and do not import each other.** The page took five files from the
+  server's folder, so a reader could not tell what the page may use there. The linter checks it now. Rejected:
+  packages in a workspace, too much for one server and one page. [Plan][shared-folder]
 - **Integration tests first.** A test drives the server and the page as their users do, and only what lies outside
   the process is faked. Rejected: a unit test for each module with its neighbours mocked; those break on every
   refactoring and pass while the modules disagree. [Testing][testing], [Plan][main]
@@ -369,6 +372,7 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [model-settings]: ../openspec/changes/archive/2026-12-24-switchable-model-settings/design.md
 [frozen-browser]: ../openspec/changes/archive/2026-12-24-replace-frozen-browser/proposal.md
 [keep-up]: ../openspec/changes/archive/2026-12-24-keep-the-demo-up/proposal.md
+[shared-folder]: ../openspec/changes/archive/2026-12-24-share-one-folder/proposal.md
 [one-call]: one-call.md
 [one-call-plan]: ../openspec/changes/archive/2026-12-24-describe-one-call/proposal.md
 [resume]: ../openspec/changes/archive/2026-12-24-resume-call/design.md

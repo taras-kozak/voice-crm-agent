@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { MAX_UTTERANCE_MS } from "../server/speech-audio.ts";
+import { MAX_UTTERANCE_MS } from "../shared/speech-audio.ts";
 import { Recorder } from "./recorder.ts";
 
 /** The message ports of the audio threads, in the order they were opened. */

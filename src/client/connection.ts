@@ -1,8 +1,8 @@
 // The call's connection: JSON messages both ways; as binary, screen frames from the server and the
 // user's speech to it. When its WebSocket is cut, it opens another one and returns to the same call
-// (`../server/resume.ts`), so the rest of the page sees one connection for the whole call.
-import type { ClientMessage, ServerMessage } from "../server/protocol.ts";
-import { CUT_CODE, isCounted, PING_MS, RESUME_MS, RETURNING_CODE } from "../server/resume.ts";
+// (`../shared/resume.ts`), so the rest of the page sees one connection for the whole call.
+import type { ClientMessage, ServerMessage } from "../shared/protocol.ts";
+import { CUT_CODE, isCounted, PING_MS, RESUME_MS, RETURNING_CODE } from "../shared/resume.ts";
 
 /** With this many questions unanswered, the server is out of reach. */
 const MAX_UNANSWERED = 2;

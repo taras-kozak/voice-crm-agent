@@ -1,7 +1,7 @@
 // The seam between a call's connection and the agent that talks in it. The session passes the
 // page's messages in; the agent answers through the port.
+import type { EndReason } from "../shared/protocol.ts";
 import type { CrmDriver } from "./crm/types.ts";
-import type { EndReason } from "./protocol.ts";
 
 /** What the agent may send to the page. */
 interface AgentPort {

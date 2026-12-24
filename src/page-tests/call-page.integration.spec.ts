@@ -5,8 +5,6 @@ import type { KeyCheck } from "../server/model-api.ts";
 import { pageLocators as ids } from "../client/locators.ts";
 import { REFUSALS } from "../client/messages.ts";
 import { AddressCalls } from "../server/limits.ts";
-import { MAX_USER_TEXT, type EndReason } from "../server/protocol.ts";
-import { RESUME_MS } from "../server/resume.ts";
 import {
   GOODBYE_ID,
   hold,
@@ -15,6 +13,8 @@ import {
   type TestServer,
   type TestServerOptions,
 } from "../server/testing/harness.ts";
+import { MAX_USER_TEXT, type EndReason } from "../shared/protocol.ts";
+import { RESUME_MS } from "../shared/resume.ts";
 import { buildPageAndBrowser, PLAIN_HTTP_HOST, TINY_JPEG, type BuiltPage } from "./page-harness.ts";
 import { NO_SPEECH_RECOGNITION, SPEECH_STAND_IN } from "./speech-stand-in.ts";
 
