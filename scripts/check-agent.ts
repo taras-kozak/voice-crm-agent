@@ -2,12 +2,15 @@
 // demo: a contact from start to save with a correction and a refusal, an account that matches
 // twice, and an account named like an instruction. Prints every turn's timings against the
 // 2-second target and the tokens used. Costs tokens, so it runs by hand only.
+// Waits a minute between conversations, for the limit of a free key.
 // Usage: pnpm check:agent [--keep]
 import { ConfigError, loadConfig } from "../src/server/config.ts";
 import { crmOpener } from "../src/server/crm/call.ts";
 import { EspoDriver } from "../src/server/crm/driver.ts";
 import { chosenModels } from "../src/server/llm/providers.ts";
 import { runAgentCheck } from "./agent-check/run.ts";
+
+const PAUSE_MS = 60_000;
 
 /**
  * Ctrl+C or a closed terminal stops the conversation, and the check still cleans up. A second
@@ -77,6 +80,7 @@ async function main(): Promise<number> {
       modelFor,
       keep: process.argv.includes("--keep"),
       signal,
+      pauseMs: PAUSE_MS,
       print: (line) => {
         console.log(line);
       },

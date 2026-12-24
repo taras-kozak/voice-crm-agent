@@ -85,11 +85,30 @@ effect only after a restart. The profile goes by path, so any program that can w
 
 ### What a call costs
 
-Not measured yet. `pnpm check:agent` runs three typed conversations with the real model, two
-in the real CRM and one in an in-memory CRM that holds an account named like an instruction. It
-prints the tokens they used and the server's response time: from receiving the text to sending
-the first sentence, without speech recognition or the start of the voice. It needs a
-Gemini key, and its numbers belong here once it has run.
+One contact from start to save, with a correction, a refusal to save and a reading back, measured
+twice on the hosted demo with `gemini-3.5-flash-lite` (typed, 2026-12-24):
+
+|                         | First run | Second run |
+| ----------------------- | --------- | ---------- |
+| Requests by the agent   | 12        | 13         |
+| Tokens                  | 56,905    | 61,296     |
+| First sentence, median  | 0.7 s     | 0.6 s      |
+| First sentence, slowest | 2.3 s     | 0.7 s      |
+
+- **Money:** the demo runs on a free key. At [Google's paid price](https://aistudio.google.com/docs/pricing)
+  such a contact costs about 2 cents. This is an estimate: nearly all the tokens are input, but the
+  check counts input and output together. Writing down the user's speech comes on top.
+- **Time:** from the server receiving the text to it sending the first sentence. In 13 of the 14
+  turns that was under the target of 2 seconds. Speech recognition and the start of the voice are
+  not in it.
+- **Requests:** a slow or failed one is sent to Google again, and the table counts it once.
+- **A day:** the daily budget of 2 million tokens is enough for about 30 such contacts.
+
+`pnpm check:agent` prints these numbers. It has two more conversations: an account that matches
+twice, and an account named like an instruction. Those have not run to the end: Google refused the
+free key (429) in the second conversation of both runs. The one turn of it that was timed took 2.8
+seconds to its first sentence. The check now waits a minute between conversations, which has not
+been tried with the real model yet.
 
 ## Architecture
 
@@ -190,7 +209,8 @@ tried against the real services, and what came of it, is in [docs/what-we-tried.
   cannot (a phone, an older browser, a Mac that refused the permission), only the echo guard does
   the work, tuned on the phrases of a few calls by one person.
 - **Few runs with a real model.** A contact was created and saved by voice in a few calls
-  by one person. `pnpm check:agent` checks the agent's own words, and has not been run.
+  by one person. `pnpm check:agent` checks the agent's own words; so far only its
+  first conversation has passed (see [What a call costs](#what-a-call-costs)).
 - **A shared public demo.** It can reset its data, change its pages or be down. Invented details
   only. `pnpm check:live` tells in under a minute whether the driver still fits the demo.
 - **One workflow.** The agent creates a contact. It cannot edit one after Save: it says what was
@@ -198,17 +218,21 @@ tried against the real services, and what came of it, is in [docs/what-we-tried.
 - **English only**, for recognition and speech.
 - **Gemini can be slow, and this server cannot change that.** On free keys the same kind of request
   took from 0.6 to 9 seconds, and in one test call six of seven took longer than two. The user then
-  waits in silence. No request was refused for a spent quota, and writing down speech, on another
-  Gemini model, stayed under about a second, so the likely cause is load on the model. To see
-  whether a pause was Gemini's, look at `ms` in the `model_request` lines of the server's log. Two
+  waits in silence. None of those requests was refused for a spent quota, and writing down speech,
+  on another Gemini model, stayed under about a second, so the likely cause is load on the model. To
+  see whether a pause was Gemini's, look at `ms` in the `model_request` lines of the server's log. Two
   ways out [were tried](docs/what-we-tried.md) and are not in the code: another Gemini model for the
   second request answered badly, and the demo's key does not get Google's paid
   [priority tier](https://ai.google.dev/gemini-api/docs/priority-inference). An ordinary paid key
   lifts the quota, but Google promises no faster replies for it.
-- **Response time is not measured yet.** The target is a first spoken sentence within 2 seconds
-  of the user's last word; `pnpm check:agent` measures only the server's part of that, from
-  the text it receives to the sentence it sends. The whole time, from the last word to
-  audible speech, has to be measured in a call by voice.
+- **Only the server's part of the response time is measured**, see
+  [What a call costs](#what-a-call-costs). The target is a first spoken sentence within 2 seconds of
+  the user's last word. The whole time, from the last word to audible speech, has to be measured in
+  a call by voice.
+- **A free key has a limit that two calls in a row can reach.** Typed without a pause, the agent was
+  refused at its 15th and its 18th request; a few minutes later the key worked again. Google limits both requests
+  and tokens a minute, and the log does not say which it was. A call by voice is slower, but two
+  calls share the key. The agent then says that it cannot answer right now.
 - **The daily budget is counted in memory**, so a restart resets it. The key's own
   spending limit is the cap that does not depend on this server.
 

@@ -102,6 +102,7 @@ interface Scenario {
   /** Runs while the model answers "filled in so far", a reply that then never comes. */
   whileAnswering?: (controls: Controls) => void;
   settleMs?: number;
+  pauseMs?: number;
   onPrint?: (line: string, controls: Controls) => void;
 }
 
@@ -116,6 +117,7 @@ async function runCheck({
   strayAfter,
   whileAnswering,
   settleMs = SETTLE_MS,
+  pauseMs,
   onPrint,
 }: Scenario = {}) {
   const lines: string[] = [];
@@ -205,6 +207,7 @@ async function runCheck({
     keep,
     signal: stop.signal,
     settleMs,
+    ...(pauseMs === undefined ? {} : { pauseMs }),
     print: (line) => {
       lines.push(line);
       if (line.startsWith("  you:")) {
@@ -481,6 +484,50 @@ describe.concurrent("Given the agent check", { timeout: 30_000 }, () => {
       expect(failed).toHaveLength(1);
       expect(left).toEqual([]);
     });
+  });
+
+  describe("when the check is stopped in a pause between two conversations", () => {
+    it.each([1, 2])(
+      "then it ends at once, types nothing more and still deletes the contact (pause %i)",
+      async (stoppedPause) => {
+        const pauseMs = 2000;
+        const crm = new CheckedCrm();
+        let conversations = 0;
+        let typed = 0;
+        let typedBeforePause = 0;
+        let pausedAt = 0;
+        let savedWhenStopped = 0;
+        const { passed, failed, left } = await runCheck({
+          crm,
+          pauseMs,
+          onPrint: (line, { stop }) => {
+            if (line.startsWith("  you:")) {
+              typed += 1;
+            }
+            if (!line.startsWith("  This call:")) {
+              return;
+            }
+            conversations += 1;
+            if (conversations === stoppedPause) {
+              typedBeforePause = typed;
+              pausedAt = performance.now();
+              // Without a pause the next conversation types its first line well within this time.
+              setTimeout(() => {
+                savedWhenStopped = crm.saved.length;
+                stop();
+              }, 500);
+            }
+          },
+        });
+
+        expect(performance.now() - pausedAt).toBeLessThan(pauseMs);
+        expect(savedWhenStopped).toBe(1);
+        expect(typed).toBe(typedBeforePause);
+        expect(passed).toBe(false);
+        expect(failed).toHaveLength(1);
+        expect(left).toEqual([]);
+      },
+    );
   });
 
   describe("when the check is stopped while the CRM still stores the contact", () => {

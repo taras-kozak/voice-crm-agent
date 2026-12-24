@@ -87,7 +87,8 @@ through the real model. Neither runs in the hooks or in CI: one needs the networ
 costs tokens.
 
 The agent check runs on the model in `AGENT_MODEL`. It needs that company's key (`GEMINI_API_KEY`
-in `.env`) and stops with a message when there is none. Its checks test two different things:
+in `.env`) and stops with a message when there is none. It waits a minute between
+conversations, two in all, because a free key has a limit per minute. Its checks test two different things:
 
 - **The model.** The check sees every call of `save_contact` in the model's replies, refused by
   the Save gate or not: the agent must not try to save before the user's yes, on "Don't save it
