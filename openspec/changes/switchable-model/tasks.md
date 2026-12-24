@@ -6,7 +6,7 @@ Done and archived as `2026-12-24-switchable-model-settings`: the settings, the e
 
 - [ ] 2.1 With a real Gemini key, before anything else: a conversation with two tool calls, an interruption note after a tool result, and a thought signature sent back; record the times next to those of the present code
 - [ ] 2.2 Add the packages at exact versions at least three days old
-- [ ] 2.3 `llm/sdk-model.ts`: the conversation, tools, reasons to stop, tokens of a finished and of a stopped request
+- [ ] 2.3 `llm/sdk-model.ts`: the conversation, tools, reasons to stop, tokens of a finished and of a stopped request, and on Gemini the priority a copy asks for, with the tier it was served on in the log
 - [ ] 2.4 The common set of tests against a fake server, run for `google`
 - [ ] 2.5 Remove `gemini-model.ts` and the streaming half of `gemini.ts`; the lint rule for `@ai-sdk/*`
 - [ ] 2.6 A call by voice on the new code; no merge when the median time to an answer grew by more than 0.2 seconds

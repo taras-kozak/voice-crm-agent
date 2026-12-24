@@ -148,10 +148,13 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   and the next request tells it so.
 - **A slow request is sent twice.** Many of Gemini's replies are there in one to two seconds, but
   some hang for seven to nine. After two silent seconds the same request goes out again, and the
-  first complete reply that can be used wins. It costs some extra tokens, and does not help when
-  Gemini is slow as a whole (see Limits). This happens only at `AGENT_REASONING=minimal`: above
-  it the silence is the model thinking. That a contact is saved is said by the server at once,
-  without the model.
+  first complete reply that can be used wins. The second one asks for Google's
+  [priority tier](https://aistudio.google.com/docs/priority-inference), which goes ahead of usual
+  requests on a key that has it, for about twice the price of that one request. The one key we
+  tried without it got the usual handling. Asking twice costs some extra tokens, and without
+  priority it does not help when Gemini is slow as a whole (see Limits). This happens only at
+  `AGENT_REASONING=minimal`: above it the silence is the model thinking. That a contact is saved is
+  said by the server at once, without the model.
 - **The model hears the consent, the code checks the facts.** Whether "come on, just create it"
   is a yes is the model's to say, so no list of phrases stands between the user and the save. What
   a model can get wrong without noticing is checked in code: `save_contact` runs only if the user
@@ -230,11 +233,13 @@ tried against the real services, and what came of it, is in [docs/what-we-tried.
   took from 0.6 to 9 seconds, and in one test call six of seven took longer than two. The user then
   waits in silence. None of those requests was refused for a spent quota, and writing down speech,
   on another Gemini model, stayed under about a second, so the likely cause is load on the model. To
-  see whether a pause was Gemini's, look at `ms` in the `model_request` lines of the server's log. Two
-  ways out [were tried](docs/what-we-tried.md) and are not in the code: another Gemini model for the
-  second request answered badly, and the demo's key does not get Google's paid
-  [priority tier](https://ai.google.dev/gemini-api/docs/priority-inference). An ordinary paid key
-  lifts the quota, but Google promises no faster replies for it.
+  see whether a pause was Gemini's, look at `ms` in the `model_request` lines of the server's log. The
+  second request asks for priority, but on this demo's key Google answered every such request on its
+  standard tier, so here it changes nothing. That it is faster on a key with priority is what
+  [Google documents](https://aistudio.google.com/docs/priority-inference), and we rely on it. Sending
+  the second request to another Gemini model [was tried](docs/what-we-tried.md) and dropped: that
+  model made things up. An ordinary paid key lifts the quota, but Google promises no faster replies
+  for it.
 - **Only the server's part of the response time is measured**, see
   [What a call costs](#what-a-call-costs). The target is a first spoken sentence within 2 seconds of
   the user's last word. The whole time, from the last word to audible speech, has to be measured in

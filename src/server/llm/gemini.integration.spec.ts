@@ -131,6 +131,12 @@ function piece(
   };
 }
 
+/** The piece, with the tier the API says it handled the request on. */
+function servedOn(tier: unknown, chunk: object): object {
+  const { usageMetadata } = chunk as { usageMetadata: object };
+  return { ...chunk, usageMetadata: { ...usageMetadata, serviceTier: tier } };
+}
+
 /** A piece of a reply that says neither how many tokens it took nor that the reply ended. */
 const UNCOUNTED = { candidates: [{ content: { role: "model", parts: [{ text: "Who" }] } }] };
 
@@ -343,7 +349,12 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
     it("then the same request goes out once more, and the user hears the reply to that one once", async () => {
       const { url, requests } = await givenApi(
         { silent: true },
-        { chunks: [piece([{ text: "Hi" }], "STOP", 30, 12)] },
+        {
+          chunks: [
+            servedOn("standard", piece([{ text: "H" }])),
+            piece([{ text: "i" }], "STOP", 30, 12),
+          ],
+        },
       );
 
       const { logged, page } = await firstRequest(url);
@@ -353,10 +364,12 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
         outcome: "replied",
         retries: 0,
         copy: "answered",
+        copyTier: "standard",
         thinkingTokens: 12,
       });
       expect(requests).toHaveLength(2);
-      expect(requests[1]?.body).toEqual(requests[0]?.body);
+      expect(requests[0]?.body).not.toHaveProperty("service_tier");
+      expect(requests[1]?.body).toEqual({ ...requests[0]?.body, service_tier: "priority" });
       await vi.waitFor(() => {
         expect(requests[0]?.closed).toBe(true);
       });
@@ -374,6 +387,27 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       expect(reply.tokens).toBe(60);
     }, 15_000);
 
+    it("then a tier that is not a short word is left out, and the reply is used all the same", async () => {
+      const { url } = await givenApi(
+        { silent: true },
+        {
+          chunks: [
+            servedOn(7, piece([{ text: "H" }])),
+            servedOn("no tier but a whole sentence", piece([{ text: "i" }], "STOP", 30)),
+          ],
+        },
+      );
+      // A short limit: a copy that failed would leave only the silent request to wait for.
+      const request = geminiModel(KEY, SETTINGS, url, 3500).request([QUESTION]);
+
+      const reply = await request.reply;
+
+      expect(reply.content).toContainEqual({ type: "text", text: "Hi" });
+      expect(reply.tokens).toBe(60);
+      expect(request.effortSoFar()).toMatchObject({ copy: "answered" });
+      expect(request.effortSoFar()).not.toHaveProperty("copyTier");
+    }, 15_000);
+
     it("then both requests stop when the user speaks", async () => {
       const { url, requests } = await givenApi({ silent: true });
 
@@ -387,16 +421,40 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
   });
 
   describe("when a slow request is answered before its copy", () => {
-    it("then its reply is used and the copy stops", async () => {
+    it("then its reply is used, the copy stops, and the log still names the copy's tier", async () => {
       const { url, requests } = await givenApi(
-        { chunks: [piece([{ text: "Hi" }], "STOP")], afterMs: 2600 },
-        { silent: true },
+        { chunks: [servedOn("standard", piece([{ text: "Hi" }], "STOP"))], afterMs: 2600 },
+        { chunks: [servedOn("priority", piece([{ text: "Who" }]))], staysOpen: true },
       );
 
-      const { logged } = await firstRequest(url);
+      const { logged, page } = await firstRequest(url);
 
-      expect(logged).toMatchObject({ outcome: "replied", copy: "sent" });
+      expect((await page.sentence(2)).text).toBe("Hi");
+      expect(logged).toMatchObject({ outcome: "replied", copy: "sent", copyTier: "priority" });
       expect(requests).toHaveLength(2);
+      await vi.waitFor(() => {
+        expect(requests[1]?.closed).toBe(true);
+      });
+    }, 15_000);
+  });
+
+  describe("when a slow request is refused after its copy went out, and is tried again", () => {
+    it("then the new try asks for no priority", async () => {
+      const { url, requests } = await givenApi(
+        { ...overloaded, afterMs: 2300 },
+        { silent: true },
+        { chunks: [piece([{ text: "Hi" }], "STOP")] },
+      );
+
+      const reply = await modelAt(url).request([QUESTION]).reply;
+
+      expect(reply.content).toContainEqual({ type: "text", text: "Hi" });
+      expect(requests.map(({ body }) => body["service_tier"])).toEqual([
+        undefined,
+        "priority",
+        undefined,
+      ]);
+      // It never answered at all.
       await vi.waitFor(() => {
         expect(requests[1]?.closed).toBe(true);
       });
@@ -416,6 +474,25 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       expect(requests).toHaveLength(2);
       expect(reply.content).toContainEqual({ type: "text", text: "Hi" });
       expect(reply.tokens).toBe(30);
+    }, 15_000);
+  });
+
+  describe("when the API refuses the copy of a slow request because of its tier", () => {
+    it("then the user hears the reply to the first request, and no error", async () => {
+      const { url, requests } = await givenApi(
+        { chunks: [servedOn("standard", piece([{ text: "Hi" }], "STOP"))], afterMs: 2600 },
+        { status: 400, type: "INVALID_ARGUMENT" },
+      );
+
+      const { logged, page } = await firstRequest(url);
+
+      expect((await page.sentence(2)).text).toBe("Hi");
+      expect(logged).toMatchObject({ outcome: "replied", copy: "sent" });
+      // The tier the first request ran on is not the copy's.
+      expect(logged).not.toHaveProperty("copyTier");
+      expect(server?.logs.map(({ event }) => event)).not.toContain("model_error");
+      expect(requests).toHaveLength(2);
+      expect(requests[1]?.body["service_tier"]).toBe("priority");
     }, 15_000);
   });
 
@@ -481,7 +558,8 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
 
       expect(requests).toHaveLength(2);
       expect(reply.stopReason).toBe("max_tokens");
-      expect(reply.tokens).toBe(30 + estimateOf(requests[1]));
+      // The copy sends the same conversation. That it asks for priority is no text for the model.
+      expect(reply.tokens).toBe(30 + estimateOf(requests[0]));
     }, 15_000);
   });
 
@@ -512,7 +590,8 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
 
       expect(requests).toHaveLength(2);
       expect(outcome).toMatchObject({ status: 429 });
-      expect(request.tokensSoFar()).toBe(estimateOf(requests[1]));
+      // Both sent the model the same. The tier the copy also asks for is nothing the model reads.
+      expect(request.tokensSoFar()).toBe(estimateOf(requests[0]));
     }, 15_000);
   });
 
@@ -563,6 +642,7 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       expect(await outcome).not.toBe("replied");
       expect(open.tokensSoFar()).toBe(19);
       expect(open.effortSoFar().thinkingTokens).toBe(8);
+      expect(open.effortSoFar()).not.toHaveProperty("copyTier");
     }, 15_000);
 
     it("then a reply that ended before that and cannot be used is not given to it", async () => {
@@ -592,13 +672,14 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       const { url, requests } = await givenApi(
         answer,
         // Slow, so that a copy sent by mistake does not answer before the new try goes out.
-        { chunks: [piece([{ text: "Hi" }], "STOP")], afterMs: 800 },
+        { chunks: [servedOn("standard", piece([{ text: "Hi" }], "STOP"))], afterMs: 800 },
       );
 
       const { logged } = await firstRequest(url);
 
       expect(logged).toMatchObject({ outcome: "replied", retries: 1 });
       expect(logged?.["copy"]).toBeUndefined();
+      expect(logged).not.toHaveProperty("copyTier");
       expect(requests).toHaveLength(2);
     }, 15_000);
   });
@@ -628,6 +709,7 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       await modelAt(url, { reasoning: "low" }).request([QUESTION]).reply;
 
       expect(requests).toHaveLength(1);
+      expect(requests[0]?.body).not.toHaveProperty("service_tier");
     }, 15_000);
   });
 
@@ -950,6 +1032,12 @@ describe("Given an API that refuses a request", () => {
 
       expect(reply.stopReason).toBe("end_turn");
       expect(requests).toHaveLength(4);
+      expect(requests.map(({ body }) => body["service_tier"])).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      ]);
     }, 15_000);
   });
 

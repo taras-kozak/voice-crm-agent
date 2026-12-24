@@ -788,7 +788,7 @@ class ContactAgent implements CallAgent {
     requestedAt: number,
     outcome: "replied" | "failed" | "stopped",
   ): void {
-    const { retries, thinkingTokens, copy } = request.effortSoFar();
+    const { retries, thinkingTokens, copy, copyTier } = request.effortSoFar();
     this.deps.log("model_request", {
       session: this.context.sessionId,
       outcome,
@@ -796,6 +796,7 @@ class ContactAgent implements CallAgent {
       retries,
       ...(thinkingTokens === undefined ? {} : { thinkingTokens }),
       ...(copy === undefined ? {} : { copy }),
+      ...(copyTier === undefined ? {} : { copyTier }),
     });
   }
 
