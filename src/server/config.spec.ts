@@ -4,17 +4,22 @@ import { ConfigError, loadConfig } from "./config.ts";
 
 const CODE = "0123456789abcdefghij";
 
-/** The variables a refused environment names, or an empty list when it loads. */
-function refused(environment: Record<string, string>): string[] {
+/** The error of a refused environment, or undefined when it loads. */
+function refusal(environment: Record<string, string>): ConfigError | undefined {
   try {
     loadConfig(environment);
-    return [];
+    return undefined;
   } catch (error) {
     if (error instanceof ConfigError) {
-      return error.variables;
+      return error;
     }
     throw error;
   }
+}
+
+/** The variables a refused environment names, or an empty list when it loads. */
+function refused(environment: Record<string, string>): string[] {
+  return refusal(environment)?.variables ?? [];
 }
 
 describe("loadConfig", () => {
@@ -93,6 +98,60 @@ describe("loadConfig", () => {
   it("names the variable that does not parse", () => {
     expect(refused({ PORT: "eighty" })).toEqual(["PORT"]);
     expect(refused({ AGENT_REASONING: "MINIMAL" })).toEqual(["AGENT_REASONING"]);
+  });
+
+  it("reads the models and the reasoning it is given; a model's own name may hold a slash", () => {
+    const config = loadConfig({
+      AGENT_MODEL: "google/models/gemini-x",
+      AGENT_REASONING: "high",
+      TRANSCRIBE_MODEL: "google/gemini-y",
+    });
+
+    expect(config.agentModel).toEqual({ provider: "google", model: "models/gemini-x" });
+    expect(config.agentReasoning).toBe("high");
+    expect(config.transcribeModel).toEqual({ provider: "google", model: "gemini-y" });
+  });
+
+  it.each([
+    { variable: "AGENT_MODEL", value: "gogle/gemini-x", problem: "an unknown company" },
+    { variable: "AGENT_MODEL", value: "gemini-x", problem: "no company" },
+    { variable: "AGENT_MODEL", value: "google/", problem: "no model" },
+    { variable: "TRANSCRIBE_MODEL", value: "gogle/gemini-x", problem: "an unknown company" },
+  ])(
+    "refuses $variable=$value, which names $problem, and says which companies there are",
+    ({ variable, value }) => {
+      const error = refusal({ [variable]: value });
+
+      expect(error?.variables).toEqual([variable]);
+      expect(error?.message).toContain("google");
+    },
+  );
+
+  it("refuses settings with an old name, and says what to write for each", () => {
+    const error = refusal({
+      GEMINI_MODEL: "gemini-x",
+      GEMINI_THINKING_LEVEL: "low",
+      GEMINI_TRANSCRIBE_MODEL: "gemini-y",
+    });
+
+    expect(error?.variables).toEqual([
+      "GEMINI_MODEL",
+      "GEMINI_THINKING_LEVEL",
+      "GEMINI_TRANSCRIBE_MODEL",
+    ]);
+    expect(error?.message).toContain("AGENT_MODEL=google/gemini-x");
+    expect(error?.message).toContain("AGENT_REASONING=low");
+    expect(error?.message).toContain("TRANSCRIBE_MODEL=google/gemini-y");
+  });
+
+  it.each(["", " "])("passes over settings with an old name that hold %j", (empty) => {
+    const config = loadConfig({
+      GEMINI_MODEL: empty,
+      GEMINI_THINKING_LEVEL: empty,
+      GEMINI_TRANSCRIBE_MODEL: empty,
+    });
+
+    expect(config.agentModel).toEqual(loadConfig({}).agentModel);
   });
 
   it("adds the closing slash the driver's addresses rely on", () => {

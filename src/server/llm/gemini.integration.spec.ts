@@ -41,7 +41,7 @@ type Answer =
   | { chunks: object[]; staysOpen?: boolean; tail?: string; afterMs?: number }
   /** A whole body, as the Interactions API answers. */
   | { status: number; json: unknown }
-  | { drops: true }
+  | { drops: true; afterMs?: number }
   | { silent: true }
   | { redirectTo: string };
 
@@ -540,11 +540,15 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
     }, 15_000);
   });
 
-  describe("when it refuses the request just before a copy is due", () => {
+  describe.each<{ failure: string; answer: Answer }>([
+    { failure: "refuses the request", answer: { ...overloaded, afterMs: 1700 } },
+    { failure: "drops the connection", answer: { drops: true, afterMs: 1700 } },
+  ])("when it $failure just before a copy is due", ({ answer }) => {
     it("then the request is tried again, and no copy is sent", async () => {
       const { url, requests } = await givenApi(
-        { ...overloaded, afterMs: 1700 },
-        { chunks: [piece([{ text: "Hi" }], "STOP")] },
+        answer,
+        // The new try is still silent when the copy would be due.
+        { chunks: [piece([{ text: "Hi" }], "STOP")], afterMs: 800 },
       );
 
       const { logged } = await firstRequest(url);
@@ -833,6 +837,26 @@ describe("Given a reply that does not end", () => {
       expect(outcome).toEqual({ errorType: "UNAVAILABLE", status: 503 });
     });
   });
+
+  describe("when it breaks off after its first piece, and a new try would get a whole reply", () => {
+    it.each([
+      {
+        cause: "the API reports that it is overloaded",
+        chunks: [started, { error: { code: 503, status: "UNAVAILABLE" } }],
+      },
+      { cause: "the API closes the stream early", chunks: [started] },
+    ])("then it fails and is not asked for again: $cause", async ({ chunks }) => {
+      const { url, requests } = await givenApi(
+        { chunks },
+        { chunks: [piece([{ text: "Hi" }], "STOP")] },
+      );
+
+      const outcome = await outcomeOf(modelAt(url).request([QUESTION]).reply);
+
+      expect(outcome).not.toBe("replied");
+      expect(requests).toHaveLength(1);
+    });
+  });
 });
 
 describe("Given an API that refuses a request", () => {
@@ -921,16 +945,6 @@ describe("Given an API that refuses a request", () => {
 
       await expect(modelAt(url).request([QUESTION]).reply).rejects.toMatchObject({ kind });
     });
-  });
-
-  describe("when it stays overloaded", () => {
-    it("then the agent learns that the API is not available", async () => {
-      const { url } = await givenApi({ status: 503, type: "UNAVAILABLE" });
-
-      await expect(modelAt(url).request([QUESTION]).reply).rejects.toMatchObject({
-        kind: "unavailable",
-      });
-    }, 15_000);
   });
 });
 

@@ -200,7 +200,10 @@ export interface TestServerOptions {
   hasServerKey?: boolean;
   /** What the API answers about a key. */
   keyCheck?: (key: string, signal: AbortSignal) => KeyCheck | Promise<KeyCheck>;
-  /** What the transcription model answers; without it, that nothing was said. */
+  /**
+   * What the transcription model answers; without it, that nothing was said. Left out, as in
+   * `main.ts`, when the environment turns the model off.
+   */
   transcribe?: Transcribe;
   crmUnreachable?: boolean;
   /** The CRM login finishes only once this settles. */
@@ -447,7 +450,7 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     maxConnections: options.maxConnections,
     log,
     checkKey,
-    transcribe: options.transcribe ?? (async () => ""),
+    transcribe: config.transcribeModel && (options.transcribe ?? (async () => "")),
     openCrm: async () => {
       await options.crmLogin;
       if (options.crmUnreachable === true) {
