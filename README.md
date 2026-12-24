@@ -279,6 +279,9 @@ Most of these choices look arbitrary until you know what they protect against. T
   pnpm fails the install when a dependency has a script that is not listed.
 - **Dependabot waits as long.** `cooldown` in `.github/dependabot.yml` is three days too. A security
   update ignores it by design; `openspec/specs/dependency-supply-chain/spec.md` says what to do then.
+- **Known faults are looked up.** A pull request that changes the packages runs `pnpm audit` and shows
+  red on a high or critical advisory. It does not block the merge, because the fix may be younger than
+  three days. Dependabot reports advisories that are published later.
 - **CI pins its actions.** Each one is referenced by its full commit SHA, with the version in a
   comment. The workflows have only `contents: read`, except the job that publishes the link to the
   demo, and checkout does not keep its credentials.

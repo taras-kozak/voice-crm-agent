@@ -6,9 +6,9 @@ Groups 1 and 2 (supply-chain policy and code quality checks) are done and archiv
 
 - [ ] 3.1 Add husky 9.1.7 and `.husky/install.mjs`, wired through the `prepare` script, skipped when `CI=true` or `NODE_ENV=production`
 - [ ] 3.2 Add `@commitlint/cli` and `@commitlint/config-conventional` 20.5.3, `commitlint.config.js` and the `commit-msg` hook
-- [ ] 3.3 Add the `pre-push` hook: format check, lint, deps check, typecheck, test, then informational `pnpm audit --audit-level high`
+- [ ] 3.3 Add the `pre-push` hook: format check, lint, deps check, typecheck, test
 - [ ] 3.4 Confirm a bad commit message is rejected and a type error blocks a push
-- [ ] 3.5 Confirm a push goes through when only the audit reports an advisory, and that `NODE_ENV=production pnpm install` does not run husky
+- [ ] 3.5 Confirm that `NODE_ENV=production pnpm install` does not run husky
 
 ## 4. Continuous integration
 
@@ -19,6 +19,5 @@ The workflow, the Dependabot config and the alert settings (4.1 to 4.6) are done
 The README, `.env.example` and `docs/definition-of-done.md` (5.1a, 5.5, 5.6) are done and archived as `2026-12-24-set-up-repository-documents`.
 
 - [ ] 5.1 Add `.editorconfig`
-- [ ] 5.2 Add `.github/pull_request_template.md` with What Changed, Why This Change and How to Test
 - [ ] 5.3 Add `LICENSE` once the maintainer picks the license, and set `package.json` `license` to match (`MIT` or `UNLICENSED`)
 - [ ] 5.4 Add `CLAUDE.md`: commands, supply-chain rules (including direct dependencies only from the registry), commit and pull request conventions, `.env.example` and live-check rules, end-of-work checks

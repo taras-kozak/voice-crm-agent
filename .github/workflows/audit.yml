@@ -1,0 +1,37 @@
+# Compares the locked packages with the published advisories when a pull request changes them, and
+# fails on a high or critical one. A merge does not wait for it: an advisory can appear without any
+# change here, and its fix may be younger than the three days a new version has to wait. Advisories
+# published later are Dependabot's to report.
+name: Audit
+
+on:
+  pull_request:
+    paths: [package.json, pnpm-lock.yaml, pnpm-workspace.yaml, .github/workflows/audit.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No version here: it comes from `packageManager` in package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      # Nothing is installed: the audit reads the lockfile.
+      - name: Audit the locked packages
+        run: pnpm audit --audit-level=high

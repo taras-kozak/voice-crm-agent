@@ -2,7 +2,7 @@
 
 The repository holds a voice-driven agent that operates EspoCRM's public demo, built as a job application demo. The reviewers will clone it, run it, and read the code. It has dependencies, an OpenSpec setup, the pnpm supply-chain policy (PR #1), a CodeRabbit review config, `.coderabbit.yaml` (PR #3), and the code quality checks, done and archived as `2026-12-21-set-up-repository-dependencies-and-checks`. The CI workflow and the Dependabot config are done and archived as `2026-12-22-set-up-repository-ci`. Hooks and some of the documents are still open. When this change began there was no source code: the agent is planned in a separate change.
 
-The setup chosen here is a set of tools that work together and are fast on a small project: pnpm supply-chain policy, oxfmt, type-aware oxlint, knip, husky with commitlint, and a pre-push hook with an informational `pnpm audit`, for a single-package Node project.
+The setup chosen here is a set of tools that work together and are fast on a small project: pnpm supply-chain policy, oxfmt, type-aware oxlint, knip, husky with commitlint, and a pre-push hook that runs the local checks, for a single-package Node project.
 
 ## Goals / Non-Goals
 
@@ -26,12 +26,12 @@ Done and archived as `2026-12-21-set-up-repository-dependencies-and-checks`: oxf
 
 Versions still to add: husky 9.1.7, `@commitlint/cli` and `@commitlint/config-conventional` 20.5.3. They pass the release-age rule.
 
-### husky hooks, audit informational
+### husky hooks
 
 Purpose: husky installs the Git hooks from `.husky/` on `pnpm install`.
 Alternatives: lefthook or simple-git-hooks. Rejected: no gain over husky for a few hooks. A pre-commit hook with lint-staged is left out to keep commits fast; pre-push and CI cover it.
 
-The commit-msg hook runs commitlint; pre-push runs format check, lint, dependency check, typecheck, tests, then `pnpm audit --audit-level high || true`. The audit only reports: a new advisory can appear without any change in the branch, and the policy forbids silencing it with overrides, so blocking would stall unrelated work. Advisories are fixed in their own pull request.
+The commit-msg hook runs commitlint; pre-push runs format check, lint, dependency check, typecheck and tests. The audit moved to CI in `2026-12-24-audit-dependencies`.
 
 ### commitlint with config-conventional
 
@@ -42,7 +42,7 @@ Done and archived as `2026-12-22-set-up-repository-ci`: the CI workflow with pin
 
 ### Documents written for their readers
 
-The README and `docs/definition-of-done.md` are done and archived as `2026-12-24-set-up-repository-documents`. `CLAUDE.md` for AI agents: commands, supply-chain rules, commit and pull request conventions, configuration rules and end-of-work checks. The pull request template uses the headings CodeRabbit reads (What Changed, Why This Change, How to Test).
+The README and `docs/definition-of-done.md` are done and archived as `2026-12-24-set-up-repository-documents`. `CLAUDE.md` for AI agents: commands, supply-chain rules, commit and pull request conventions, configuration rules and end-of-work checks. The pull request template is done and archived as `2026-12-24-look-at-new-packages`.
 
 ## Risks / Trade-offs
 
