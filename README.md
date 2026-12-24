@@ -127,11 +127,11 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   some hang for seven to nine. After two silent seconds the same request goes out again, and the
   first complete reply that can be used wins. The second one asks for Google's
   [priority tier](https://aistudio.google.com/docs/priority-inference), which goes ahead of usual
-  requests on a paid key that has it, for about twice the price of that one request. Any other key
-  gets the usual handling. Asking twice costs some extra tokens, and without priority it does not help when
-  Gemini is slow as a whole (see Limits). This happens only at `AGENT_REASONING=minimal`: above
-  it the silence is the model thinking. That a contact is saved is said by the server at once,
-  without the model.
+  requests on a key that has it, for about twice the price of that one request. The one key we
+  tried without it got the usual handling. Asking twice costs some extra tokens, and without
+  priority it does not help when Gemini is slow as a whole (see Limits). This happens only at
+  `AGENT_REASONING=minimal`: above it the silence is the model thinking. That a contact is saved is
+  said by the server at once, without the model.
 - **The model hears the consent, the code checks the facts.** Whether "come on, just create it"
   is a yes is the model's to say, so no list of phrases stands between the user and the save. What
   a model can get wrong without noticing is checked in code: `save_contact` runs only if the user
@@ -203,9 +203,11 @@ The reasoning behind each, with the alternatives that were rejected, is in
   Gemini model, stayed under about a second, so the likely cause is load on the model. To see
   whether a pause was Gemini's, look at `ms` in the `model_request` lines of the server's log. The
   second request asks for priority, but on this demo's key Google answered every such request on its
-  standard tier (tried on 2026-12-24), so here it changes nothing. That it is faster on a paid key is what
-  [Google documents](https://aistudio.google.com/docs/priority-inference), and we rely on it. Sending the second request to another model was tried and dropped: that model made
-  things up. An ordinary paid key lifts the quota, but Google promises no faster replies for it.
+  standard tier (tried on 2026-12-24), so here it changes nothing. That
+  it is faster on a key with priority is what
+  [Google documents](https://aistudio.google.com/docs/priority-inference), and we rely on it.
+  Sending the second request to another model was tried and dropped: that model made things up. An
+  ordinary paid key lifts the quota, but Google promises no faster replies for it.
 - **Response time is not measured yet.** The target is a first spoken sentence within 2 seconds
   of the user's last word; `pnpm check:agent` measures only the server's part of that, from
   the text it receives to the sentence it sends. The whole time, from the last word to
