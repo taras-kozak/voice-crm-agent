@@ -9,6 +9,8 @@ import { EspoDriver } from "../src/server/crm/driver.ts";
 import { chosenModels } from "../src/server/llm/providers.ts";
 import { runAgentCheck } from "./agent-check/run.ts";
 
+const PAUSE_MS = 60_000;
+
 /**
  * Ctrl+C or a closed terminal stops the conversation, and the check still cleans up. A second
  * Ctrl+C ends the process at once.
@@ -77,6 +79,7 @@ async function main(): Promise<number> {
       modelFor,
       keep: process.argv.includes("--keep"),
       signal,
+      pauseMs: PAUSE_MS,
       print: (line) => {
         console.log(line);
       },

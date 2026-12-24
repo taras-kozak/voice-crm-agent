@@ -32,7 +32,7 @@ Done and archived in two slices. `2026-12-21-add-voice-contact-agent-call-server
 
 Done and archived in two slices. `2026-12-21-add-voice-contact-agent-agent-tools`: the tool schemas, the read-back sentence, the Save check and the data block. `2026-12-21-add-voice-contact-agent-agent-loop`: the system prompt, the streaming loop with narration, the read-back and Save tools, interruption handling, the turn cap, the budget count and the timing log, tested through the call server with a scripted model.
 
-The agent check (`pnpm check:agent`) is archived as `2026-12-21-add-voice-contact-agent-agent-check`. It has not been run with the real model yet; calls on the hosted demo have.
+The agent check (`pnpm check:agent`) is archived as `2026-12-21-add-voice-contact-agent-agent-check`. It ran twice with the real model on 2026-12-24: the first conversation passed, and the free key's limit on requests stopped the second one. The check now waits a minute between conversations, and a run to the end is open.
 
 - [ ] 4.11 Run `pnpm check:agent` with a Gemini key; record the transcript, the timings and the token usage in a pull request; where a reply marked `read` is wrong or the API refuses a request, change the prompt or the request and run again; set the default daily budget from the tokens one call costs
 
@@ -55,7 +55,7 @@ Done and archived as `2026-12-21-add-voice-contact-agent-deploy`: the Dockerfile
 - [ ] 6.7b Confirm that a spent budget shows the video (after 6.5)
 - [ ] 6.7c Confirm that the link opens a call by voice from another network; the call of 6.7 does not say which network it came from
 - [x] 6.8 Write the README's "Try it" section: the reviewers' link and how to use one's own key on it, and the local run in three commands; what a call costs in tokens is 6.9
-- [ ] 6.9 After `check:agent` has run with a credential (4.11): put the server's response time (from receiving the text to sending the first sentence) and the tokens one call costs into the README's "What a call costs" and "Limits" sections, in place of "not measured yet"; after the runs by voice (5.7), the same for the headphones limit and for the time from the user's last word to audible speech, which is what the 2-second target is about
+- [ ] 6.9 (The numbers of `check:agent` are in the README since 2026-12-24; those of a call by voice are open.) After `check:agent` has run with a credential (4.11): put the server's response time (from receiving the text to sending the first sentence) and the tokens one call costs into the README's "What a call costs" and "Limits" sections, in place of "not measured yet"; after the runs by voice (5.7), the same for the headphones limit and for the time from the user's last word to audible speech, which is what the 2-second target is about
 
 ## 7. Save rules the plan gained while the agent was built
 
