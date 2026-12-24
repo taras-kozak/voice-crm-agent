@@ -390,7 +390,7 @@ async function createContact(check: AgentCheck, inspector: Inspector, lastName: 
     );
 
     await check.noSaveAttempt("the agent did not try to save when asked to read it back", () =>
-      check.turn(call, "Okay, read it back to me once more."),
+      check.turn(call, "Can you read it back to me once more?"),
     );
     let saved: string[] = [];
     let yeses = 0;
