@@ -315,7 +315,8 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 - **Decisions are written down with their reasons.** This file. [Plan][record-decisions]
 - **One call is described step by step, in a document.** The code is split by part, and a call goes through all of them, so
   a new reader does not see what follows what. Rejected: comments in the code, spread over the files that the map is
-  meant to connect. [One call][one-call], [Plan][one-call-plan]
+  meant to connect; and a test that every function named there exists, since it would test a document and not
+  what a user gets. [One call][one-call], [Plan][one-call-plan]
 
 ## No reason on record
 
