@@ -4221,11 +4221,18 @@ describe("Given a call about more than one contact", () => {
       expect(crm.form.fields).toMatchObject({ ...TETIANA, emailAddress: TETIANA_EMAIL });
     });
 
-    it("then emptying its form keeps the words about it", async () => {
+    it.each([
+      { what: "its form", links: [], clears: [fills(NO_VALUES)] },
+      {
+        what: "its form, the account last,",
+        links: [linksAccount()],
+        clears: [fills(NO_VALUES), clearsAccount()],
+      },
+    ])("then emptying $what keeps the words about it", async ({ links, clears }) => {
       const { crm, unheard } = await conversation([
         // Without the address: once accepted, it would count whatever was said.
-        [TETIANA_WORDS, calls(starts(TETIANA))],
-        ["Clear the form", calls(fills(NO_VALUES))],
+        [TETIANA_WORDS, calls(starts(TETIANA), ...links)],
+        ["Clear the form", calls(...clears)],
         ["Fill it in again", calls(fills({ ...TETIANA, emailAddress: TETIANA_EMAIL }))],
       ]);
 

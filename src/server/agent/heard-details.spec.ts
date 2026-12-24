@@ -55,10 +55,12 @@ describe("unheardDetails", () => {
     expect(unheardDetails(EMAIL, inProgress([...said, "at gmail"]))).toEqual([]);
   });
 
-  it("takes an address from before the contact only once a cut-off one is given up", () => {
+  it("takes an address given before a cut-off one only once that one is given up", () => {
     const earlier = ["anna.testenko@example.com"];
 
-    expect(unheardDetails(EMAIL, { current: ["No, anna@"], earlier })).toEqual(["email address"]);
+    // The usual case: the accepted address is also in the words about this contact.
+    const current = [...earlier, "No, anna@"];
+    expect(unheardDetails(EMAIL, { current, earlier })).toEqual(["email address"]);
     expect(unheardDetails(EMAIL, { current: ["No, anna@", "Keep the old one"], earlier })).toEqual(
       [],
     );
