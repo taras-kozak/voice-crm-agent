@@ -34,8 +34,9 @@ export const BUDGET_SPENT_WITH_VIDEO =
 
 export const ENDINGS: Record<EndReason, string> = {
   user: "Call ended.",
-  idle: "The call ended after a period of silence.",
-  duration: "The call reached its time limit and ended.",
+  idle: "The call was closed because nobody spoke for a while, so that others can use its place. Press Start call to begin a new one.",
+  duration:
+    "The call reached its time limit and was closed, so that others can use its place. Press Start call to begin a new one.",
   turns: "The call reached its limit of turns and ended.",
   budget: "Today's demo budget is used up, so the call ended.",
   crm_unreachable: "The CRM demo could not be reached, so the call ended. Please try again later.",

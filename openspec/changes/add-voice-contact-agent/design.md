@@ -117,7 +117,7 @@ Without configuration the server listens on `127.0.0.1` and needs no access code
 - static files resolved inside `public/` only, `nosniff`, and a Content Security Policy for the page;
 - Chromium's sandbox left on in the container (non-root user, no `--no-sandbox`), since the pages it renders hold text written by strangers.
 
-Defaults in `.env.example`: 2 calls at once, 2 minutes idle, 10 minutes per call, 150 turns per call, 2 million tokens per day. The page tells the user before the call starts that the CRM is public and that speech recognition sends audio to the browser vendor, and asks for invented details only.
+Defaults in `.env.example`: 3 calls at once, 2 minutes idle, 10 minutes per call, 150 turns per call, 2 million tokens per day. The page tells the user before the call starts that the CRM is public and that speech recognition sends audio to the browser vendor, and asks for invented details only.
 Limits per client address are not built: the caps on calls and the budget decide how much everyone together may use.
 
 ### Response time is measured
