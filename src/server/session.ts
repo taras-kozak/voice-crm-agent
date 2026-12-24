@@ -50,8 +50,10 @@ export interface SessionDeps {
   slots: CallSlots;
   budget: DailyBudget;
   checkKey: CheckKey;
-  /** Writes speech down on the key the call runs on. */
-  /** Undefined when no model writes speech down: the page then uses its own words. */
+  /**
+   * Writes speech down on the key the call runs on. Undefined when no model does: the page then
+   * uses its own words.
+   */
   transcribe: Transcribe | undefined;
   openCrm: OpenCrm;
   createAgent: CreateAgent;
