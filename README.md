@@ -57,26 +57,6 @@ pnpm exec playwright install --with-deps chromium
 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 ```
 
-## Why the versions are what they are
-
-Most of these choices look arbitrary until you know what they are protecting against.
-
-**Node 26.15.1, and nothing older.** That release fixes CVE-2026-143945: memory corruption in JSON.parse, CVSS 9.8, affecting 26.0.0 through 26.15.0. This server parses JSON arriving over a WebSocket from anyone who opens the page, so the floor is not a style preference. engines is >=26.15.1, a floor rather than an exact pin, so a newer release installs fine. .nvmrc holds the exact version used for development and for the Docker image, and scripts/image-versions.spec.ts fails if .nvmrc, the Dockerfile ARG and package.json drift apart. The property being protected expires the moment Node ships the next security release, so it has to be rechecked, not set once.
-
-**Exact dependency versions, no carets.** saveExact: true in pnpm-workspace.yaml, plus scripts/check-dependency-specifiers.ts in CI, which fails on any direct dependency that is not pinned exactly. A caret range means the next person to run pnpm install gets whatever was published since, which is how a working project acquires a vulnerable tree without anyone changing a line.
-
-**New releases must be three days old.** minimumReleaseAge: 4320. The window exists so that a bad publish is caught by other people before it reaches this project.
-
-**No downgrades.** trustPolicy: no-downgrade, with trustPolicyIgnoreAfter: 43200. A version that suddenly goes backwards is the signature of a stolen publishing token republishing an older, vulnerable release. The 30-day window keeps legitimate deprecations from tripping it.
-
-**Install scripts off.** allowBuilds permits esbuild and nothing else. A postinstall script is the cheapest way to run code during an install, and most packages do not need one.
-
-**Dependabot with the same cooldown.** cooldown: 3 days, matching minimumReleaseAge, so automated updates respect the same window instead of opening PRs that cannot install. A security update ignores the cooldown by design; the comment in dependabot.yml says what to do when that happens.
-
-**CI pins its own actions.** Every action is referenced by full commit SHA with the version in a comment, with permissions: contents: read and persist-credentials: false.
-
-None of these rules depends on remembering them. Each one is enforced by pnpm at install, by a CI step, or by a test that fails when the pins drift.
-
 ### What to try
 
 - **Watch it work.** "Create a contact: Anna Kovalenko, anna@example.com, she works at …" The
@@ -212,6 +192,38 @@ The reasoning behind each, with the alternatives that were rejected, is in
   audible speech, has to be measured in a call by voice.
 - **The daily budget is counted in memory**, so a restart resets it. The key's own
   spending limit is the cap that does not depend on this server.
+
+## Why the versions are what they are
+
+Most of these choices look arbitrary until you know what they protect against. The settings are in
+`pnpm-workspace.yaml` unless another file is named.
+
+- **Node 26.15.1, and nothing older.** That release fixes
+  [CVE-2026-143945](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability):
+  memory corruption in `JSON.parse`, CVSS 9.8, in 26.0.0 through 26.15.0. Node 22 and 24 are not
+  affected. This server parses JSON that arrives over a WebSocket from anyone who opens the page.
+  `engines` in `package.json` is a floor (`>=26.15.1`), and `engineStrict: true` makes
+  `pnpm install` fail on anything older. `.nvmrc` holds the exact version CI uses, the `Dockerfile`
+  repeats it, and `scripts/image-versions.spec.ts` fails if the two differ.
+- **Exact versions, no carets.** The lockfile holds what gets installed. An exact version in
+  `package.json` also means that a direct dependency changes only when someone edits that line.
+  `saveExact: true` writes them so, and `pnpm deps:check` fails on any that is not.
+- **New releases wait three days.** With `minimumReleaseAge: 4320` (minutes), a bad publish is
+  usually caught by others before it reaches this project.
+- **No loss of trust.** With `trustPolicy: no-downgrade`, pnpm refuses a version that has weaker
+  publishing evidence (provenance or a trusted publisher) than an earlier one, which is what a
+  publish with a stolen token looks like. `trustPolicyIgnoreAfter: 43200` limits the check to
+  versions from the last 30 days.
+- **Install scripts off.** A postinstall script is the cheapest way to run code during an install.
+  None may run here: `allowBuilds` lists `esbuild`, which works without its script, as `false`, and
+  pnpm fails the install when a dependency has a script that is not listed.
+- **Dependabot waits as long.** `cooldown` in `.github/dependabot.yml` is three days too. A security
+  update ignores it by design; `openspec/specs/dependency-supply-chain/spec.md` says what to do then.
+- **CI pins its actions.** Each one is referenced by its full commit SHA, with the version in a
+  comment. The workflows have only `contents: read`, and checkout does not keep its credentials.
+
+pnpm and CI check most of this on their own. Three things are left to whoever reviews a change: that
+actions stay pinned by SHA, that the two waiting times stay equal, and new security releases of Node.
 
 ## Checks
 
