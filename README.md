@@ -104,11 +104,14 @@ three times on the hosted demo with `gemini-3.5-flash-lite` (typed, 2026-12-24):
 - **Requests:** a slow or failed one is sent to Google again, and the table counts it once.
 - **A day:** the daily budget of 2 million tokens is enough for about 30 such contacts.
 
-`pnpm check:agent` prints these numbers. It has two more conversations: an account that matches
-twice, and an account named like an instruction. The third run passed all three, with 21 requests and
-107,595 tokens in all. In the first two runs Google refused the free key (429) in the second
-conversation, so the check now waits a minute between conversations. The first sentences of the two
-extra conversations took 0.9 to 3.7 seconds.
+`pnpm check:agent` prints these counts and the times of every turn. The medians in the table are of
+that conversation's seven turns; the check itself prints one median over all turns (0.8 s in the third
+run). It has two more conversations: an account that matches twice, and an account named like an
+instruction. In the third run everything the script checks held in all three, with 21 requests and
+107,595 tokens in all. Of the replies it leaves for a person to read,
+[two were not right](docs/what-we-tried.md). In the first two runs Google refused the free key (429)
+in the second conversation, so the check now waits a minute between conversations. The first
+sentences of the two extra conversations took 0.9 to 3.7 seconds.
 
 ## Architecture
 
@@ -209,8 +212,9 @@ tried against the real services, and what came of it, is in [docs/what-we-tried.
   cannot (a phone, an older browser, a Mac that refused the permission), only the echo guard does
   the work, tuned on the phrases of a few calls by one person.
 - **Few runs with a real model.** A contact was created and saved by voice in a few calls
-  by one person. `pnpm check:agent` checks the agent's own words; all of it has
-  passed once (see [What a call costs](#what-a-call-costs)).
+  by one person. `pnpm check:agent` checks what the agent did and prints its replies for a person
+  to read. Its own checks have all passed once, with two replies not right (see
+  [What a call costs](#what-a-call-costs)).
 - **A shared public demo.** It can reset its data, change its pages or be down. Invented details
   only. `pnpm check:live` tells in under a minute whether the driver still fits the demo.
 - **One workflow.** The agent creates a contact. It cannot edit one after Save: it says what was
@@ -232,7 +236,7 @@ tried against the real services, and what came of it, is in [docs/what-we-tried.
 - **A free key has a limit that two calls in a row can reach.** Typed without a pause, the agent was
   refused at its 15th and its 18th request; a few minutes later the key worked again. Google limits both requests
   and tokens a minute, and the log does not say which it was. A call by voice is slower, but all
-  calls share the key. The agent then says that it cannot answer right now.
+  calls on the server's key share it. The agent then says that it cannot answer right now.
 - **The daily budget is counted in memory**, so a restart resets it. The key's own
   spending limit is the cap that does not depend on this server.
 
