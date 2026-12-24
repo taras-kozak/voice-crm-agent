@@ -146,15 +146,16 @@ Push to `main`, or run the workflow by hand from the Actions tab. It:
 1. checks that the environment is filled;
 2. sends the pushed commit as an archive; the machine unpacks it next to the running version;
 3. sends the `.env` on the connection's input. The machine checks that it arrived whole, builds
-   the images and has the new server read its settings; until then the running version stays up.
-   Then `docker compose up --wait` replaces the containers, and fails when the server does not
-   become healthy;
+   the images, and runs `scripts/check-image.ts` in the new one: it reads the settings and starts
+   Chromium. Until then the running version stays up. Then `docker compose up --wait` replaces the
+   containers. When the server does not become healthy, the last healthy version is started again,
+   and the run fails;
 4. asks `https://<host>/healthz`, from outside.
 
 In the deploy user's home, `voice-crm-agent` is the last version that became healthy,
 `voice-crm-agent.previous` the one before it (without its `.env`), and `voice-crm-agent.next` one
-that is still being deployed or that failed. A version that fails only after its containers
-started leaves the demo down. To go back, revert the commit on `main`. A version
+that is still being deployed or that failed. A version can also be healthy and wrong: to go back
+from one, revert the commit on `main`. A version
 from before `AGENT_MODEL` ignores the three model settings: it runs on its own default model and sends
 speech to Google, also with `TRANSCRIBE_MODEL=off`.
 

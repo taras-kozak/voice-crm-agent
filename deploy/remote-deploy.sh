@@ -41,6 +41,36 @@ wait_for_other_deploys() {
   fi
 }
 
+start_containers() {
+  # --wait fails when the server does not become healthy.
+  docker compose up --detach --remove-orphans --wait --wait-timeout 300 "$@"
+}
+
+# Starts the last healthy release again. Its image has to be built once more, because the new one
+# took its name; Docker still has every layer of it, so that takes seconds.
+bring_back_last_release() {
+  if [[ ! -d "$app" ]]; then
+    echo "$argument did not start, and there is no earlier release." >&2
+    return
+  fi
+  cd "$app"
+  if start_containers --build; then
+    echo "$argument did not become healthy. $(<DEPLOYED_COMMIT) runs again." >&2
+  else
+    echo "$argument did not become healthy, and $(<DEPLOYED_COMMIT) did not start again." >&2
+  fi
+}
+
+make_it_the_last_release() {
+  rm -rf "$app.previous"
+  if [[ -d "$app" ]]; then
+    mv "$app" "$app.previous"
+    # A secret deleted on GitHub must not live on here.
+    rm -f "$app.previous/.env"
+  fi
+  mv "$next" "$app"
+}
+
 case "$verb" in
   source)
     unpacked="$(mktemp -d "$HOME/release.XXXXXX")"
@@ -68,20 +98,14 @@ case "$verb" in
     printf '%s\n' "$settings" >"$next/.env"
     cd "$next"
     docker compose build
-    # The server refuses to start on a setting it cannot read. Ask it before the running
-    # containers are replaced, so that a mistyped value leaves the demo up.
-    docker compose run --rm --no-deps -T app node --input-type=module -e \
-      'const { loadConfig } = await import("/app/src/server/config.ts"); try { loadConfig(process.env); } catch (error) { console.error(error.message); process.exit(1); }' \
-      </dev/null
-    # --wait fails the deploy when the server does not become healthy.
-    docker compose up --detach --remove-orphans --wait --wait-timeout 300
-    rm -rf "$app.previous"
-    if [[ -d "$app" ]]; then
-      mv "$app" "$app.previous"
-      # A secret deleted on GitHub must not live on here.
-      rm -f "$app.previous/.env"
+    # Asked before the running containers are replaced: a mistyped setting or a browser that does
+    # not start leaves the demo up.
+    docker compose run --rm --no-deps -T app node scripts/check-image.ts </dev/null
+    if ! start_containers; then
+      bring_back_last_release
+      exit 1
     fi
-    mv "$next" "$app"
+    make_it_the_last_release
     docker image prune --force >/dev/null
     docker builder prune --force --filter until=168h >/dev/null
     echo "Running $argument."
