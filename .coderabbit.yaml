@@ -182,6 +182,6 @@ knowledge_base:
   code_guidelines:
     filePatterns:
       - files: "docs/definition-of-done.md"
-        applyTo: "src/**"
+        applyTo: "**"
 chat:
   auto_reply: true

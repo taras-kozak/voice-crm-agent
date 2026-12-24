@@ -16,9 +16,9 @@ The workflow, the Dependabot config and the alert settings (4.1 to 4.6) are done
 
 ## 5. Repository documents
 
-- [ ] 5.1 Add `.editorconfig` and `.env.example` (`ANTHROPIC_API_KEY` placeholder and the model settings)
+The README, `.env.example` and `docs/definition-of-done.md` (5.1a, 5.5, 5.6) are done and archived as `2026-12-24-set-up-repository-documents`.
+
+- [ ] 5.1 Add `.editorconfig`
 - [ ] 5.2 Add `.github/pull_request_template.md` with What Changed, Why This Change and How to Test
 - [ ] 5.3 Add `LICENSE` once the maintainer picks the license, and set `package.json` `license` to match (`MIT` or `UNLICENSED`)
 - [ ] 5.4 Add `CLAUDE.md`: commands, supply-chain rules (including direct dependencies only from the registry), commit and pull request conventions, `.env.example` and live-check rules, end-of-work checks
-- [ ] 5.5 Add `docs/definition-of-done.md`: checks, tests for new behaviour, updated documents and `.env.example`, how to record an exception
-- [x] 5.6 Add the `README.md` skeleton: purpose, prerequisites, setup and run commands, configuration through `.env`, checks, and placeholder sections for architecture, decisions and limitations

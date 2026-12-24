@@ -130,6 +130,10 @@ const CHANGE_FAILED =
 const MAY_BE_STORED =
   "Save was not clicked again: it was clicked before and nothing confirmed it, so the contact may already be stored. Do not save this form again, whatever the user says. Tell the user, and offer to look for the contact: open_contacts first, then find_contacts. If it is not there, start_new_contact opens a form that can be saved.";
 
+/** For the next request, after a reply that held text as well as actions. */
+const TEXT_NOT_SPOKEN =
+  '[The text you wrote next to your last actions was not spoken: the user does not know it. When they still need it, such as a question or a warning, say it in your next reply. Do not repeat what a "say" sentence told them, or what the results say they heard or were asked.]';
+
 /**
  * Actions that can change the form, so a read-back given before them no longer holds. Stopped before
  * they ran, they leave the form without what the user asked for.
@@ -293,6 +297,10 @@ class ContactAgent implements CallAgent {
    * interruption after it takes it back. One said behind the call's state never allows any.
    */
   private consentStands = false;
+  /** How many user messages came before the first one about the contact in progress. */
+  private messagesBeforeContact = 0;
+  /** Email addresses and phone numbers accepted so far: given once, they are not made up. */
+  private readonly acceptedDetails: string[] = [];
   /** Whether the user's last words are being answered, with nothing said about them yet. */
   private isAnswering = false;
   /** The answer that was stopped with nothing heard. The page may not have had it yet, and play it. */
@@ -769,6 +777,7 @@ class ContactAgent implements CallAgent {
     const message: HistoryMessage = { role: "assistant", content: reply.content };
     if (reply.stopReason === "tool_use") {
       this.history.push(message);
+      this.noteUnspokenText(textOf(reply.content));
       await this.runTools(toolUsesOf(reply.content));
       return;
     }
@@ -792,6 +801,21 @@ class ContactAgent implements CallAgent {
     }
     final.sentence = this.say(text);
     this.logTurn();
+  }
+
+  /**
+   * Only the sentences of the actions are spoken, so voice and screen stay together. Text beside
+   * them stays in the history, where the model would take it for something the user heard.
+   */
+  private noteUnspokenText(text: string): void {
+    if (text === "") {
+      return;
+    }
+    this.deps.log("text_not_spoken", {
+      session: this.context.sessionId,
+      characters: text.length,
+    });
+    this.pending.push(textBlock(TEXT_NOT_SPOKEN));
   }
 
   /** A refusal, a reply cut at the token limit or one without text: nothing of it is spoken or run. */
@@ -1057,12 +1081,11 @@ class ContactAgent implements CallAgent {
       return { text: this.saveUnconfirmed ? FORM_MAY_BE_STORED : FORM_NOT_SAVED, isError: true };
     }
     if (call.name === "fill_form" || call.name === "start_new_contact") {
-      const { emailAddress, phoneNumber } = call.input.fields ?? {};
-      const unheard = unheardDetails({ emailAddress, phoneNumber }, this.gate.userMessages);
+      const unheard = this.unheardIn(call.input.fields ?? {});
       if (unheard.length > 0) {
         this.deps.log("detail_not_heard", { session: this.context.sessionId });
         return {
-          text: `Nothing was opened or filled: the user has not told you any ${unheard.join(" or ")}, or only the beginning. Never make one up or complete it. Call ${call.name} again without it, and ask the user for it.`,
+          text: `Nothing was opened or filled: the user has not told you any ${unheard.join(" or ")} for this contact, or only the beginning. Never make one up or complete it. Call ${call.name} again without it, and ask the user for it.`,
           isError: true,
         };
       }
@@ -1084,11 +1107,40 @@ class ContactAgent implements CallAgent {
         this.lastReading = undefined;
       }
     }
+    const latestMessage = this.gate.userMessages.length - 1;
+    const wasUnsaved = this.unsavedForm;
     const outcome = await this.act(call, signal);
+    if (wasUnsaved && !this.unsavedForm) {
+      this.contactLeft(latestMessage);
+    }
     // The action had started, so a failure after the interruption says nothing of what it did.
     return outcome.isError === true && signal.aborted
       ? { text: STOPPED_PARTWAY, isError: true }
       : outcome;
+  }
+
+  /** The email address and phone number among these values that the user did not give. */
+  private unheardIn({ emailAddress = "", phoneNumber = "" }: FieldValues): string[] {
+    const { userMessages } = this.gate;
+    const unheard = unheardDetails(
+      { emailAddress, phoneNumber },
+      {
+        current: userMessages.slice(this.messagesBeforeContact),
+        earlier: [...userMessages.slice(0, this.messagesBeforeContact), ...this.acceptedDetails],
+      },
+    );
+    if (unheard.length === 0) {
+      this.acceptedDetails.push(...[emailAddress, phoneNumber].filter((value) => value !== ""));
+    }
+    return unheard;
+  }
+
+  /**
+   * The contact was saved or dropped. The message that asked for it can already be about the next
+   * one: "Yes, and then add Olha, olha at example dot com."
+   */
+  private contactLeft(latestMessage: number): void {
+    this.messagesBeforeContact = Math.max(0, latestMessage);
   }
 
   /**
@@ -1321,10 +1373,14 @@ class ContactAgent implements CallAgent {
       return { text: "Not saved: the user interrupted." };
     }
     this.consentStands = false;
+    const consent = this.gate.userMessages.length - 1;
     const saving = this.clickSave(signal);
     this.saving = saving;
     const outcome = await saving;
     this.saving = undefined;
+    if (outcome.ok || outcome.reason === "unknown") {
+      this.contactLeft(consent);
+    }
     if (outcome.ok) {
       this.deps.log("contact_saved", { session: this.context.sessionId, id: outcome.id });
       this.savedName = contactName(outcome.stored) || "you gave me";

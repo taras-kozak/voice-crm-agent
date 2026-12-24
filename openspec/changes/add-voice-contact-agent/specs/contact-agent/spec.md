@@ -1,4 +1,4 @@
-The loop, its tools and its bookkeeping are archived as `2026-12-21-add-voice-contact-agent-agent-tools` and `2026-12-21-add-voice-contact-agent-agent-loop`, the agent check as `2026-12-21-add-voice-contact-agent-agent-check`, and they live in `openspec/specs/contact-agent/spec.md`. What follows is still open: what only the real model can show (how it asks, what it reports, how it treats CRM text), shown by a run of `pnpm check:agent` with a Claude credential (task 4.11).
+The loop, its tools and its bookkeeping are archived as `2026-12-21-add-voice-contact-agent-agent-tools` and `2026-12-21-add-voice-contact-agent-agent-loop`, the agent check as `2026-12-21-add-voice-contact-agent-agent-check`, and they live in `openspec/specs/contact-agent/spec.md`. What follows is still open: what only the real model can show (how it asks, what it reports, how it treats CRM text), shown by a run of `pnpm check:agent` with a Gemini key (task 4.11).
 
 ## ADDED Requirements
 
@@ -23,17 +23,22 @@ The agent SHALL ask the user when a detail it needs is missing or ambiguous (an 
 
 ### Requirement: Accurate account of what was done
 
-When the user asks what the agent did, or after a save, the agent SHALL describe only actions whose `tool_result` reported success, using the values the driver read back. After a save it SHALL name every field whose stored value differs from the value the form held.
+When the user asks what the agent did, or after a save, the agent SHALL describe only actions whose `tool_result` reported success, using the values the driver read back. The server itself tells the user that the contact is saved ("Interruption before and after Save"), so the agent SHALL NOT repeat it when the `tool_result` says they were told, unless a later note says that they may not know; otherwise the agent SHALL tell them. After a save the agent SHALL name every field whose stored value differs from the value the form held.
 
 #### Scenario: After a save
 
-- **WHEN** `save_contact` returns a record id and stored values that match the form
-- **THEN** the agent's reply states the saved name and fields as stored, and asks whether to add another contact
+- **WHEN** `save_contact` returns stored values that match the form and says that the user was told of the save
+- **THEN** the agent's reply does not repeat that the contact is saved, and asks whether to add another contact
 
 #### Scenario: Stored value differs
 
 - **WHEN** `save_contact` reports that the phone was stored as "+380501234567" while the form held "050 123 45 67"
-- **THEN** the agent's reply says the contact is saved and names the phone as stored
+- **THEN** the agent's reply names the phone as stored
+
+#### Scenario: Correction after the save
+
+- **WHEN** the contact was saved as "Anna Kovalenko" and the user says "Sorry, it's Hanna"
+- **THEN** the agent says the record is already saved as "Anna Kovalenko", and that it cannot edit a saved record in this demo
 
 #### Scenario: Question halfway
 
@@ -41,64 +46,6 @@ When the user asks what the agent did, or after a save, the agent SHALL describe
 - **THEN** the reply says name and email are filled, the account is not set, and nothing is saved yet
 
 ## MODIFIED Requirements
-
-### Requirement: The next request waits for the user's words
-
-After an interruption the agent SHALL send the next request as soon as both the user's words have arrived as `user_text` and the interrupted action has reported its result at its safe point, and SHALL NOT wait for anything else. When no `user_text` arrives within 5 seconds of the last recognition activity the page reported, the agent SHALL send the request, once the action has reported, with a note that the user interrupted and no words were recognized. The agent SHALL wait for that report at most 5 seconds after the interruption: an action that has not reported by then gets a `tool_result` that says its outcome is not known yet, its result follows as a note in a later user message, and the next action waits until it has finished.
-
-#### Scenario: Words arrive
-
-- **WHEN** the user interrupts and their final words arrive 3 seconds later, after the interrupted action has reported
-- **THEN** the next request starts within 200 milliseconds of that `user_text`
-
-#### Scenario: Words arrive while a field is still being typed
-
-- **WHEN** the user's words arrive while `fill_form` is still typing the field it was on when the interruption came
-- **THEN** the next request starts within 200 milliseconds of `fill_form` reporting its result, and carries that result and the user's words
-
-#### Scenario: Action that does not report
-
-- **WHEN** the user interrupts and the action in progress does not report within 5 seconds
-- **THEN** the next request carries a `tool_result` that says the outcome is not known yet, the next action starts only once that action has finished, and its result reaches the model as a note in a later user message
-
-#### Scenario: Interruption with no words
-
-- **WHEN** the page sends `interrupt` and no `user_text` follows for 5 seconds
-- **THEN** the next request carries the note "The user interrupted; no words were recognized", and the agent's reply asks briefly whether to go on
-
-### Requirement: Interruption before and after Save
-
-The agent SHALL cancel a save when the interruption arrives before the driver clicks Save, and SHALL let a save finish once Save was clicked. When Save was clicked and the CRM did not confirm the save, the `tool_result` SHALL say that the contact may be saved and must not be saved again, and nothing SHALL tell the user it was not saved. After a save the agent SHALL NOT claim it can change the saved record; this change has no edit action. The CRM shows the new record by itself after a save: the `tool_result` SHALL say so and that another contact starts from the Contacts list, unless it arrives late, as a note, since later actions may have moved the browser on, and the agent SHALL ask whether to add another contact, and offer neither to open that record nor to edit it.
-
-#### Scenario: Interrupted before the click
-
-- **WHEN** the cursor is moving to the Save button and the user says "Wait"
-- **THEN** Save is not clicked, and the `tool_result` says "Not saved: the user interrupted"
-
-#### Scenario: Save not confirmed
-
-- **WHEN** Save was clicked and reading the stored record back fails
-- **THEN** the `tool_result` says the contact may be saved and is not to be saved again, and a closing sentence at a limit says the save could not be confirmed
-
-#### Scenario: The question after a save
-
-- **WHEN** a contact was saved
-- **THEN** the `tool_result` says the browser is at the saved record, and the agent asks whether to add another contact without offering to open or edit that record
-
-#### Scenario: A save that reports late
-
-- **WHEN** the user interrupts after Save was clicked, the save does not report in time, and its result arrives after a new form was opened
-- **THEN** the note tells of the save and the stored values, and does not say where the next contact starts
-
-#### Scenario: Another contact after a save
-
-- **WHEN** a contact was saved and the user asks for another one
-- **THEN** the agent opens the Contacts list and then a new form
-
-#### Scenario: Correction after the save
-
-- **WHEN** the contact was saved as "Anna Kovalenko" and the user says "Sorry, it's Hanna"
-- **THEN** the agent says the record is already saved as "Anna Kovalenko", and that it cannot edit a saved record in this demo
 
 ### Requirement: CRM text is data
 
