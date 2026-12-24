@@ -6,4 +6,4 @@
 
 ## 2. Checks
 
-- [ ] 2.1 Specs for the scenarios, with a real Chromium that is stopped
+- [x] 2.1 Specs for the scenarios, with a real Chromium that is stopped

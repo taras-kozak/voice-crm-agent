@@ -331,6 +331,10 @@ export class CallSession {
       const starting = this.start(message);
       this.starting = starting;
       starting.catch((error: unknown) => {
+        if (this.state === "closed") {
+          // The page left, and closing the browser under the start is what ended it.
+          return;
+        }
         this.deps.log("call_start_failed", { session: this.id, error: errorName(error) });
         this.refuse("error");
       });

@@ -5,7 +5,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadConfig } from "../config.ts";
-import { until } from "../testing/harness.ts";
+import { runningBrowsers, signalBrowser, untilGone } from "../testing/chromium-processes.ts";
+import { inTime, until } from "../testing/harness.ts";
 import { crmOpener, type CrmCall } from "./call.ts";
 
 /**
@@ -38,9 +39,15 @@ let crm: Server;
 let opener: ReturnType<typeof crmOpener>;
 /** How often logged-in pages asked the server. */
 let polls: number;
+/** The names of the events the opener logged. */
+let events: string[];
+/** Every browser a test saw running, to check that none of them is left. */
+let seenBrowsers: Set<number>;
 
 beforeEach(async () => {
   polls = 0;
+  events = [];
+  seenBrowsers = new Set();
   crm = createServer((request, response) => {
     if (request.url === "/poll") {
       polls += 1;
@@ -48,20 +55,57 @@ beforeEach(async () => {
     response.writeHead(200, { "content-type": "text/html" }).end(CRM_PAGE);
   });
   await new Promise<void>((resolve) => crm.listen(0, "127.0.0.1", resolve));
-  const { port } = crm.address() as AddressInfo;
-  opener = crmOpener(
-    loadConfig({ ESPOCRM_URL: `http://127.0.0.1:${port}/`, ACTION_TIMEOUT_MS: "4000" }),
-  );
+  opener = openerFor();
 });
 
 afterEach(async () => {
   vi.unstubAllEnvs();
-  await opener.shutdown();
-  await new Promise((resolve) => {
-    crm.close(resolve);
-    crm.closeAllConnections();
-  });
+  try {
+    // A test that failed may leave a browser stopped, and a stopped one does not close.
+    for (const browser of browsers()) {
+      signalBrowser(browser, "SIGCONT");
+    }
+    await opener.shutdown();
+    await untilGone(seenBrowsers);
+  } finally {
+    for (const browser of seenBrowsers) {
+      signalBrowser(browser, "SIGKILL");
+    }
+    await new Promise((resolve) => {
+      crm.close(resolve);
+      crm.closeAllConnections();
+    });
+  }
 });
+
+function openerFor(pageAnswerMs?: number): ReturnType<typeof crmOpener> {
+  const { port } = crm.address() as AddressInfo;
+  return crmOpener(
+    loadConfig({ ESPOCRM_URL: `http://127.0.0.1:${port}/`, ACTION_TIMEOUT_MS: "4000" }),
+    { pageAnswerMs, log: (event) => events.push(event) },
+  );
+}
+
+/** The browsers that run now. */
+function browsers(): number[] {
+  const running = runningBrowsers();
+  for (const browser of running) {
+    seenBrowsers.add(browser);
+  }
+  return running;
+}
+
+/** The one browser that runs, stopped: it is alive and answers nothing. */
+function freezeBrowser(): number {
+  const [browser, ...others] = browsers();
+  if (browser === undefined || others.length > 0) {
+    throw new Error(
+      `Expected one browser, found ${others.length + (browser === undefined ? 0 : 1)}.`,
+    );
+  }
+  signalBrowser(browser, "SIGSTOP");
+  return browser;
+}
 
 async function openCall(): Promise<CrmCall> {
   const opened = await opener.open();
@@ -160,5 +204,108 @@ describe("Given two open calls", () => {
 
       expect(lost.toSorted()).toEqual(["first", "fourth", "second", "third"]);
     });
+  });
+});
+
+describe("Given two open calls on a browser that froze", () => {
+  /** Much longer than opening or closing a page takes, and short enough to wait for in a test. */
+  const ANSWER_MS = 1500;
+
+  let first: CrmCall;
+  let second: CrmCall;
+  let frozen: number;
+  let lost: string[];
+
+  beforeEach(async () => {
+    opener = openerFor(ANSWER_MS);
+    [first, second] = await openTwo();
+    lost = [];
+    first.onLost(() => lost.push("first"));
+    second.onLost(() => lost.push("second"));
+    frozen = freezeBrowser();
+  });
+
+  describe("when one of them ends", () => {
+    it.each(["SIGKILL", "SIGCONT"] as const)(
+      "then the next call runs in a new browser, and both are over once the old one gets %s",
+      async (signal) => {
+        const closed = first.close();
+        await until(() => events.length > 0);
+        const next = await openCall();
+        next.onLost(() => lost.push("next"));
+        const running = browsers();
+
+        signalBrowser(frozen, signal);
+        await inTime(closed, "the close of the first call");
+        await until(() => lost.length > 0);
+        await untilGone([frozen]);
+        const before = polls;
+        await until(() => polls > before);
+
+        expect(running).toHaveLength(2);
+        expect(browsers()).toEqual(running.filter((browser) => browser !== frozen));
+        expect(lost).toEqual(["second"]);
+        expect(events).toEqual(["browser_frozen"]);
+      },
+      15_000,
+    );
+  });
+
+  describe("when the screen stream of one of them starts", () => {
+    it("then the browser is replaced, and the start fails once the old one is gone", async () => {
+      const started = first
+        .startScreen(() => true)
+        .then(
+          () => "started",
+          () => "failed",
+        );
+      await until(() => events.length > 0);
+      const next = await opener.open();
+      signalBrowser(frozen, "SIGKILL");
+
+      expect(await inTime(started, "the end of the start")).toBe("failed");
+      expect(next.ok).toBe(true);
+      expect(events).toEqual(["browser_frozen"]);
+    }, 15_000);
+  });
+
+  describe("when both end at once and two other calls start", () => {
+    it("then those two share one new browser, and the log names the frozen one once", async () => {
+      const closed = Promise.all([first.close(), second.close()]);
+      await until(() => events.length > 0);
+
+      await openTwo();
+      const running = browsers();
+      signalBrowser(frozen, "SIGKILL");
+      await inTime(closed, "the close of both calls");
+
+      expect(running).toHaveLength(2);
+      expect(events).toEqual(["browser_frozen"]);
+    }, 15_000);
+  });
+});
+
+describe("Given two open calls on a browser that answers", () => {
+  const ANSWER_MS = 1500;
+
+  describe("when one ends and the time to answer has passed", () => {
+    it("then the other goes on, and the next call uses the same browser", async () => {
+      opener = openerFor(ANSWER_MS);
+      const [first, second] = await openTwo();
+      let lost = false;
+      second.onLost(() => {
+        lost = true;
+      });
+      const before = browsers();
+
+      await first.close();
+      await delay(ANSWER_MS + QUIET_MS);
+      await openCall();
+
+      expect(before).toHaveLength(1);
+      expect(browsers()).toEqual(before);
+      expect(lost).toBe(false);
+      expect(events).toEqual([]);
+    }, 15_000);
   });
 });

@@ -27,6 +27,8 @@ const VISITOR_KEY = "AIza-visitor-key-for-this-test-only";
 /** Not a key the schema lets through: it has a space inside. */
 const MALFORMED_KEY = VISITOR_KEY.replace("-key-", " key-");
 const VIDEO_URL = "https://video.example.org/demo";
+/** Long enough for a refused frame to be offered several times again. */
+const FRAME_RETRIES_MS = 350;
 
 /** An agent that greets the user when its call opens and does nothing else. */
 const greetingAgent: CreateAgent = ({ port }) => ({
@@ -588,22 +590,56 @@ describe("Given a local server without an access code", () => {
     });
   });
 
-  describe("when the page closes while the screen stream is starting", () => {
-    it("then no agent is created, and the stream and the browser are closed", async () => {
-      const screen = hold();
-      const { connect, crmCalls, agents, logs } = await given({ screenStart: screen.wait });
+  describe("when the page closes while the screen stream is starting, and it never starts", () => {
+    it("then the browser is closed, no agent is created, and the place is free again", async () => {
+      const { connect, crmCalls, agents, logs } = await given({
+        environment: { MAX_CONCURRENT_CALLS: "1" },
+        screenStart: hold().wait,
+      });
       const page = await connect();
       page.send({ type: "start_call" });
-      await until(() => crmCalls.length === 1);
+      await until(() => crmCalls[0]?.screenRequested === true);
 
       page.close();
-      await until(() => logs.some((line) => line.event === "connection_closed"));
-      screen.release();
 
       await until(() => logs.some((line) => line.event === "call_closed"));
-      expect(agents).toHaveLength(0);
-      expect(crmCalls[0]?.screenStopped).toBe(true);
       expect(crmCalls[0]?.closed).toBe(true);
+      expect(agents).toHaveLength(0);
+      // A page that leaves is no failure of the server.
+      expect(logs.map((line) => line.event)).not.toContain("call_start_failed");
+      const next = await connect();
+      next.send({ type: "start_call" });
+      expect(await next.next("call_started")).toBeDefined();
+    });
+  });
+
+  describe("when the screen stream starts while the browser of a page that left is closing", () => {
+    it("then the stream is stopped, no frame is offered again, and no agent is created", async () => {
+      const screen = hold();
+      const browser = hold();
+      const { connect, crmCalls, agents, logs } = await given({
+        screenStart: screen.wait,
+        crmClose: browser.wait,
+      });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => crmCalls[0]?.screenRequested === true);
+      const crm = crmCalls[0];
+
+      page.close();
+      await until(() => crm?.closed === true);
+      // The connection is gone, so this frame is refused, and offered again until the stream stops.
+      crm?.repaint("frame-1");
+      await until(() => (crm?.sendAttempts ?? 0) > 1);
+      screen.release();
+      await until(() => crm?.screenStopped === true);
+      const attempts = crm?.sendAttempts;
+      await sleep(FRAME_RETRIES_MS);
+      browser.release();
+
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(crm?.sendAttempts).toBe(attempts);
+      expect(agents).toHaveLength(0);
     });
   });
 

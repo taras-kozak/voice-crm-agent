@@ -40,6 +40,7 @@ describe("checkSave", () => {
     ["Yes — save it!", "yes save it"],
     ["O.K, it's fine", "OK, its fine"],
     ["O.K.", "OK"],
+    ["O-K", "OK"],
     ["I love you create a contact.", "You can create the contact"],
   ])("takes for a quote of %j also %j, which tidies it up", (said, quote) => {
     expect(reasonFor(afterReading([said]), quote)).toBe("allowed");
