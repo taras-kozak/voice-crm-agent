@@ -181,8 +181,12 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   a fixed pause, which would slow down everybody who adds a word. [Plan][bound-use]
 - **Docker keeps at most 30 MB of log for each container.** It had no limit. The setting is in the repository, so a new
   machine has it too. [Plan][bound-use]
-- **A call ends after 10 minutes, or after 2 minutes of silence.** There are few places, and a forgotten tab holds
-  one. Why these numbers is not on record. [Plan][main]
+- **A call ends after 10 minutes, or after 2 minutes of silence.** There are few places, and the limits keep them
+  free for others: a forgotten tab gives its place back after 2 minutes. When places run short, the answer is more
+  places, not a longer silence. The numbers were set before the first real call, and the calls since then show that
+  they leave room: two full calls by voice, with two contacts each, took about 2 and 2.6 minutes, with no pause
+  longer than 21 seconds. Rejected: a longer silence, which lets an empty call block the demo.
+  [Plan][main], [Trial][call-trials]
 - **Changed: 150 requests to the model for each call, not 40.** The limit counts requests, not what the user says. One
   call used up 40 in under four minutes, before anything was saved. [Plan][voice-echo]
 - **Changed: three calls at once, not two.** One forgotten tab took half of the places. A fourth waits for a
@@ -289,8 +293,8 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 - why the contact, and not another workflow that the task allows, such as moving a deal to its next stage;
 - why TypeScript;
 - why English only;
-- why exactly 10 minutes for a call, 2 minutes of silence and ten connections for one address (that there are limits
-  has its reasons above);
+- why exactly ten connections for one address (a page needs one, and in our tests a call that returned eleven
+  times in a row was not refused);
 - why a finished part of a plan is not archived in a pull request of its own.
 
 [main]: ../openspec/changes/add-voice-contact-agent/design.md
@@ -335,6 +339,7 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [testing]: testing.md
 [deploy-key]: deploy.md#what-the-deploy-key-can-do
 [tried]: what-we-tried.md#gemini
+[call-trials]: what-we-tried.md#the-call
 [postponed]: what-we-tried.md#libraries
 [dod]: definition-of-done.md
 [pr19]: https://github.com/taras-kozak/voice-crm-agent/pull/19
