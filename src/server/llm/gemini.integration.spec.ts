@@ -451,6 +451,10 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
         "priority",
         undefined,
       ]);
+      // It never answered at all.
+      await vi.waitFor(() => {
+        expect(requests[1]?.closed).toBe(true);
+      });
     }, 15_000);
   });
 
