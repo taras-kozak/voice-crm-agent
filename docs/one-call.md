@@ -91,6 +91,8 @@ The agent now waits for the user: back to [part 3](#3-the-user-speaks).
    reports what the page shows afterwards.
 4. `agent/tool-results.ts` (`describeForm`, `describeSave` and others) turns that into words for the model.
    `runTools` then sends the next request: back to [part 4](#4-the-agent-asks-the-model).
+   Not when the last action left the user a question to answer (a read-back, or a similar contact): then their
+   answer starts the next request.
 
 Meanwhile the page shows the CRM's screen: `startScreencast` in `screencast.ts` sends pictures of it, and `show`
 in `frame-view.ts` displays them. On a slow connection some pictures are skipped, and the newest one is sent
@@ -106,8 +108,9 @@ next.
    means yes is for the model to say.
 3. The model calls `save_contact`. `save` in `agent.ts` checks the facts before it clicks. `checkSave` in
    [save-gate.ts](../src/server/agent/save-gate.ts) asks: did the user speak after they saw the form as it is
-   now, are these their latest words, and was it the user and not the echo? `save` adds two rules of its own: one
-   "yes" allows one try, and after a save that was never confirmed there is no second try.
+   now, are these their latest words, and are they more than a piece of what the agent has just said? The last
+   question is skipped when the page knows they were no echo. `save` adds two rules of its own: one "yes" allows
+   one try, and after a save that was never confirmed there is no second try.
 4. `save` in `crm/driver.ts` clicks Save, reads the stored record back and compares it with the form.
 5. Only then does the agent say that the contact is saved. When the CRM already has a similar contact, nothing
    is saved yet: `askAboutSimilar` in `agent.ts` tells the user and asks what to do.
@@ -133,8 +136,8 @@ connection to the old session, and `resume` goes on with the call. What both sid
 The server's part is in `session.ts`. When the user presses End call, a limit is reached or something fails,
 `finish` tells the agent and the page. When a limit ended the call, the agent first says which one, and whether
 the contact was saved. When the page is closed or does not come back, there is nobody to tell. In every case
-`dispose` comes last: it waits for a save that was already clicked, closes what the call opened, and frees its
-place for the next call.
+`dispose` comes last: it waits for a save that was already clicked (15 seconds at most), closes what the call
+opened, and frees its place for the next call.
 
 ## Where to look for
 
