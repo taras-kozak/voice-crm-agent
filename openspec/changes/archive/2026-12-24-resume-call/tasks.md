@@ -12,5 +12,5 @@
 
 ## 3. Proof
 
-- [ ] 3.1 Integration tests through the call server and the page
+- [x] 3.1 Integration tests through the call server and the page
 - [ ] 3.2 A call by voice with the Wi-Fi turned off for 15 seconds

@@ -353,7 +353,7 @@ describe("Given a call in a desktop browser", () => {
       await sound(page);
       await say(page, MISHEARD);
 
-      await page.locator(`#${ids.transcript} li.user:not(.${HEARING})`).waitFor();
+      await page.locator(`#${ids.transcript} li.user:not(.${HEARING})`).waitFor({ timeout: 4000 });
       expect(await userLines(page)).toEqual([MISHEARD]);
       expect(texts()).toEqual([]);
       line?.up();
