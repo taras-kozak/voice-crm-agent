@@ -12,7 +12,7 @@ One workflow, end to end: **create a contact**.
 
 ### The hosted demo
 
-**<https://132-145-43-232.sslip.io/>** is open to everyone: no code and no account. At most three
+**<https://taras-kozak.github.io/voice-crm-agent/>** leads to the demo, which is open to everyone: no code and no account. At most three
 calls run at once, one from each network, and a network gets half an hour of calls within an hour.
 When the page says the demo is busy, try again a few minutes later.
 
@@ -279,7 +279,8 @@ Most of these choices look arbitrary until you know what they protect against. T
 - **Dependabot waits as long.** `cooldown` in `.github/dependabot.yml` is three days too. A security
   update ignores it by design; `openspec/specs/dependency-supply-chain/spec.md` says what to do then.
 - **CI pins its actions.** Each one is referenced by its full commit SHA, with the version in a
-  comment. The workflows have only `contents: read`, and checkout does not keep its credentials.
+  comment. The workflows have only `contents: read`, except the job that publishes the link to the
+  demo, and checkout does not keep its credentials.
 
 pnpm applies the install rules on every install, `pnpm deps:check` fails on a version that is not
 exact, and a test compares the `Dockerfile` with `.nvmrc`. No check protects the rules themselves: a

@@ -1,0 +1,59 @@
+# Publishes the demo's lasting link, https://taras-kozak.github.io/voice-crm-agent/: a page that
+# sends the visitor on to the machine the demo runs on now. The machine's name comes from DEMO_HOST
+# in the `demo` environment, so after a move to another machine it is enough to run this again.
+name: Link
+
+on:
+  push:
+    branches: [main]
+    paths: [link/**, .github/workflows/link.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: link
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    # For DEMO_HOST only: no secret of this environment is read here.
+    environment: demo
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Write the demo's address into the page
+        env:
+          DEMO_HOST: ${{ vars.DEMO_HOST }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$DEMO_HOST" =~ ^[a-z0-9.-]+$ ]]; then
+            echo "::error::DEMO_HOST in the demo environment is not a host name."
+            exit 1
+          fi
+          sed -i "s/DEMO_HOST/$DEMO_HOST/g" link/index.html
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: link
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    timeout-minutes: 10
+    # What GitHub Pages asks for. No code of the repository runs in this job.
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
