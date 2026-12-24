@@ -348,7 +348,8 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
         thinkingTokens: 12,
       });
       expect(requests).toHaveLength(2);
-      expect(requests[1]?.body).toEqual(requests[0]?.body);
+      expect(requests[0]?.body).not.toHaveProperty("service_tier");
+      expect(requests[1]?.body).toEqual({ ...requests[0]?.body, service_tier: "priority" });
       await vi.waitFor(() => {
         expect(requests[0]?.closed).toBe(true);
       });
