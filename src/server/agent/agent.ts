@@ -1080,7 +1080,7 @@ class ContactAgent implements CallAgent {
     if (call.name === "start_new_contact" && (await this.holdsUnsaved())) {
       return { text: this.saveUnconfirmed ? FORM_MAY_BE_STORED : FORM_NOT_SAVED, isError: true };
     }
-    if (call.name === "start_new_contact" && !this.unsavedForm && this.emptiedBy !== undefined) {
+    if (call.name === "start_new_contact" && this.emptiedBy !== undefined) {
       this.contactLeft(this.emptiedBy);
     }
     if (call.name === "fill_form" || call.name === "start_new_contact") {
