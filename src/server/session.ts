@@ -181,10 +181,12 @@ export class CallSession {
         this.onClose(code);
       }
     });
-    // An oversized frame ends the connection here; "close" follows and does the cleanup.
+    // A frame that breaks the rules, such as an oversized one: `ws` closes the connection, and
+    // "close" follows with the code of a cut one. The server ended it, so the call is not kept.
     socket.on("error", (error) => {
       if (this.socket === socket) {
         this.deps.log("socket_error", { session: this.id, error: error.name });
+        this.forgetSecret();
       }
     });
   }
