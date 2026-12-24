@@ -171,12 +171,13 @@ describe("Given a call's browser, whose CRM lives on one site, and another site"
   });
 });
 
-/** The environments of the running processes that this user may read. */
-async function environments(): Promise<string[]> {
+/** The environments of the running processes that this user may read and that hold `mark`. */
+async function environmentsWith(mark: string): Promise<string[][]> {
   const processes = (await readdir("/proc")).filter((name) => /^\d+$/.test(name));
-  return Promise.all(
+  const texts = await Promise.all(
     processes.map((id) => readFile(`/proc/${id}/environ`, "utf8").catch(() => "")),
   );
+  return texts.map((text) => text.split("\0")).filter((variables) => variables.includes(mark));
 }
 
 // Only Linux, where the server is deployed, shows a process's environment as a file.
@@ -194,11 +195,17 @@ describe.runIf(process.platform === "linux")("Given a server with secrets of its
         vi.stubEnv(name, "a-secret-for-this-test-only");
       }
 
-      const browser = await launchBrowser(loadConfig({}));
-      const started = (await environments())
-        .map((text) => text.split("\0"))
-        .filter((variables) => variables.includes(mark));
-      await browser.close();
+      const launching = launchBrowser(loadConfig({}));
+      let launched = false;
+      const settled = launching.finally(() => {
+        launched = true;
+      });
+      // Read while it starts: Chromium soon overwrites the environment that /proc shows of it.
+      const started: string[][] = [];
+      do {
+        started.push(...(await environmentsWith(mark)));
+      } while (!launched);
+      await (await settled).close();
 
       // Names only: a failure must not print the environment of whoever runs the test.
       const held = started.map((variables) =>
