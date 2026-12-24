@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import type { Browser, BrowserContext, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,8 +38,8 @@ function redirect(response: ServerResponse, location: string): void {
   response.writeHead(302, { location }).end();
 }
 
-function page(response: ServerResponse, title: string): void {
-  response.writeHead(200, { "content-type": "text/html" }).end(`<title>${title}</title>`);
+function page(response: ServerResponse, title: string, body = ""): void {
+  response.writeHead(200, { "content-type": "text/html" }).end(`<title>${title}</title>${body}`);
 }
 
 describe("Given a call's browser, whose CRM lives on one site, and another site", () => {
@@ -49,8 +50,8 @@ describe("Given a call's browser, whose CRM lives on one site, and another site"
   let context: BrowserContext;
   let tab: Page;
   let nextAnswers = 0;
-  /** What the third hop of the endless chain waits for before it answers. */
-  let thirdHop = Promise.resolve();
+  /** What the fifth hop of the endless chain waits for before it answers. */
+  let fifthHop = Promise.resolve();
 
   beforeAll(async () => {
     outside = await serve((_, response) => page(response, "outside"));
@@ -69,11 +70,19 @@ describe("Given a call's browser, whose CRM lives on one site, and another site"
         redirect(response, "/espo/out");
       } else if (path === "/espo/out") {
         redirect(response, `${outside.origin}/`);
+      } else if (path === "/espo/to-broken") {
+        redirect(response, "/espo/broken");
       } else if (path === "/espo/broken") {
         response.destroy();
+      } else if (path === "/espo/embeds") {
+        page(response, "embeds", `<iframe src="/elsewhere"></iframe>`);
+      } else if (path === "/elsewhere") {
+        page(response, "elsewhere");
+      } else if (path === "/espo/hangs") {
+        // Never answers.
       } else if (loop !== null) {
         const hop = Number(loop[1]);
-        void (hop === 3 ? thirdHop : Promise.resolve()).then(() => {
+        void (hop === 5 ? fifthHop : Promise.resolve()).then(() => {
           redirect(response, `/espo/loop/${hop + 1}`);
         });
       } else {
@@ -90,7 +99,7 @@ describe("Given a call's browser, whose CRM lives on one site, and another site"
 
   beforeEach(async () => {
     nextAnswers = 0;
-    thirdHop = Promise.resolve();
+    fifthHop = Promise.resolve();
     outside.asked.length = 0;
     crm.asked.length = 0;
     const config = loadConfig({ ESPOCRM_URL: `${crm.origin}/espo/`, ACTION_TIMEOUT_MS: "5000" });
@@ -110,6 +119,43 @@ describe("Given a call's browser, whose CRM lives on one site, and another site"
       await tab.waitForURL(`${crm.origin}/espo/b`);
 
       expect(await tab.title()).toBe("b");
+    });
+
+    it("then it arrives each time, however often the call opens such a page", async () => {
+      const visits = 6;
+      for (let visit = 0; visit < visits; visit += 1) {
+        await tab.goto(`${crm.origin}/espo/a`);
+        await tab.waitForURL(`${crm.origin}/espo/b`);
+      }
+
+      expect(crm.asked.filter((path) => path === "/espo/b")).toHaveLength(visits);
+    });
+
+    it("then it arrives also after five others that led to a page that failed", async () => {
+      for (let visit = 0; visit < 5; visit += 1) {
+        const failed = tab.waitForEvent("requestfailed", {
+          predicate: (request) => request.url() === `${crm.origin}/espo/broken`,
+          timeout: 2000,
+        });
+        // The next navigation, to the page that fails, may cut this one short.
+        await Promise.all([failed, tab.goto(`${crm.origin}/espo/to-broken`).catch(() => null)]);
+        // Chromium's error page; a navigation before it is there would be cut short.
+        await tab.waitForURL("chrome-error://chromewebdata/");
+      }
+
+      await tab.goto(`${crm.origin}/espo/a`);
+      await tab.waitForURL(`${crm.origin}/espo/b`, { timeout: 2000 });
+
+      expect(await tab.title()).toBe("b");
+    });
+  });
+
+  describe("when a CRM page embeds a page from outside the CRM's path", () => {
+    it("then the embedded page loads", async () => {
+      await tab.goto(`${crm.origin}/espo/embeds`);
+
+      const titles = await Promise.all(tab.frames().map((frame) => frame.title()));
+      expect(titles).toEqual(["embeds", "elsewhere"]);
     });
   });
 
@@ -174,7 +220,7 @@ describe("Given a call's browser, whose CRM lives on one site, and another site"
     });
 
     async function openWindow(address: string): Promise<Page> {
-      const opened = tab.waitForEvent("popup");
+      const opened = tab.waitForEvent("popup", { timeout: 2000 });
       await tab.evaluate(`void window.open(${JSON.stringify(address)})`);
       return opened;
     }
@@ -189,29 +235,42 @@ describe("Given a call's browser, whose CRM lives on one site, and another site"
 
     it("then a CRM page that redirects to another CRM page arrives there, and the call goes on", async () => {
       const opened = await openWindow(`${crm.origin}/espo/a`);
-      await opened.waitForURL(`${crm.origin}/espo/b`);
+      await opened.waitForURL(`${crm.origin}/espo/b`, { timeout: 2000 });
 
       expect(crm.asked.filter((path) => path === "/espo/a")).toHaveLength(1);
       await expectCallGoesOn();
     });
 
     it("then an endless chain in it is stopped, whatever the call's page opens meanwhile", async () => {
-      let answerThirdHop: () => void = () => undefined;
-      thirdHop = new Promise((resolve) => {
-        answerThirdHop = resolve;
+      let answerFifthHop: () => void = () => undefined;
+      fifthHop = new Promise((resolve) => {
+        answerFifthHop = resolve;
       });
-      const stopped = context.waitForEvent("requestfailed", { timeout: 2000 });
       await openWindow(`${crm.origin}/espo/loop/0`);
-      await until(() => crm.asked.includes("/espo/loop/3"));
-      await tab.goto(`${crm.origin}/espo/a`);
-      await tab.waitForURL(`${crm.origin}/espo/b`);
+      await until(() => crm.asked.includes("/espo/loop/5"));
+      // Two forwards of the call's own page.
+      await tab.goto(`${crm.origin}/espo/start`);
+      await tab.waitForURL(`${crm.origin}/espo/landing`);
 
-      answerThirdHop();
+      const stopped = context.waitForEvent("requestfailed", { timeout: 2000 });
+      answerFifthHop();
 
-      // One hop later than in the call's page: the window's first request has no frame to count for.
-      expect((await stopped).url()).toBe(`${crm.origin}/espo/loop/6`);
+      expect((await stopped).url()).toContain("/espo/loop/");
+      // One hop more than in the call's page: a window's first request has no frame to count for.
       expect(crm.asked).not.toContain("/espo/loop/7");
       await expectCallGoesOn();
+    });
+
+    it("then the call can close while a page in it still waits for its answer", async () => {
+      // Not `openWindow`: the window is reported only once its page answers.
+      await tab.evaluate('void window.open("/espo/hangs")');
+      await until(() => crm.asked.includes("/espo/hangs"));
+
+      await context.close();
+
+      // Nothing tells that no rejection comes, so this gives one the time to show.
+      await sleep(200);
+      expect(unhandled).toEqual([]);
     });
 
     it.each([

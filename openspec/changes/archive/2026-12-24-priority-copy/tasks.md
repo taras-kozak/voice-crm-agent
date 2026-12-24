@@ -7,4 +7,4 @@
 ## 2. Checks
 
 - [x] 2.1 Tests for both scenarios
-- [ ] 2.2 One call on a paid key that has priority
+- [x] 2.2 The gain on a key that has priority: taken from Google's documentation, since there is no such key to try

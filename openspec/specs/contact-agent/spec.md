@@ -32,7 +32,11 @@ Every tool input SHALL be described by one schema, from which both the definitio
 
 ### Requirement: Contact details come from the user
 
-Neither `fill_form` nor `start_new_contact` SHALL type an email address when no message of the user in this call holds anything like one: an "@", two words joined by a dot, or a word people say in an address ("dot", "com", "gmail"), or "point" or "period" after "at" and a word. A message that ends in "@" or "at" holds none, since the rest of the address is missing, unless a whole address stands before the "at" or the "at" follows a dot ("firma.at", "firma dot at"). After one that ends in a name and "@", only the messages that follow it count. Neither SHALL type a phone number when no message holds three digits or number words in a row, those of an email address left out. In both cases no form is opened and nothing is typed, and the `tool_result` SHALL tell the model to ask for the detail. The value itself is not compared, because speech arrives misheard and the model repairs it. Emptying a field is always allowed.
+Neither `fill_form` nor `start_new_contact` SHALL type an email address when no message of the user about the contact in progress holds anything like one: an "@", two words joined by a dot, or a word people say in an address ("dot", "com", "gmail"), or "point" or "period" after "at" and a word. A message that ends in "@" or "at" holds none, since the rest of the address is missing, unless a whole address stands before the "at" or the "at" follows a dot ("firma.at", "firma dot at"). After one that ends in a name and "@", only the messages that follow it count; while it is the latest one, an address it holds whole counts too. Neither SHALL type a phone number when no message holds three digits or number words in a row, those of an email address left out. The messages about the contact in progress begin with the one that confirmed the save of the contact before it, or that led to its unsaved form being dropped; before that, all messages of the call count. Emptying the open form, its account included, does not end the contact. When `start_new_contact` follows on the empty form, the next contact begins with the message that emptied it.
+
+What the user said earlier in the call, and an address or number accepted earlier in it, SHALL count only when it holds the value itself: the address as written or as spoken ("bob at example dot com"), or the digits of the number, as digits or as words, with "hundred" as two zeros. The digits of a written email address, also of one whose end is missing, SHALL NOT count as a number. While the latest message ends in a name and "@", no address from before it SHALL count, since the user is still giving another one. So details given for two contacts at once, and the same address for a second contact, are typed.
+
+When the user did not give the detail, no form is opened and nothing is typed, and the `tool_result` SHALL tell the model to ask for the detail. For the contact in progress the value itself is not compared, because speech arrives misheard and the model repairs it. Emptying a field is always allowed.
 
 #### Scenario: Address the user did not say
 
@@ -48,6 +52,51 @@ Neither `fill_form` nor `start_new_contact` SHALL type an email address when no 
 
 - **WHEN** the user's words arrived as "Then dog and example.com" and the model fills an address
 - **THEN** the address is typed, and the read-back lets the user check it
+
+#### Scenario: Address made up for the second contact
+
+- **WHEN** a contact with an email address was saved, the user says "Now Bob Testenko", and the model calls `start_new_contact` with `bob.testenko@example.com`
+- **THEN** no form is opened, and the model learns that it has to ask for the address
+
+#### Scenario: Two contacts in one message
+
+- **WHEN** the user said "Create Anna Testenko, anna at example dot com, and Bob Testenko, bob at example dot com", the first contact was saved, and the model calls `start_new_contact` with `bob@example.com`
+- **THEN** the form is opened and the address is typed
+
+#### Scenario: Next contact in the confirmation
+
+- **WHEN** the user confirms the save with "Yes, and then add Olha Kovalenko, her mail is Olga gmail com", and the model fills an address for the second contact
+- **THEN** the address is typed
+
+#### Scenario: Accepted address, then a new one cut off
+
+- **WHEN** `anna@example.com` was accepted, the user says "No, anna@", and the model fills `anna@example.com` again
+- **THEN** no field is typed, and the model learns that it has to ask for the address
+
+#### Scenario: Whole address next to a cut-off one
+
+- **WHEN** the user says "Keep anna@example.com, and add Bob, bob@", and the model fills `anna@example.com`
+- **THEN** the address is typed
+
+#### Scenario: Back to the accepted address
+
+- **WHEN** the user said "No, anna@" and then "Keep the old one", and the model fills the address accepted before
+- **THEN** the address is typed
+
+#### Scenario: Number said with "hundred"
+
+- **WHEN** the user said "five five five oh one hundred" before the first contact was saved, and the model fills `555 0100` for the second
+- **THEN** the number is typed
+
+#### Scenario: Digits of an address
+
+- **WHEN** the only digits the user gave are those of `anna15550100@example.com`, for the first contact, and the model fills `15550100` for the second
+- **THEN** no form is opened, and the model learns that it has to ask for the number
+
+#### Scenario: Form emptied for the same contact
+
+- **WHEN** the user gave an address the recognizer misheard, a later message has the form emptied, and the model then fills that address
+- **THEN** the address is typed
 
 ### Requirement: Read-back comes from the form
 
@@ -372,6 +421,13 @@ Words that come before the user heard anything of the answer to their last messa
 
 Every tool that changes the screen SHALL require a `say` field: one short sentence the agent speaks while the action runs. The sentence SHALL be sent for speech at the moment its action starts, and never earlier. The agent SHALL start the next screen-changing action only after the page reported the previous action's sentence as finished or cut off, or after a timeout without that report: 6 seconds plus 200 milliseconds per character, which is longer than the page itself waits for its voice (`voice-interface`, "Speech progress is reported").
 
+Text that a reply holds next to its tool calls SHALL NOT be spoken. The next request SHALL then tell the model, before any words of the user, that the user did not hear that text, since the text stays in the history. The server log SHALL record that it happened, without the text.
+
+#### Scenario: Question next to an action
+
+- **WHEN** a reply holds the text "What is her phone number?" and a call of `start_new_contact`
+- **THEN** only the `say` sentence of the action is spoken, and the next request says that the text next to the action was not spoken
+
 #### Scenario: Action with speech
 
 - **WHEN** the agent calls `fill_form` with `say: "I'm entering Anna's name and email."`
@@ -556,7 +612,7 @@ When a request to the model fails, the agent SHALL say so in one short sentence 
 
 ### Requirement: The loop on the configured model
 
-On the call's key, the visitor's or the server's, the agent SHALL run its loop on the model that `AGENT_MODEL` names as `<company>/<model>`, with the reasoning from `AGENT_REASONING` ("minimal" unless set, since the user waits in silence while the model thinks) and a limit on output tokens. A reply SHALL go back in the next request with its parts unchanged, thought signatures included, and every tool result SHALL name the tool it answers. A reply that ended for any reason but `STOP`, or a conversation the API blocked, SHALL be discarded like a truncated one, and a stream that closed before a reason to finish arrived SHALL count as a failed request. A request the API could not take (408 or 5xx, or no connection) SHALL be tried again: up to three more times, after 0.5, 1.5 and 3 seconds, when the API answered so, and once in all when there was no connection. One refused for a spent quota SHALL NOT. When nothing of a reply, and no error, came within 2 seconds at the reasoning "minimal", the same request SHALL be sent once more, asking the API to handle it with priority: the first complete reply that can be used SHALL be used and the other request stopped. A copy that fails SHALL NOT be tried again and SHALL change nothing for the first request. At a higher level the API is silent while the model thinks, so no copy SHALL be sent. A request that was still running when the other one's reply was used SHALL count against the daily token budget for at least as much as that reply, since it may be billed and has not reported it; one that had ended SHALL count for what it reported. Any other request that was stopped, ran out of time or failed after the API took it SHALL count for the tokens the API reported or, when it reported none, for an estimate of the tokens it sent, one token for four characters; one the API refused or that never reached it SHALL count for nothing.
+On the call's key, the visitor's or the server's, the agent SHALL run its loop on the model that `AGENT_MODEL` names as `<company>/<model>`, with the reasoning from `AGENT_REASONING` ("minimal" unless set, since the user waits in silence while the model thinks) and a limit on output tokens. A reply SHALL go back in the next request with its parts unchanged, thought signatures included, and every tool result SHALL name the tool it answers. A reply that ended for any reason but `STOP`, or a conversation the API blocked, SHALL be discarded like a truncated one, and a stream that closed before a reason to finish arrived SHALL count as a failed request. A request the API could not take (408 or 5xx, or no connection) SHALL be tried again: up to three more times, after 0.5, 1.5 and 3 seconds, when the API answered so, and once in all when there was no connection. One refused for a spent quota SHALL NOT. When nothing of a reply, and no error, came within 2 seconds at the reasoning "minimal", the same request SHALL be sent once more, asking the API to handle it with priority: the first complete reply that can be used SHALL be used and the other request stopped. A copy that fails SHALL NOT be tried again and SHALL change nothing for the first request. At a higher level the API is silent while the model thinks, so no copy SHALL be sent. A request that was still running when the other one's reply was used SHALL count against the daily token budget for at least as much as that reply, since it may be billed and has not reported it; one that had ended SHALL count by the next rule. A request that hands no reply to the agent, because it ended without one that can be used, was stopped, ran out of time or failed after the API took it SHALL count for the tokens the API reported or, when it reported none, for an estimate of the tokens it sent, one token for four characters; one the API refused or that never reached it SHALL count for nothing. A reply handed to the agent SHALL count for the tokens the API reported, also when it cannot be used.
 
 #### Scenario: Request that hangs
 

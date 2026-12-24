@@ -4,7 +4,7 @@ The demo must create a contact in EspoCRM's public demo (`https://demo.us.espocr
 
 The facts about the demo's pages that the driver relies on are in the archived slice `2026-12-21-add-voice-contact-agent-crm-driver`. The call server and the page without speech are built and archived as `2026-12-21-add-voice-contact-agent-call-server` and `2026-12-21-add-voice-contact-agent-call-page`; the agent plugs into it through the `CallAgent` interface in `src/server/call-agent.ts`. Two matter for the rest: the demo is shared and may reset its data at any time, and its text is written by strangers.
 
-On the model side: `claude-opus-5-5` cannot turn thinking off; effort is the only control, and its default is `medium`. Forced `tool_choice` (`any` / `tool`) returns a 400. Text the model writes between tool calls comes back as thinking blocks (empty by default), so it cannot be spoken. Thinking blocks are bound to the conversation: editing earlier history can fail the request.
+On the model side: the agent was first built on the Claude API. It runs on Gemini only since `2026-12-23-gemini-only`, and the model is a setting since `2026-12-24-switchable-model-settings`. Text the model writes next to a tool call is not spoken: what the user should hear goes into the action's `say` field.
 
 ## Goals / Non-Goals
 
@@ -22,7 +22,7 @@ On the model side: `claude-opus-5-5` cannot turn thinking off; effort is the onl
 
 - Other workflows (moving an opportunity, editing or deleting contacts). The driver's structure allows them; this change does not build them. A correction that arrives after Save is therefore answered honestly ("already saved, I cannot edit it here"), not acted on.
 - Remote control of the CRM by the user: the screen stream is view-only.
-- Server-side speech (Deepgram, ElevenLabs, a speech-to-speech model). Browser speech is enough for the prototype; see Open Questions.
+- Server-side speech (Deepgram, ElevenLabs, a speech-to-speech model). The browser speaks and notices the user; the one part done on the server is writing down what the user said, by Gemini (`2026-12-22-add-gemini-transcription`).
 - Accounts, persistence between calls, multi-user authentication.
 
 ## Decisions
@@ -33,11 +33,11 @@ On the model side: `claude-opus-5-5` cannot turn thinking off; effort is the onl
 Browser page ──WebSocket──► Node server ──Playwright──► Chromium ──► EspoCRM demo
   mic, speech,   ◄─ frames,      session, agent loop,      (one context
   transcript        speech,      driver                     per call)
-                    events   ──HTTPS──► Claude API
+                    events   ──HTTPS──► Gemini API
 ```
 
-The page sends `start_call`, user text, interrupts, recognition activity, speech progress (`speech_done` per sentence: complete, or cut off with the spoken part) and frame acknowledgements; the server sends JPEG frames (binary), sentences to speak (each with an id), transcript events and call state (JSON). Every incoming message is parsed with a zod schema. The browser for a call starts on `start_call`, not on connect, so an idle or hostile connection costs no Chromium and no login on the demo.
-Alternative: WebRTC for media. Rejected: there is no audio on the server, and one WebSocket carries frames and events with less moving parts.
+The page sends `start_call`, user text, interrupts, recognition activity, speech progress (`speech_done` per sentence: complete, or cut off with the spoken part), frame acknowledgements, and short recordings of the user's speech (binary) with `transcribe`; the server sends JPEG frames (binary), sentences to speak (each with an id), transcript events, the written-down speech and call state (JSON). Every incoming JSON message is parsed with a zod schema. The browser for a call starts on `start_call`, not on connect, so an idle or hostile connection costs no Chromium and no login on the demo.
+Alternative: WebRTC for media. Rejected: the server gets the user's speech only as short recordings to be written down, and one WebSocket carries frames and events with less moving parts.
 
 ### Screen: CDP screencast, not screenshots
 
@@ -49,7 +49,7 @@ Done and archived as `2026-12-21-add-voice-contact-agent-crm-driver`: one functi
 
 ### Agent loop: manual streaming loop on the Messages API
 
-Done and archived as `2026-12-21-add-voice-contact-agent-agent-loop`: a manual streaming loop on `client.beta.messages.stream`.
+Done and archived as `2026-12-21-add-voice-contact-agent-agent-loop`: a manual streaming loop, then on the Claude API. `2026-12-23-gemini-only` moved it to Gemini.
 
 ### Narration through a `say` field
 
@@ -68,7 +68,7 @@ Done and archived as `2026-12-21-add-voice-contact-agent-agent-loop`: the histor
 
 ### Voice in the browser
 
-Done and archived as `2026-12-21-add-voice-contact-agent-voice-speech` and `2026-12-21-add-voice-contact-agent-voice-recognition`: the browser's speech recognition and synthesis, barge-in on a result that passes the echo guard, the guard's one-second tail, and its look back over ten seconds for a result that spans several sentences. Deepgram streaming speech-to-text stays the fallback if the voice spike shows browser speech cannot hold a call on laptop speakers.
+Done and archived as `2026-12-21-add-voice-contact-agent-voice-speech` and `2026-12-21-add-voice-contact-agent-voice-recognition`: the browser's speech recognition and synthesis, barge-in on a result that passes the echo guard, the guard's one-second tail, and its look back over ten seconds for a result that spans several sentences. Since `2026-12-22-add-gemini-transcription` Gemini writes down what the user says, and the browser's words are used when it gives no text.
 
 ### A link for the reviewers
 
@@ -117,16 +117,16 @@ Without configuration the server listens on `127.0.0.1` and needs no access code
 - static files resolved inside `public/` only, `nosniff`, and a Content Security Policy for the page;
 - Chromium's sandbox left on in the container (non-root user, no `--no-sandbox`), since the pages it renders hold text written by strangers.
 
-Defaults in `.env.example`: 2 calls at once, 2 minutes idle, 10 minutes per call, 150 turns per call, 2 million tokens per day. The page tells the user before the call starts that the CRM is public and that speech recognition sends audio to the browser vendor, and asks for invented details only.
-Limits per client address are not built: the caps on calls and the budget decide how much everyone together may use.
+Defaults in `.env.example`: 3 calls at once, 2 minutes idle, 10 minutes per call, 150 turns per call, 2 million tokens per day. The page tells the user before the call starts that the CRM is public and that speech recognition sends audio to the browser vendor, and asks for invented details only.
+Each address also has limits of its own: one call at a time, half an hour of calls within any hour, and ten connections. The reasons are in the archived change `2026-12-24-limit-each-address`.
 
 ### Response time is measured
 
-Done and archived as `2026-12-21-add-voice-contact-agent-agent-check`: the loop logs three timings per turn and `pnpm check:agent` prints them with medians against the 2-second target. No measurement exists yet (task 4.11). Levers if the target is missed, in order: speak the first sentence before the response ends, shorten tool results and the prompt, a spoken filler ("One moment") after 1.5 seconds of silence.
+Done and archived as `2026-12-21-add-voice-contact-agent-agent-check`: the loop logs three timings per turn and `pnpm check:agent` prints them with medians against the 2-second target. Two typed runs on 2026-12-24 gave a median of 0.7 and 0.6 seconds for the server's part, and two of 15 turns took 2.3 and 2.8 seconds (README, "What a call costs"); the time to audible speech is not measured yet (task 6.9). Levers if the target is missed, in order: speak the first sentence before the response ends, shorten tool results and the prompt, a spoken filler ("One moment") after 1.5 seconds of silence.
 
 ### The voice spike comes first
 
-Browser speech is the least known part: echo on laptop speakers, boundary events, recognition that stops by itself. Task group 1 is a throwaway page that speaks, listens and reports these, tried on speakers and on headphones, before the driver is built. Its result decides between browser speech and the Deepgram upgrade while the choice is still cheap.
+Browser speech was the least known part: echo on laptop speakers, boundary events, recognition that stops by itself. Task group 1 made a throwaway page that speaks, listens and reports these. The page was built, but real calls answered the main question before it was run: the browser misheard names and addresses, so Gemini writes the speech down (`2026-12-22-add-gemini-transcription`), and the browser's recognition stays for noticing at once that the user speaks.
 
 ### Client: plain TypeScript bundled by esbuild
 
@@ -136,18 +136,17 @@ Done and archived as `2026-12-21-add-voice-contact-agent-call-page`: the page in
 
 No new dependency. `dotenv` and `tsx` were removed in the driver slice: Node's `--env-file-if-exists` and built-in type stripping do their work. The ones still declared get their first users:
 
-| Package             | Purpose                                          | Rejected alternative                                              |
-| ------------------- | ------------------------------------------------ | ----------------------------------------------------------------- |
-| `@anthropic-ai/sdk` | Claude streaming, tool types                     | Raw `fetch`: re-implements streaming and types                    |
-| `playwright`        | Chromium control, CDP session for the screencast | Puppeteer: weaker locators and auto-waiting                       |
-| `ws`                | WebSocket server                                 | Socket.IO: own protocol and a larger tree for one socket          |
-| `zod`               | Tool input and message schemas                   | Hand-written guards: no schema to share with the tool definitions |
-| `esbuild` (dev)     | Client bundle                                    | Vite: a dev server and plugins the page does not need             |
-| `vitest` (dev)      | Unit tests                                       | Node's test runner: weaker mocking of the stream                  |
+| Package         | Purpose                                          | Rejected alternative                                              |
+| --------------- | ------------------------------------------------ | ----------------------------------------------------------------- |
+| `playwright`    | Chromium control, CDP session for the screencast | Puppeteer: weaker locators and auto-waiting                       |
+| `ws`            | WebSocket server                                 | Socket.IO: own protocol and a larger tree for one socket          |
+| `zod`           | Tool input and message schemas                   | Hand-written guards: no schema to share with the tool definitions |
+| `esbuild` (dev) | Client bundle                                    | Vite: a dev server and plugins the page does not need             |
+| `vitest` (dev)  | Unit tests                                       | Node's test runner: weaker mocking of the stream                  |
 
 ### Testing
 
-`docs/testing.md` holds the approach. A test proves an outcome its caller receives and reaches it the way the caller does, so most tests are integration tests in Given / When / Then form: the call server driven by a real WebSocket client on a real port, the agent driven by the messages the page sends. Only what lies outside the process is faked, and a fake is passed in, never patched in: a scripted model for the Claude API, an in-memory CRM with the driver's interface, fake timers, stand-ins for browser speech. Unit tests are kept for pure functions with an input space worth spanning (the echo guard, the confirmation check, the environment parser, the id check). Sentences the code writes are not matched in assertions.
+`docs/testing.md` holds the approach. A test proves an outcome its caller receives and reaches it the way the caller does, so most tests are integration tests in Given / When / Then form: the call server driven by a real WebSocket client on a real port, the agent driven by the messages the page sends. Only what lies outside the process is faked, and a fake is passed in, never patched in: a scripted model for the Gemini API, an in-memory CRM with the driver's interface, fake timers, stand-ins for browser speech. Unit tests are kept for pure functions with an input space worth spanning (the echo guard, the confirmation check, the environment parser, the id check). Sentences the code writes are not matched in assertions.
 The real driver is checked by `pnpm check:live` against the demo (archived slice), and `pnpm check:agent` runs three typed conversations through the real model and costs tokens; neither runs in the pre-push hook or CI.
 Alternative: unit tests per module with its neighbours mocked. Rejected: they pin the structure, break on every refactor, and pass while the modules disagree with each other.
 
@@ -155,9 +154,9 @@ Alternative: unit tests per module with its neighbours mocked. Rejected: they pi
 
 - [The shared demo changes markup, resets data, or is down] → `data-name` locators, a clear "demo unreachable" message, and the live check to detect drift before a review.
 - [Someone else uses the demo at the same time and creates a similar contact] → the duplicate dialog is handled and reported, not ignored.
-- [Echo from speakers causes false interruptions] → echo guard with a one-second tail that also knows the sentences of the last ten seconds, headphones advice, Interrupt button, and the 5-second recovery when an interruption brings no words; checked first, in the voice spike.
+- [Echo from speakers causes false interruptions] → echo guard with a one-second tail that also knows the sentences of the last ten seconds, headphones advice, Interrupt button, and the 5-second recovery when an interruption brings no words; changed after the first real calls.
 - [Web Speech recognition is Chrome and Edge only and sends audio to the browser vendor] → text input fallback; the README states the limit.
-- [Latency: model turn plus browser actions] → effort `low`, short tool results, speech starts with the first action instead of after the plan.
+- [Latency: model turn plus browser actions] → little reasoning, short tool results, speech starts with the first action instead of after the plan.
 - [A loop or a forgotten tab spends the credential's quota] → caps per call and a daily token budget that reconnecting cannot reset.
 - [Strangers use the open demo] → the caps on calls and the daily budget bound what they use; a budget of 0 stops calls on the server's key with the next deploy.
 - [The budget runs out, or the server has no credential, when a reviewer arrives] → the page says so and offers the field for the reviewer's own key; when the budget is spent it also shows the video.
@@ -165,10 +164,9 @@ Alternative: unit tests per module with its neighbours mocked. Rejected: they pi
 - [The machine is reclaimed or down when a reviewer opens the link] → the video link is in the submission too; the link is checked the day the form is sent and every few days after.
 - [Text in the shared demo written to steer the agent] → CRM text in a data block, a fixed tool list, the Save gate and the navigation limits in code.
 - [The user's real details end up in a public CRM] → the notice before the call; the README repeats it.
-- [The Save gate's word list refuses a real confirmation] → the agent asks once more; a refused save is cheap, a wrong one is not.
+- [The model takes something else for consent, or misses a real one] → the Save gate holds the facts in code (since `2026-12-23-model-hears-consent` no word list), and the agent asks again when it cannot tell; a refused save is cheap, a wrong one is not.
 - [A correction arrives after Save] → no edit action in this change; the agent says what was saved and that it cannot change it.
 - [No boundary events for the chosen voice] → local voice preferred, time-based estimate marked approximate.
-- [Refusal fallback lands on a model that cannot read earlier thinking] → the fallback runs without that thinking; the tool results carry the state it needs.
 
 ## Migration Plan
 
@@ -200,4 +198,4 @@ New code only. Rollback is reverting the pull requests; nothing else depends on 
 - The daily token budget is counted in memory and starts again when the server restarts. The provider's spending limit on the key is the cap that holds across restarts. Keeping the count in a store is not built.
 - Closed: which credential the hosted demo uses. Since `2026-12-24-open-demo` it is a free Gemini key, open to every visitor; a visitor can also bring their own (see "Whose key pays").
 - What daily budget fits that credential. `check:agent` gives the tokens one call costs; the default of 2 million tokens a day is a placeholder until then, and it should stay below what the free key's own quota allows in a day.
-- Whether to add server-side speech (Deepgram): decided by the voice spike, not after the review.
+- Closed: whether to add server-side speech (Deepgram). Gemini writes the speech down since `2026-12-22-add-gemini-transcription`.

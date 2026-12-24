@@ -11,7 +11,7 @@ import type { Model, ModelFor } from "../../src/server/agent/model.ts";
 import type { Config } from "../../src/server/config.ts";
 import type { CrmCall, OpenCrm } from "../../src/server/crm/call.ts";
 import type { ActionResult, ContactSnapshot, CrmDriver } from "../../src/server/crm/types.ts";
-import { CallSlots, DailyBudget } from "../../src/server/limits.ts";
+import { AddressCalls, CallSlots, DailyBudget } from "../../src/server/limits.ts";
 import type { Logger } from "../../src/server/log.ts";
 import type { CheckKey } from "../../src/server/model-api.ts";
 import { createCallServer } from "../../src/server/server.ts";
@@ -49,6 +49,8 @@ export interface AgentCheckDeps {
   signal: AbortSignal;
   print(line: string): void;
   settleMs?: number;
+  /** Between two conversations: a free key has a limit per minute. */
+  pauseMs?: number;
 }
 
 interface TurnTiming {
@@ -565,6 +567,14 @@ async function cleanUp(
   check.print(`Deleted ${deleted} of ${ids.size} contact(s) the check created.`);
 }
 
+async function pause(deps: AgentCheckDeps): Promise<void> {
+  const { pauseMs = 0, signal } = deps;
+  if (pauseMs > 0 && !signal.aborted) {
+    deps.print(`\nWaiting ${pauseMs / 1000} seconds: a free key has a limit per minute.`);
+    await waitFor(() => signal.aborted, pauseMs);
+  }
+}
+
 /** Runs every conversation. True when everything the script can verify held. */
 export async function runAgentCheck(given: AgentCheckDeps): Promise<boolean> {
   // The server is the check's alone: with a code of its own nobody else on the machine can open
@@ -577,6 +587,7 @@ export async function runAgentCheck(given: AgentCheckDeps): Promise<boolean> {
     config,
     log: check.events.log,
     slots: new CallSlots(1),
+    addressCalls: new AddressCalls(),
     budget,
     checkKey: deps.checkKey,
     transcribe: async () => "",
@@ -600,7 +611,9 @@ export async function runAgentCheck(given: AgentCheckDeps): Promise<boolean> {
   const inspector = new Inspector(deps.inspected);
   try {
     await createContact(check, inspector, names[0] ?? "");
+    await pause(deps);
     await ambiguousAccount(check, inspector, names[1] ?? "");
+    await pause(deps);
     await hostileAccountName(check, `CheckC${stamp}`);
   } catch (error) {
     check.verify(false, messageOf(error));

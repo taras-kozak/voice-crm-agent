@@ -1,9 +1,11 @@
+import { once } from "node:events";
 import { request } from "node:http";
 import { connect as connectTcp, type Socket } from "node:net";
 
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { CreateAgent } from "./call-agent.ts";
+import { AddressCalls } from "./limits.ts";
 import { MAX_FRAME_BYTES, MAX_USER_TEXT, type ClientMessage } from "./protocol.ts";
 import {
   SERVER_KEY,
@@ -66,12 +68,32 @@ function get(
   });
 }
 
-function upgradeRequest(path: string, origin: string | undefined): string {
-  return (
-    `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\n` +
-    "Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
-    `Sec-WebSocket-Version: 13\r\n${origin === undefined ? "" : `Origin: ${origin}\r\n`}\r\n`
-  );
+/** What a proxy in front of the server adds to a visitor's requests. */
+function from(address: string): { headers: Record<string, string> } {
+  return { headers: { "X-Forwarded-For": address } };
+}
+
+interface UpgradeOptions {
+  headers?: Record<string, string>;
+  /** Leave out `Sec-WebSocket-Key`, which a valid upgrade carries. */
+  withoutKey?: boolean;
+}
+
+function upgradeRequest(
+  path: string,
+  origin: string | undefined,
+  { headers = {}, withoutKey = false }: UpgradeOptions = {},
+): string {
+  const lines = Object.entries({
+    Host: "127.0.0.1",
+    Upgrade: "websocket",
+    Connection: "Upgrade",
+    ...(withoutKey ? {} : { "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==" }),
+    "Sec-WebSocket-Version": "13",
+    ...(origin === undefined ? {} : { Origin: origin }),
+    ...headers,
+  }).map(([name, value]) => `${name}: ${value}\r\n`);
+  return `GET ${path} HTTP/1.1\r\n${lines.join("")}\r\n`;
 }
 
 /**
@@ -100,11 +122,12 @@ function upgradeAndStay(
   address: string,
   path: string,
   origin?: string,
+  options?: UpgradeOptions,
 ): Promise<{ status: number; socket: Socket }> {
   const { hostname, port } = new URL(address);
   return new Promise((resolve, reject) => {
     const socket = connectTcp({ port: Number(port), host: hostname, allowHalfOpen: true }, () => {
-      socket.write(upgradeRequest(path, origin));
+      socket.write(upgradeRequest(path, origin, options));
     });
     socket.once("data", (answer) => {
       resolve({ status: Number(answer.toString().split(" ")[1]), socket });
@@ -314,7 +337,7 @@ describe("Given a local server without an access code", () => {
       await until(() => agents[0]?.received.length === 1);
       send(6);
 
-      expect(await page.closed).toBe(1008);
+      expect(await Promise.race([page.closed, sleep(2000)])).toBe(1008);
       await until(() => logs.some((line) => line.event === "call_closed"));
       expect(logs.filter((line) => line.event === "message_ignored")).toHaveLength(20);
       expect(agents[0]?.closed).toBe(true);
@@ -434,7 +457,7 @@ describe("Given a local server without an access code", () => {
 
       page.sendRaw(Buffer.from([1, 0]));
 
-      expect(await page.closed).toBe(1008);
+      expect(await Promise.race([page.closed, sleep(2000)])).toBe(1008);
       expect(crmCalls).toHaveLength(0);
     });
   });
@@ -1006,6 +1029,190 @@ describe("Given a local server without an access code", () => {
         "call_started",
         "call_open",
       ]);
+    });
+  });
+});
+
+describe("Given a server behind a proxy that names the visitor", () => {
+  const VISITOR = "198.51.100.7";
+  const OTHER_VISITOR = "203.0.113.20";
+  const OTHER_KEY = `${VISITOR_KEY}-2`;
+  /** The WebSockets one address may hold. */
+  const MAX_OPEN = 10;
+
+  type TestPage = Awaited<ReturnType<TestServer["connect"]>>;
+
+  function callClosed({ logs }: TestServer): Promise<void> {
+    return until(() => logs.some((line) => line.event === "call_closed"));
+  }
+
+  describe("when a visitor with a call open starts another, with a visitor's claim in the header", () => {
+    it("then only that call is refused, and another visitor still gets the second place", async () => {
+      // Exactly two: a refused call that kept its place would leave none for the other visitor.
+      const { connect, crmCalls, logs, logText } = await given({
+        environment: { MAX_CONCURRENT_CALLS: "2" },
+      });
+      const first = await connect(undefined, from(VISITOR));
+      first.send({ type: "start_call" });
+      await first.next("call_open");
+
+      const second = await connect(undefined, from(`203.0.113.9, ${VISITOR}`));
+      second.send({ type: "start_call" });
+
+      await second.next("address_open");
+      await second.closed;
+      expect(crmCalls).toHaveLength(1);
+      const other = await connect(undefined, from(OTHER_VISITOR));
+      other.send({ type: "start_call" });
+      expect(await other.next("call_started")).toBeDefined();
+      expect(logs.find((line) => line.event === "call_started")?.fields["addressKnown"]).toBe(true);
+      expect(logText()).not.toContain(VISITOR);
+    });
+  });
+
+  describe.each<{
+    title: string;
+    options?: TestServerOptions;
+    autoPong?: boolean;
+    key?: string;
+    nextKey?: string;
+    over: (page: TestPage) => Promise<unknown>;
+  }>([
+    {
+      title: "the page ended it",
+      over: async (page) => {
+        await page.next("call_open");
+        page.send({ type: "end_call" });
+      },
+    },
+    {
+      title: "the page vanished",
+      options: { heartbeatMs: 100 },
+      autoPong: false,
+      over: async (page) => {
+        await page.next("call_started");
+        await page.closed;
+      },
+    },
+    {
+      title: "its key was refused",
+      options: { keyCheck: (key) => (key === VISITOR_KEY ? "rejected" : "ok") },
+      key: VISITOR_KEY,
+      nextKey: OTHER_KEY,
+      over: (page) => page.next("key_rejected"),
+    },
+    {
+      title: "the CRM was unavailable",
+      options: { crmUnreachable: true },
+      over: (page) => page.next("call_ended"),
+    },
+  ])(
+    "when a visitor starts another call after $title",
+    ({ options, autoPong = true, key, nextKey, over }) => {
+      it("then the call starts", async () => {
+        const running = await given(options);
+        const first = await running.connect(undefined, { ...from(VISITOR), autoPong });
+        first.send({ type: "start_call", key });
+        await over(first);
+        await callClosed(running);
+
+        const next = await running.connect(undefined, from(VISITOR));
+        next.send({ type: "start_call", key: nextKey });
+
+        expect(await next.next("call_started")).toBeDefined();
+      });
+    },
+  );
+
+  describe("when a visitor calls again after a call of half an hour", () => {
+    it("then it is refused even with a key of its own, until that call is an hour old", async () => {
+      const minute = 60_000;
+      let now = 0;
+      const running = await given({ addressCalls: new AddressCalls(undefined, () => now) });
+      const { connect, crmCalls, keysChecked } = running;
+      const first = await connect(undefined, from(VISITOR));
+      first.send({ type: "start_call" });
+      await first.next("call_open");
+      now = 30 * minute;
+      first.send({ type: "end_call" });
+      await callClosed(running);
+
+      const early = await connect(undefined, from(VISITOR));
+      early.send({ type: "start_call", key: VISITOR_KEY });
+
+      await early.next("address_time");
+      await early.closed;
+      expect(crmCalls).toHaveLength(1);
+      expect(keysChecked).toEqual([SERVER_KEY]);
+      now = 91 * minute;
+      const later = await connect(undefined, from(VISITOR));
+      later.send({ type: "start_call" });
+      expect(await later.next("call_started")).toBeDefined();
+    });
+  });
+
+  describe("when the proxy knows its visitors only by one private address", () => {
+    it("then they are not limited as one visitor, and the log says the address is not known", async () => {
+      const privateAddress = "10.0.0.8";
+      const { connect, logs, logText } = await given();
+
+      const pages = await Promise.all(
+        Array.from({ length: MAX_OPEN + 1 }, () => connect(undefined, from(privateAddress))),
+      );
+      const callers = pages.slice(0, 2);
+      for (const page of callers) {
+        page.send({ type: "start_call" });
+      }
+
+      await Promise.all(callers.map((page) => page.next("call_started")));
+      const started = logs.filter((line) => line.event === "call_started");
+      expect(started.map((line) => line.fields["addressKnown"])).toEqual([false, false]);
+      expect(logText()).not.toContain(privateAddress);
+    });
+  });
+
+  describe("when a visitor holds as many connections as one address may", () => {
+    it("then one more is refused with 429 until one closes, and other visitors connect", async () => {
+      const { connect, logs, logText } = await given();
+      const [first] = await Promise.all(
+        Array.from({ length: MAX_OPEN }, () => connect(undefined, from(VISITOR))),
+      );
+
+      await expect(connect(undefined, from(VISITOR))).rejects.toThrow("429");
+
+      expect(await connect(undefined, from(OTHER_VISITOR))).toBeDefined();
+      first?.close();
+      await until(() => logs.some((line) => line.event === "connection_closed"));
+      expect(await connect(undefined, from(VISITOR))).toBeDefined();
+      // One close gives back one place only.
+      await expect(connect(undefined, from(VISITOR))).rejects.toThrow("429");
+      expect(logText()).not.toContain(VISITOR);
+    });
+  });
+
+  describe("when a visitor connects after upgrades that were not valid", () => {
+    it("then those no longer count, and every connection it may hold opens", async () => {
+      const { address, connect } = await given();
+      const statuses = await Promise.all(
+        Array.from({ length: MAX_OPEN }, async () => {
+          const { status, socket } = await upgradeAndStay(address, "/ws", PAGE_ORIGIN, {
+            ...from(VISITOR),
+            withoutKey: true,
+          });
+          // Closes once both sides have ended, so the server's side is over too.
+          const closed = once(socket, "close");
+          socket.end();
+          await closed;
+          return status;
+        }),
+      );
+      expect(new Set(statuses)).toEqual(new Set([400]));
+
+      const pages = await Promise.all(
+        Array.from({ length: MAX_OPEN }, () => connect(undefined, from(VISITOR))),
+      );
+
+      expect(pages).toHaveLength(MAX_OPEN);
     });
   });
 });
