@@ -72,6 +72,11 @@ who has it. The limits on calls and the daily token budget bound what strangers 
 calls on the server's key at once, set `DAILY_TOKEN_BUDGET` to `0` and deploy. The deploy does not pass
 `ACCESS_CODE` on: a secret with that name on GitHub has no effect and can be deleted.
 
+One address gets one call at a time and half an hour of calls within an hour. The server learns the
+address from Caddy. After a change to the network in front of it, start a call and look for
+`"addressKnown":true` in its `call_started` line: with `false` these two limits do not hold. If the
+machine also has a public IPv6 address, check a call over each of the two.
+
 Optional settings, set by hand:
 
 ```sh

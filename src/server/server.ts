@@ -4,6 +4,8 @@ import type { Duplex } from "node:stream";
 
 import { WebSocketServer } from "ws";
 
+import { callerAddress } from "./address.ts";
+import { AddressConnections } from "./limits.ts";
 import { MAX_FRAME_BYTES } from "./protocol.ts";
 import { CallSession, type SessionDeps } from "./session.ts";
 import { serveStatic } from "./static.ts";
@@ -13,6 +15,8 @@ import { serveStatic } from "./static.ts";
  * before it has started a call; past this many, new ones are dropped.
  */
 const MAX_CONNECTIONS = 500;
+/** Of those, the WebSockets one address may hold. A page needs one. */
+const MAX_CONNECTIONS_PER_ADDRESS = 10;
 
 export interface ServerDeps extends SessionDeps {
   maxConnections?: number;
@@ -48,6 +52,7 @@ export function createCallServer(deps: ServerDeps): CallServer {
   http.maxConnections = deps.maxConnections ?? MAX_CONNECTIONS;
 
   const sessions = new Set<CallSession>();
+  const connections = new AddressConnections(MAX_CONNECTIONS_PER_ADDRESS);
   // `maxPayload` makes ws close a connection that sends a larger frame.
   const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
 
@@ -67,8 +72,16 @@ export function createCallServer(deps: ServerDeps): CallServer {
       reject(socket, "403 Forbidden");
       return;
     }
+    const address = callerAddress(request.socket.remoteAddress, request.headers["x-forwarded-for"]);
+    const removeConnection = connections.add(address);
+    if (removeConnection === undefined) {
+      deps.log("upgrade_refused", { reason: "too many from one address" });
+      reject(socket, "429 Too Many Requests");
+      return;
+    }
+    socket.once("close", removeConnection);
     sockets.handleUpgrade(request, socket, head, (webSocket) => {
-      const session = new CallSession(webSocket, deps);
+      const session = new CallSession(webSocket, deps, address);
       sessions.add(session);
       session.ended.finally(() => sessions.delete(session)).catch(() => undefined);
     });

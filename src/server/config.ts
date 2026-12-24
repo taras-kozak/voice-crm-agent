@@ -67,7 +67,7 @@ const environmentSchema = z.object({
     .max(MAX_ACCESS_CODE_LENGTH, `must be at most ${MAX_ACCESS_CODE_LENGTH} characters`)
     .optional(),
   VIDEO_URL: z.url().optional(),
-  MAX_CONCURRENT_CALLS: integer(2, 1, 20),
+  MAX_CONCURRENT_CALLS: integer(3, 1, 20),
   CALL_IDLE_SECONDS: integer(120, 10, 3600),
   CALL_MAX_SECONDS: integer(600, 30, 7200),
   CALL_MAX_TURNS: integer(150, 1, 500),
