@@ -200,8 +200,9 @@ tried against the real services, and what came of it, is in [docs/what-we-tried.
   took from 0.6 to 9 seconds, and in one test call six of seven took longer than two. The user then
   waits in silence. No request was refused for a spent quota, and writing down speech, on another
   Gemini model, stayed under about a second, so the likely cause is load on the model. To see
-  whether a pause was Gemini's, look at `ms` in the `model_request` lines of the server's log. What
-  could help, none of it built or tried: sending the second request to another model, or Google's paid
+  whether a pause was Gemini's, look at `ms` in the `model_request` lines of the server's log. Two
+  ways out [were tried](docs/what-we-tried.md) and are not in the code: another Gemini model for the
+  second request answered badly, and the demo's key does not get Google's paid
   [priority tier](https://ai.google.dev/gemini-api/docs/priority-inference). An ordinary paid key
   lifts the quota, but Google promises no faster replies for it.
 - **Response time is not measured yet.** The target is a first spoken sentence within 2 seconds
