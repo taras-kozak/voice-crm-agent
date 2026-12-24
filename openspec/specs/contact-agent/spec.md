@@ -681,7 +681,7 @@ After two requests in a row that were stopped before their reply, the agent SHAL
 
 ### Requirement: The user's question is answered first
 
-When the user's latest message asks something, the system prompt SHALL tell the agent to answer that before it calls `read_back`, and to call it only after the user has spoken again. A request to hear the form SHALL be answered with `read_back` itself. When the user asks what the agent has done, the agent SHALL say whether the contact on the form is saved, and that it may be saved when the CRM did not confirm the save.
+When the user's latest message asks something, the system prompt SHALL tell the agent to do what the user told it, to answer the question before it calls `read_back`, and to call it only after the user has spoken again. A request to hear the form SHALL be answered with `read_back` itself. When the user asks what the agent has done, the agent SHALL say whether the contact on the form is saved, and that it may be saved when the CRM did not confirm the save.
 
 #### Scenario: A question together with a new contact
 
