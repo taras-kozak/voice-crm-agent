@@ -672,10 +672,11 @@ class ContactAgent implements CallAgent {
     if (this.requests >= this.deps.config.maxTurns) {
       return "turns";
     }
-    if (!this.context.onVisitorKey && this.deps.budget.spent()) {
-      return "budget";
-    }
-    return undefined;
+    return this.budgetSpent() ? "budget" : undefined;
+  }
+
+  private budgetSpent(): boolean {
+    return !this.context.onVisitorKey && this.deps.budget.spent();
   }
 
   private async sendRequest(): Promise<void> {
@@ -702,6 +703,11 @@ class ContactAgent implements CallAgent {
     if (pauseMs > 0) {
       await sleep(pauseMs);
       if (serial !== this.requestSerial) {
+        return;
+      }
+      // Other calls, and this one's stopped requests, go on counting meanwhile.
+      if (this.budgetSpent()) {
+        this.context.requestEnd("budget");
         return;
       }
     }
