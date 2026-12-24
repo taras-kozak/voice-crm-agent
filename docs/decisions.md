@@ -10,10 +10,10 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 
 ## What the demo is
 
-- **One workflow, from start to finish: create a contact.** The task asks for one, and says that a prototype is
-  enough. The driver's structure allows more. [Plan][main]
-- **No editing or deleting of a saved contact.** Both came up. The task asks only for creating one, and in a shared
-  CRM a mistake would touch other people's records. After a save the agent says that it cannot change the record.
+- **One workflow, from start to finish: create a contact.** It is what the demo is
+  for. The driver's structure allows more. [Plan][main]
+- **No editing or deleting of a saved contact.** Both came up. The demo is about creating one, and in a
+  shared CRM a mistake would touch other people's records. After a save the agent says that it cannot change the record.
   [Plan][main]
 - **The agent works in the CRM's own pages.** The point is to watch it work. Rejected: creating the record through
   the REST API and only showing the form. [Plan][driver]
@@ -290,7 +290,6 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 
 We looked for a reason in the plans, the pull requests and the notes, and found none:
 
-- why the contact, and not another workflow that the task allows, such as moving a deal to its next stage;
 - why TypeScript;
 - why English only;
 - why exactly ten connections for one address (a page needs one, and in our tests a call that returned eleven
