@@ -19,6 +19,7 @@ import type { Logger } from "../log.ts";
 import { messageText } from "../message-text.ts";
 import type { CheckKey, KeyCheck } from "../model-api.ts";
 import type { ClientMessage, EndReason, ServerMessage } from "../protocol.ts";
+import { isCounted } from "../resume.ts";
 import { FrameGate, type SendFrame } from "../screencast.ts";
 import { createCallServer } from "../server.ts";
 import type { Transcribe } from "../transcriber.ts";
@@ -237,6 +238,21 @@ export interface TestServerOptions {
   publicDir?: string;
 }
 
+/** What a page that returns to a call has from the connections before this one. */
+interface PageBefore {
+  secret: string;
+  counted: number;
+}
+
+interface ReturnOptions {
+  /** How many of the last messages the old connection lost on their way to the page. */
+  lacking?: number;
+  /** The secret and the count to send, when not the page's own. */
+  call?: string;
+  received?: number;
+  socketOptions?: SocketOptions;
+}
+
 class TestPage {
   /** Answer every sentence at once as spoken to its end, as a page without a voice does. */
   autoSpeak = false;
@@ -245,10 +261,12 @@ class TestPage {
   /** Resolves with the close code once the server or the test closed the socket. */
   readonly closed: Promise<number>;
   private readonly socket: WebSocket;
+  private readonly before: PageBefore | undefined;
   private readonly waiters = new Set<() => void>();
 
-  constructor(socket: WebSocket) {
+  constructor(socket: WebSocket, before?: PageBefore) {
     this.socket = socket;
+    this.before = before;
     this.closed = new Promise((resolve) => {
       socket.on("close", (code) => {
         resolve(code);
@@ -270,8 +288,29 @@ class TestPage {
     socket.on("error", () => undefined);
   }
 
+  /** The secret that gives the call back to its page. */
+  get secret(): string {
+    const started = this.messages.find((message) => message.type === "call_started");
+    const secret = this.before?.secret ?? started?.resume;
+    if (secret === undefined) {
+      throw new Error("The page has no call yet.");
+    }
+    return secret;
+  }
+
+  /** How many of the call's messages the page has, those of its earlier connections included. */
+  get counted(): number {
+    const here = this.messages.filter((message) => isCounted(message.type)).length;
+    return (this.before?.counted ?? 0) + here;
+  }
+
+  /** After a return, the user's words carry the page's count, unless the test gives `received`. */
   send(message: ClientMessage): void {
-    this.socket.send(JSON.stringify(message));
+    const stamped =
+      message.type === "user_text" && this.before !== undefined
+        ? { received: this.counted, ...message }
+        : message;
+    this.socket.send(JSON.stringify(stamped));
   }
 
   /** For audio, and for messages the schema would refuse. */
@@ -333,6 +372,11 @@ class TestPage {
     this.socket.close();
   }
 
+  /** The network drops: the connection is gone, with no close message to either side. */
+  cut(): void {
+    this.socket.terminate();
+  }
+
   /** Stops reading, as a stalled network does: no frame arrives and no close is answered. */
   pause(): void {
     this.socket.pause();
@@ -385,6 +429,8 @@ export interface TestServer {
   modelKeys: string[];
   /** Opens a WebSocket as the page would. Rejects with the HTTP status when refused. */
   connect: (origin?: string, socketOptions?: SocketOptions) => Promise<TestPage>;
+  /** Opens another connection and asks for the call of this page back, as the page does. */
+  returnTo: (page: TestPage, options?: ReturnOptions) => Promise<TestPage>;
   /** Everything the server logged, as one string, to search for values that must not be there. */
   logText: () => string;
   close: () => Promise<void>;
@@ -490,6 +536,20 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     config.allowedOrigins.push(`http://127.0.0.1:${port}`);
   }
 
+  const open = (origin: string, socketOptions: SocketOptions, before?: PageBefore) =>
+    new Promise<TestPage>((resolve, reject) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { ...socketOptions, origin });
+      const page = new TestPage(socket, before);
+      socket.once("open", () => {
+        pages.push(page);
+        resolve(page);
+      });
+      socket.once("unexpected-response", (_request, response) => {
+        reject(new Error(String(response.statusCode)));
+      });
+      socket.once("error", reject);
+    });
+
   return {
     address: `http://127.0.0.1:${port}`,
     config,
@@ -500,19 +560,17 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     keysChecked,
     modelKeys,
     logText: () => JSON.stringify(logs),
-    connect: (origin = PAGE_ORIGIN, socketOptions = {}) =>
-      new Promise((resolve, reject) => {
-        const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { ...socketOptions, origin });
-        const page = new TestPage(socket);
-        socket.once("open", () => {
-          pages.push(page);
-          resolve(page);
-        });
-        socket.once("unexpected-response", (_request, response) => {
-          reject(new Error(String(response.statusCode)));
-        });
-        socket.once("error", reject);
-      }),
+    connect: (origin = PAGE_ORIGIN, socketOptions = {}) => open(origin, socketOptions),
+    returnTo: async (page, options = {}) => {
+      const call = options.call ?? page.secret;
+      const received = options.received ?? page.counted - (options.lacking ?? 0);
+      const returned = await open(PAGE_ORIGIN, options.socketOptions ?? {}, {
+        secret: call,
+        counted: received,
+      });
+      returned.send({ type: "resume_call", call, received });
+      return returned;
+    },
     close: async () => {
       for (const page of pages) {
         page.close();

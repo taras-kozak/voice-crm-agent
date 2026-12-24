@@ -11,6 +11,7 @@ import {
   until,
   type TestServer,
 } from "../server/testing/harness.ts";
+import { openLine, type Line } from "../server/testing/line.ts";
 import type { Transcribe } from "../server/transcriber.ts";
 import { buildPageAndBrowser, type BuiltPage } from "./page-harness.ts";
 import { RECOGNITION_STAND_IN, SPEECH_STAND_IN } from "./speech-stand-in.ts";
@@ -36,6 +37,8 @@ const MICROPHONE_STAND_IN = `
   };`;
 /** Longer than one piece of a recording. */
 const WORDS_LAST_MS = 300;
+/** Words said sooner than this after an utterance without a recorded text go out as the browser heard them. */
+const AFTER_LATE_WORDS_MS = 1000;
 const BYTES_PER_MS = 32;
 /** A wait on the page gives up this long before the test's own timeout, and says what it waited for. */
 const TIME_TO_REPORT_MS = 500;
@@ -44,6 +47,7 @@ const LOUD = 1000;
 
 let built: BuiltPage;
 let server: TestServer | undefined;
+let line: Line | undefined;
 let context: BrowserContext | undefined;
 let waitsEndAt = 0;
 
@@ -56,10 +60,11 @@ interface Asked {
 /**
  * A call on a visitor's key, with a microphone that is quiet until the test makes a sound.
  * `noise`: how loud the room is all the time, from 0 to 1.
+ * `overLine`: the page is open over `line`, which the test can cut.
  */
 async function callWith(
   transcribe: Transcribe,
-  { microphone = true, phone = false, noise = 0 } = {},
+  { microphone = true, phone = false, noise = 0, overLine = false } = {},
 ): Promise<{ page: Page; asked: Asked[]; texts: () => string[] }> {
   const asked: Asked[] = [];
   const started = await startTestServer({
@@ -74,6 +79,7 @@ async function callWith(
     },
   });
   server = started;
+  line = overLine ? await openLine(started) : undefined;
   context = await built.browser.newContext({ permissions: microphone ? ["microphone"] : [] });
   await context.addInitScript(`${SPEECH_STAND_IN}${RECOGNITION_STAND_IN}
     ${microphone ? MICROPHONE_STAND_IN : "navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error());"}
@@ -102,7 +108,7 @@ async function callWith(
     Object.defineProperty(navigator, "userAgentData", { value: { mobile: ${String(phone)} } });
   `);
   const page = await context.newPage();
-  await page.goto(`${started.address}/`);
+  await page.goto(`${line?.address ?? started.address}/`);
   await page.locator(`#${ids.ownKeyToggle}`).click();
   await page.locator(`#${ids.key}`).fill(GEMINI_KEY);
   await page.locator(`#${ids.startCall}`).click();
@@ -203,8 +209,10 @@ beforeEach(({ task }) => {
 
 afterEach(async () => {
   await context?.close();
+  await line?.close();
   await server?.close();
   context = undefined;
+  line = undefined;
   server = undefined;
 });
 
@@ -303,6 +311,32 @@ describe("Given a call in a desktop browser", () => {
       await until(() => texts().length === 1);
       expect(texts()).toEqual([MISHEARD]);
     });
+  });
+
+  describe("when the connection is cut while the recording is still being written down", () => {
+    it("then the agent gets the browser's words once, and recordings are used again after the return", async () => {
+      const writing = hold();
+      const next = "Her phone is 555 0100.";
+      const answers = [writing.wait.then(() => RECORDED), Promise.resolve(next)];
+      const { page, asked, texts } = await callWith(async () => (await answers.shift()) ?? "", {
+        overLine: true,
+      });
+      await sound(page);
+      await say(page, MISHEARD);
+      await until(() => asked.length === 1);
+
+      line?.cut();
+
+      await until(() => texts().length === 1);
+      expect(texts()).toEqual([MISHEARD]);
+      writing.release();
+      await wait(AFTER_LATE_WORDS_MS);
+      await sound(page);
+      await say(page, "her phone is five");
+      await until(() => texts().length === 2);
+      expect(texts()).toEqual([MISHEARD, next]);
+      expect(await userLines(page)).toEqual(texts());
+    }, 10_000);
   });
 
   describe("when the user says yes while a correction is still being written down", () => {
