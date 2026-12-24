@@ -9,6 +9,12 @@ import { chosenModels } from "./llm/providers.ts";
 import { consoleLogger } from "./log.ts";
 import { createCallServer } from "./server.ts";
 
+/**
+ * How long a stop waits for the calls to close, a clicked save above all (up to 15 seconds). Less
+ * than `stop_grace_period` in `compose.yaml`, after which Docker kills the server.
+ */
+const STOP_MS = 20_000;
+
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
   const log = consoleLogger();
@@ -19,7 +25,8 @@ async function main(): Promise<void> {
       hint: `Every call needs the visitor's own ${provider.name} key. To give the server one, set ${provider.keyVariable} and restart the server.`,
     });
   }
-  const crm = crmOpener(config);
+  // The browser outlives the signal: `stop` closes it, after the saves that were clicked.
+  const crm = crmOpener(config, { closeOnSignals: false });
   const budget = new DailyBudget(config.dailyTokenBudget);
   const server = createCallServer({
     config,
@@ -39,7 +46,11 @@ async function main(): Promise<void> {
   });
 
   const stop = () => {
-    Promise.all([server.close(), crm.shutdown()])
+    const limit = new Promise((resolve) => {
+      setTimeout(resolve, STOP_MS);
+    });
+    Promise.race([server.close(), limit])
+      .then(() => crm.shutdown())
       .catch(() => undefined)
       .finally(() => {
         process.exit(0);
@@ -47,6 +58,7 @@ async function main(): Promise<void> {
   };
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
+  process.once("SIGHUP", stop);
 
   // An IPv6 address goes into brackets, as the browser writes it.
   const host = config.host.includes(":") ? `[${config.host}]` : config.host;
