@@ -1,5 +1,12 @@
 // Starts Chromium and opens one logged-in CRM session per call.
-import { chromium, type Browser, type BrowserContext, type Page, type Route } from "playwright";
+import {
+  chromium,
+  type Browser,
+  type BrowserContext,
+  type Frame,
+  type Page,
+  type Route,
+} from "playwright";
 
 import type { Config } from "../config.ts";
 import { PROVIDER_IDS, PROVIDERS } from "../llm/providers.ts";
@@ -99,17 +106,18 @@ function forwardingPage(target: string): string {
   return `<!doctype html><meta http-equiv="refresh" content="0;url='${attribute}'">`;
 }
 
-function isMainFrameNavigation(route: Route): boolean {
-  const request = route.request();
-  if (!request.isNavigationRequest()) {
-    return false;
-  }
+/** The frame a request belongs to. Playwright does not know it for a window that is just opening. */
+function frameOf(route: Route): Frame | undefined {
   try {
-    return request.frame().parentFrame() === null;
+    return route.request().frame();
   } catch {
-    // Playwright does not know the frame of a window that is just opening. It is a main frame.
-    return true;
+    return undefined;
   }
+}
+
+/** An unknown frame counts as a main one: that gets the stricter check. */
+function isMainFrameNavigation(route: Route, frame: Frame | undefined): boolean {
+  return route.request().isNavigationRequest() && (frame?.parentFrame() ?? null) === null;
 }
 
 /**
@@ -154,23 +162,29 @@ export async function openContext(browser: Browser, config: Config): Promise<Crm
   try {
     context.setDefaultTimeout(config.actionTimeoutMs);
     await context.addInitScript(OVERLAY_SCRIPT);
-    let forwards = 0;
+    /** How many times in a row each window was sent on. */
+    const forwards = new WeakMap<Frame, number>();
     const answer = async (route: Route): Promise<void> => {
-      if (!isMainFrameNavigation(route)) {
+      const frame = frameOf(route);
+      if (!isMainFrameNavigation(route, frame)) {
         await route.continue();
       } else if (isInsideCrm(route.request().url(), config.espoUrl)) {
-        const forwarded = await openInsideCrm(route, config.espoUrl, forwards);
-        forwards = forwarded ? forwards + 1 : 0;
+        const before = frame === undefined ? 0 : (forwards.get(frame) ?? 0);
+        let forwarded = false;
+        try {
+          forwarded = await openInsideCrm(route, config.espoUrl, before);
+        } finally {
+          if (frame !== undefined) {
+            forwards.set(frame, forwarded ? before + 1 : 0);
+          }
+        }
       } else {
         await route.abort("blockedbyclient");
       }
     };
     await context.route("**/*", async (route) => {
       // Nothing may escape the handler: it would end the process, and every call with it.
-      await answer(route).catch(async () => {
-        forwards = 0;
-        await route.abort("failed").catch(() => undefined);
-      });
+      await answer(route).catch(() => route.abort("failed").catch(() => undefined));
     });
     return { context, page: await context.newPage() };
   } catch (error) {

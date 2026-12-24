@@ -105,7 +105,7 @@ function startAttempt(
       return await askOnce(signal, watch);
     } catch (error) {
       if (!accepted && !signal.aborted) {
-        // Refused, or it never reached the API.
+        // Refused, or the connection failed before an answer: taken as never having reached the API.
         maybeBilled = false;
       }
       throw error;
