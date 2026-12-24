@@ -74,6 +74,10 @@ export type ServerMessage =
   /** The link carries no access code, or a wrong one. */
   | { type: "denied" }
   | { type: "busy" }
+  /** This address already has a call open. */
+  | { type: "address_open" }
+  /** This address has used its time for calls. */
+  | { type: "address_time" }
   /** The server has no working key of its own: the visitor's is needed. */
   | { type: "key_required" }
   | { type: "key_rejected" }

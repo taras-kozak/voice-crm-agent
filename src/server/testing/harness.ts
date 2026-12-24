@@ -13,7 +13,7 @@ import type { Model } from "../agent/model.ts";
 import type { AgentContext, CallAgent, CreateAgent } from "../call-agent.ts";
 import { loadConfig, type Config } from "../config.ts";
 import type { CrmCall } from "../crm/call.ts";
-import { CallSlots, DailyBudget } from "../limits.ts";
+import { AddressCalls, CallSlots, DailyBudget } from "../limits.ts";
 import { chosenModels } from "../llm/providers.ts";
 import type { Logger } from "../log.ts";
 import { messageText } from "../message-text.ts";
@@ -212,6 +212,8 @@ export interface TestServerOptions {
   /** The screen stream starts only once this settles. */
   screenStart?: Promise<void>;
   budgetSpent?: boolean;
+  /** The limits per address, for a test that sets their time or their clock. */
+  addressCalls?: AddressCalls;
   startCallTimeoutMs?: number;
   heartbeatMs?: number;
   goodbyeTimeoutMs?: number;
@@ -444,6 +446,7 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     publicDir,
     budget,
     slots: new CallSlots(config.maxConcurrentCalls),
+    addressCalls: options.addressCalls ?? new AddressCalls(),
     startCallTimeoutMs: options.startCallTimeoutMs,
     heartbeatMs: options.heartbeatMs,
     goodbyeTimeoutMs: options.goodbyeTimeoutMs,

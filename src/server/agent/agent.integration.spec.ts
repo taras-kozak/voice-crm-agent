@@ -1559,6 +1559,144 @@ describe("Given a request to the model is still open", () => {
   });
 });
 
+describe("Given a user who does not wait for replies", () => {
+  /** The words a request holds in the user's messages, in order. */
+  function wordsIn(request: HistoryMessage[] | undefined): string[] {
+    const texts = (request ?? []).filter(({ role }) => role === "user").map(textOf);
+    return texts.join("\n").match(/word-\d[ab]?/g) ?? [];
+  }
+
+  describe("when more messages arrive at once than the call has turns", () => {
+    it("then two requests go out, and the call ends at its limit with nothing sent afterwards", async () => {
+      const maxTurns = 8;
+      const held = Array.from({ length: maxTurns }, () => new HeldReply(replies("Never spoken.")));
+      const model = new ScriptedModel(...held);
+      const { page, say } = await openCall(model, {
+        config: { maxTurns },
+        agentTiming: { stoppedPauseMs: 300 },
+      });
+
+      for (let message = 0; message <= maxTurns; message += 1) {
+        say("Create a contact");
+      }
+
+      expect((await page.next("call_ended")).reason).toBe("turns");
+      // Past the pause that was running as the call ended.
+      await wait(400);
+      expect(model.requests).toHaveLength(2);
+      expect(model.aborted).toBe(2);
+    });
+  });
+
+  describe("when each request is stopped, and more words come before the next one", () => {
+    it("then the requests get further apart up to three steps, and each holds every word so far once", async () => {
+      const stepMs = 200;
+      const held = Array.from({ length: 5 }, () => new HeldReply(replies("Never spoken.")));
+      const model = new ScriptedModel(...held, replies("Okay."));
+      const { say, requestNumber } = await openCall(model, {
+        agentTiming: { stoppedPauseMs: stepMs },
+      });
+      say("word-0");
+      await requestNumber(1);
+      say("word-1");
+      for (const stopped of [2, 3, 4, 5]) {
+        await requestNumber(stopped);
+        if (stopped === 5) {
+          // The pause counts from the request, so these words wait only for what is left of it.
+          await wait(1.5 * stepMs);
+        }
+        // The first word stops the request, the second one comes during the pause.
+        say(`word-${stopped}a`);
+        say(`word-${stopped}b`);
+      }
+      await requestNumber(6);
+
+      const gap = (number: number) =>
+        (model.requestedAt[number - 1] ?? NaN) - (model.requestedAt[number - 2] ?? NaN);
+      // Less what a timer may be early.
+      expect(gap(3)).toBeGreaterThanOrEqual(stepMs - 5);
+      expect(gap(4)).toBeGreaterThanOrEqual(2 * stepMs - 5);
+      expect(gap(5)).toBeGreaterThanOrEqual(3 * stepMs - 5);
+      expect(gap(6)).toBeGreaterThanOrEqual(3 * stepMs - 5);
+      expect(gap(6)).toBeLessThan(4 * stepMs - 5);
+      const first = ["word-0", "word-1"];
+      const pairs = [2, 3, 4, 5].map((stopped) => [`word-${stopped}a`, `word-${stopped}b`]);
+      expect(model.requests.map(wordsIn)).toEqual([
+        first.slice(0, 1),
+        first,
+        ...pairs.map((_, index) => [...first, ...pairs.slice(0, index + 1).flat()]),
+      ]);
+    });
+  });
+
+  describe("when the day's budget is spent while the next request waits", () => {
+    it("then that request is not sent, and the call ends for the budget", async () => {
+      const held = Array.from({ length: 2 }, () => new HeldReply(replies("Never spoken.")));
+      const model = new ScriptedModel(...held, replies("Never spoken."));
+      const {
+        page,
+        say,
+        requestNumber,
+        server: started,
+      } = await openCall(model, { agentTiming: { stoppedPauseMs: 300 } });
+      say("Create a contact");
+      await requestNumber(1);
+      say("for Anna");
+      await requestNumber(2);
+      say("Testenko");
+      await until(() => model.aborted === 2);
+
+      started.budget.add(Number.MAX_SAFE_INTEGER);
+
+      expect((await page.next("call_ended")).reason).toBe("budget");
+      expect(model.requests).toHaveLength(2);
+    });
+  });
+
+  describe("when they add words once, and later correct a reply that had arrived", () => {
+    it("then neither those words nor the next correction wait", async () => {
+      const dropped = new HeldReply(replies("Never spoken."));
+      const model = new ScriptedModel(
+        new HeldReply(replies("Never spoken.")),
+        dropped,
+        new HeldReply(replies("Never spoken.")),
+        replies("Okay."),
+      );
+      const {
+        page,
+        say,
+        requestNumber,
+        server: started,
+      } = await openCall(model, {
+        // A pause this long never ends within the test: a request that waits for it never comes.
+        agentTiming: { stoppedPauseMs: 10_000, stillSpeakingMs: 500 },
+      });
+      say("Create a contact");
+      await requestNumber(1);
+      say("for Anna");
+      await requestNumber(2);
+      page.send({ type: "activity" });
+      // Its log line shows that the report before it has arrived.
+      page.sendRaw("not JSON");
+      await until(() => started.logs.some(({ event }) => event === "message_ignored"));
+      dropped.release();
+      await until(() =>
+        started.logs.some(
+          ({ event, fields }) => event === "model_request" && fields["outcome"] === "replied",
+        ),
+      );
+
+      say("Testenko");
+      await requestNumber(3);
+      say("No, Tetiana");
+      await requestNumber(4);
+
+      expect((await page.sentence(2)).text).toBe("Okay.");
+      expect(model.aborted).toBe(2);
+    });
+  });
+});
+
 describe("Given the agent is typing four fields", () => {
   const fields = { ...ANNA, emailAddress: "anna@example.com", phoneNumber: "+380501234567" };
 

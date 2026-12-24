@@ -10,6 +10,8 @@ import { GEMINI_API, streamGemini, type GeminiPart } from "./gemini.ts";
 import { askWithPatience, type AskOnce } from "./patience.ts";
 import type { ModelSettings } from "./providers.ts";
 
+/** Google's own rule of thumb for text. */
+const CHARACTERS_PER_TOKEN = 4;
 /** Thinking and reply together. */
 const MAX_OUTPUT_TOKENS = 16_000;
 
@@ -194,6 +196,7 @@ export function geminiModel(
       return askWithPatience(askGemini({ apiUrl, key, model, body }), {
         // Measured at "minimal". Above it the API is silent while the model thinks.
         isSilenceOdd: reasoning === "minimal",
+        inputTokens: Math.ceil(JSON.stringify(body).length / CHARACTERS_PER_TOKEN),
         ...(timeoutMs === undefined ? {} : { timeoutMs }),
       });
     },

@@ -8,7 +8,13 @@ import type { RawData, WebSocket } from "ws";
 import type { CallAgent, CreateAgent } from "./call-agent.ts";
 import type { Config } from "./config.ts";
 import type { CrmCall, OpenCrm } from "./crm/call.ts";
-import { codeMatches, type CallSlots, type DailyBudget } from "./limits.ts";
+import {
+  type AddressCalls,
+  type AddressRefusal,
+  codeMatches,
+  type CallSlots,
+  type DailyBudget,
+} from "./limits.ts";
 import type { Logger } from "./log.ts";
 import { messageBytes, messageText } from "./message-text.ts";
 import type { CheckKey } from "./model-api.ts";
@@ -48,6 +54,7 @@ export interface SessionDeps {
   config: Config;
   log: Logger;
   slots: CallSlots;
+  addressCalls: AddressCalls;
   budget: DailyBudget;
   checkKey: CheckKey;
   /**
@@ -65,8 +72,18 @@ export interface SessionDeps {
 
 type Refusal = Extract<
   ServerMessage["type"],
-  "denied" | "busy" | "key_required" | "key_rejected" | "budget_spent" | "error"
+  | "denied"
+  | "busy"
+  | "address_open"
+  | "address_time"
+  | "key_required"
+  | "key_rejected"
+  | "budget_spent"
+  | "error"
 >;
+
+/** The page sends none, so whoever sends this many is not the page. Each one is a line in the log. */
+const MAX_INVALID_MESSAGES = 20;
 
 type StartCall = Extract<ClientMessage, { type: "start_call" }>;
 
@@ -84,6 +101,8 @@ export class CallSession {
   private readonly id = randomUUID().slice(0, 8);
   private readonly socket: WebSocket;
   private readonly deps: SessionDeps;
+  /** Where the page connects from, when that is known. */
+  private readonly address: string | undefined;
   /** Cancels the session's requests (the key check) once the connection is gone. */
   private readonly closing = new AbortController();
   private state: "waiting" | "starting" | "open" | "ending" | "closed" = "waiting";
@@ -94,6 +113,7 @@ export class CallSession {
   private screen: ScreenStream | undefined;
   /** The page confirmed a frame before the stream that sent it was handed to the session. */
   private frameAckedEarly = false;
+  private invalidMessages = 0;
   private agent: CallAgent | undefined;
   private transcriber: Transcriber | undefined;
   private startTimer: NodeJS.Timeout | undefined;
@@ -103,12 +123,13 @@ export class CallSession {
   private closeTimer: NodeJS.Timeout | undefined;
   private answeredPing = true;
 
-  constructor(socket: WebSocket, deps: SessionDeps) {
+  constructor(socket: WebSocket, deps: SessionDeps, address?: string) {
     this.ended = new Promise((resolve) => {
       this.markEnded = resolve;
     });
     this.socket = socket;
     this.deps = deps;
+    this.address = address;
     this.startTimer = setTimeout(() => {
       deps.log("connection_closed_without_call", { session: this.id, reason: "timeout" });
       this.closeSocket(POLICY_VIOLATION, "no start_call");
@@ -149,8 +170,11 @@ export class CallSession {
     if (this.socket.readyState !== this.socket.OPEN) {
       return;
     }
-    if (isBinary && this.state === "open") {
-      this.transcriber?.audio(messageBytes(data));
+    if (isBinary && this.state !== "waiting") {
+      // Speech from before the call listens, or from during the goodbye, goes nowhere.
+      if (this.state === "open") {
+        this.transcriber?.audio(messageBytes(data));
+      }
       return;
     }
     const parsed = isBinary
@@ -161,10 +185,18 @@ export class CallSession {
       return;
     }
     if (!parsed.ok) {
-      this.deps.log("message_ignored", { session: this.id, type: parsed.type });
+      this.onInvalidMessage(parsed.type);
       return;
     }
     this.dispatch(parsed.message);
+  }
+
+  private onInvalidMessage(type: string): void {
+    this.deps.log("message_ignored", { session: this.id, type });
+    this.invalidMessages += 1;
+    if (this.invalidMessages >= MAX_INVALID_MESSAGES) {
+      this.closeSocket(POLICY_VIOLATION, "too many invalid messages");
+    }
   }
 
   /** Only `start_call` may come first: anything else closes the connection. */
@@ -265,9 +297,9 @@ export class CallSession {
       this.refuse("denied");
       return;
     }
-    this.release = this.deps.slots.acquire();
-    if (this.release === undefined) {
-      this.refuse("busy");
+    const noPlace = this.takePlace();
+    if (noPlace !== undefined) {
+      this.refuse(noPlace);
       return;
     }
     const onVisitorKey = message.key !== undefined;
@@ -289,8 +321,28 @@ export class CallSession {
     log("call_started", {
       session: this.id,
       credential: onVisitorKey ? "visitor" : "server",
+      // Without it the limits per address do not hold: the network hides the visitors.
+      addressKnown: this.address !== undefined,
     });
     await this.openCall(key, onVisitorKey);
+  }
+
+  /** Takes a place for the call, or returns why there is none. */
+  private takePlace(): "busy" | AddressRefusal | undefined {
+    const releaseSlot = this.deps.slots.acquire();
+    if (releaseSlot === undefined) {
+      return "busy";
+    }
+    const endForAddress = this.deps.addressCalls.start(this.address);
+    if (typeof endForAddress === "string") {
+      releaseSlot();
+      return endForAddress;
+    }
+    this.release = () => {
+      releaseSlot();
+      endForAddress();
+    };
+    return undefined;
   }
 
   /**
