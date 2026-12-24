@@ -1,6 +1,6 @@
 ## Why
 
-Status: the supply-chain policy and the code quality checks are done and archived as `2026-12-21-set-up-repository-dependencies-and-checks`. The CI workflow and the Dependabot config are done and archived as `2026-12-22-set-up-repository-ci`. The README, `.env.example` and the definition of done are archived as `2026-12-24-set-up-repository-documents`. Git hooks, `CLAUDE.md`, `.editorconfig`, the pull request template and the license are open.
+Status: the supply-chain policy and the code quality checks are done and archived as `2026-12-21-set-up-repository-dependencies-and-checks`. The CI workflow and the Dependabot config are done and archived as `2026-12-22-set-up-repository-ci`. The README, `.env.example` and the definition of done are archived as `2026-12-24-set-up-repository-documents`. The pull request template is archived as `2026-12-24-look-at-new-packages`. Git hooks, `CLAUDE.md`, `.editorconfig` and the license are open.
 
 This repository is a take-home demo for a hiring team that will read the code as well as run the agent. A well-run repository is part of the deliverable: safe dependency handling, consistent code, checks that run before code reaches `main`, and documents that explain how to work in it. Setting this up before the agent code means every later change goes through the same gates.
 
@@ -28,7 +28,7 @@ This repository is a take-home demo for a hiring team that will read the code as
 ## Impact
 
 - New dev dependencies: `oxfmt`, `oxlint`, `oxlint-tsgolint`, `knip` (done), `husky`, `@commitlint/cli`, `@commitlint/config-conventional`, at exact versions that pass the release-age rule.
-- New files: `tsconfig.json`, `.oxfmtrc.json`, `.oxlintrc.json`, `knip.json`, `vitest.config.ts`, the specifier check under `scripts/`, `.github/workflows/checks.yml`, `.github/dependabot.yml`, `README.md`, `docs/definition-of-done.md` and `.env.example` (done), then `commitlint.config.js`, `.husky/`, `.github/pull_request_template.md`, `CLAUDE.md`, `.editorconfig` and `LICENSE`.
+- New files: `tsconfig.json`, `.oxfmtrc.json`, `.oxlintrc.json`, `knip.json`, `vitest.config.ts`, the specifier check under `scripts/`, `.github/workflows/checks.yml`, `.github/dependabot.yml`, `README.md`, `docs/definition-of-done.md`, `.env.example` and `.github/pull_request_template.md` (done), then `commitlint.config.js`, `.husky/`, `CLAUDE.md`, `.editorconfig` and `LICENSE`.
 - `package.json` gains scripts (`typecheck`, `format`, `format:check`, `lint`, `deps:check`, `test` and `packageManager` are done; `prepare` and `license` are open).
 - Every pull request that is not a draft runs the checks in CI (done); every push will run them locally once the hooks are in.
 - Repository settings: Dependabot alerts and security updates turned on (done).

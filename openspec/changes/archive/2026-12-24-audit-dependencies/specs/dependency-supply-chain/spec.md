@@ -11,7 +11,7 @@ A pull request that changes the packages SHALL be compared with the published ad
 
 #### Scenario: A pull request leaves the packages alone
 
-- **WHEN** a pull request changes neither `package.json`, `pnpm-lock.yaml` nor `pnpm-workspace.yaml`
+- **WHEN** a pull request changes none of `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` and the audit workflow itself
 - **THEN** the audit does not run
 
 #### Scenario: An advisory is published for an installed package
