@@ -697,20 +697,25 @@ export class CallSession {
       });
   }
 
-  /**
-   * Waits for a start that is still opening the browser, and for a save that was clicked, then
-   * closes what the call opened.
-   */
+  /** Closes what the call opened, once a save that was clicked has finished. */
   private async closeCall(saved: Promise<void>): Promise<void> {
-    await this.starting?.catch(() => undefined);
+    if (this.crm === undefined) {
+      await this.startSettled();
+    }
     await this.settled(saved);
-    const crm = this.crm;
-    const screen = this.screen;
+    // The browser goes first. A frozen page never starts its stream and never stops it, and only
+    // closing the browser context ends those two waits. Else the call would keep its place.
+    const browserClosed = this.crm?.close();
     this.crm = undefined;
+    await this.startSettled();
+    const screenStopped = this.screen?.stop();
     this.screen = undefined;
-    // Together: a crashed or frozen page never answers the stop, and only closing its context
-    // settles it. One after the other, such a call would keep its browser and its place.
-    await Promise.all([screen?.stop(), crm?.close()]);
+    await Promise.all([browserClosed, screenStopped]);
+  }
+
+  /** Waits until the start of the call is over, well or not. */
+  private async startSettled(): Promise<void> {
+    await this.starting?.catch(() => undefined);
   }
 
   private async closeAgent(): Promise<void> {

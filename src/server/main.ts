@@ -26,7 +26,7 @@ async function main(): Promise<void> {
     });
   }
   // The browser outlives the signal: `stop` closes it, after the saves that were clicked.
-  const crm = crmOpener(config, { closeOnSignals: false });
+  const crm = crmOpener(config, { closeOnSignals: false, log });
   const budget = new DailyBudget(config.dailyTokenBudget);
   const server = createCallServer({
     config,

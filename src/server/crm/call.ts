@@ -4,8 +4,9 @@ import type { Browser } from "playwright";
 
 import type { Config } from "../config.ts";
 import { startScreencast, type ScreenStream, type SendFrame } from "../screencast.ts";
-import { firstLine, launchBrowser, openCrmSession, type LaunchOptions } from "./browser.ts";
+import { firstLine, openCrmSession } from "./browser.ts";
 import { EspoDriver } from "./driver.ts";
+import { SharedBrowser, type SharedBrowserOptions } from "./shared-browser.ts";
 import type { CrmDriver } from "./types.ts";
 
 export interface CrmCall {
@@ -19,37 +20,34 @@ export interface CrmCall {
 export type OpenCrm = () => Promise<{ ok: true; call: CrmCall } | { ok: false; error: string }>;
 
 /**
- * One Chromium process serves every call, each in a context of its own, so two calls share
- * no cookies and no form. The process starts with the first call and is started again if it
- * has died.
+ * How long Chromium may take to close a call's page, or to start its screen stream. It needs far
+ * less, on a busy machine too.
+ */
+const PAGE_ANSWER_MS = 15_000;
+
+export interface OpenerOptions extends SharedBrowserOptions {
+  pageAnswerMs?: number;
+}
+
+/**
+ * Opens the CRM for one call after another. They share one Chromium process, each in a context of
+ * its own, so two calls share no cookies and no form.
  */
 export function crmOpener(
   config: Config,
-  options?: LaunchOptions,
+  { pageAnswerMs = PAGE_ANSWER_MS, ...options }: OpenerOptions = {},
 ): { open: OpenCrm; shutdown(): Promise<void> } {
-  let browser: Promise<Browser> | undefined;
-
-  async function connected(): Promise<Browser> {
-    const known = browser;
-    const current = known === undefined ? undefined : await known.catch(() => undefined);
-    if (current?.isConnected() === true) {
-      return current;
-    }
-    if (browser !== known) {
-      // Another call found it dead too and already started the replacement: share that one.
-      return connected();
-    }
-    browser = launchBrowser(config, options);
-    return browser;
-  }
+  const shared = new SharedBrowser(config, options);
+  // Three steps of the login have a limit of `actionTimeoutMs` each; opening the page has none.
+  const loginMs = 3 * config.actionTimeoutMs + pageAnswerMs;
 
   return {
     async open() {
-      let shared: Browser;
+      let browser: Browser;
       let login: Awaited<ReturnType<typeof openCrmSession>>;
       try {
-        shared = await connected();
-        login = await openCrmSession(shared, config);
+        browser = await shared.get();
+        login = await shared.giveUpIfSlow(browser, loginMs, openCrmSession(browser, config));
       } catch (error) {
         return {
           ok: false,
@@ -72,25 +70,25 @@ export function crmOpener(
         ok: true,
         call: {
           driver: new EspoDriver(page, config),
-          startScreen: (send) => startScreencast(page, send),
+          startScreen: (send) =>
+            shared.giveUpIfSlow(browser, pageAnswerMs, startScreencast(page, send)),
           onLost: (listener) => {
             lost = listener;
             page.once("crash", onLost);
             page.once("close", onLost);
-            shared.once("disconnected", onLost);
+            browser.once("disconnected", onLost);
           },
           close: async () => {
             closing = true;
             // The browser serves every call: drop this call's listener from it.
-            shared.off("disconnected", onLost);
-            await context.close().catch(() => undefined);
+            browser.off("disconnected", onLost);
+            await shared
+              .giveUpIfSlow(browser, pageAnswerMs, context.close())
+              .catch(() => undefined);
           },
         },
       };
     },
-    async shutdown() {
-      const current = browser === undefined ? undefined : await browser.catch(() => undefined);
-      await current?.close().catch(() => undefined);
-    },
+    shutdown: () => shared.shutdown(),
   };
 }

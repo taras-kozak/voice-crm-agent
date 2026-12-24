@@ -209,6 +209,9 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 
 - **One Node server, one page, one WebSocket for each call.** Rejected: WebRTC, more parts for a stream of pictures
   and short recordings. [Plan][main]
+- **One Chromium for all calls, and a new one when it freezes.** The machine has one core, so a browser for each call
+  is too much. A frozen browser would keep the places of its calls for good, so after 15 seconds without an answer it
+  is replaced. The other calls on it end too, but it does not serve them either. [Plan][frozen-browser]
 - **Plain TypeScript on the page, bundled by esbuild.** Three regions and four controls do not need a framework.
   Rejected: React with Vite. [Plan][call-page]
 - **A small machine at Oracle, always on.** It had to be free. Nothing has to wake up when a reviewer opens the link, and the day's
@@ -355,6 +358,7 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [trials]: ../openspec/changes/archive/2026-12-24-record-trials/design.md
 [record-decisions]: ../openspec/changes/archive/2026-12-24-record-decisions/proposal.md
 [model-settings]: ../openspec/changes/archive/2026-12-24-switchable-model-settings/design.md
+[frozen-browser]: ../openspec/changes/archive/2026-12-24-replace-frozen-browser/proposal.md
 [resume]: ../openspec/changes/archive/2026-12-24-resume-call/design.md
 [priority]: ../openspec/changes/archive/2026-12-24-priority-copy/design.md
 [readme-limits]: ../README.md#limits
