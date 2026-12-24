@@ -4,29 +4,23 @@
 // that, and it was the user who spoke.
 import { SAVE_QUESTION } from "../../shared/agent-wording.ts";
 
-export interface SaveGateState {
+/** A point in the call, as counts: what came before it, and which form was on the screen. */
+export interface Moment {
   /** Grows with every change to the form. */
   formVersion: number;
-  /** Since when the user knows the form: it was filled, read aloud, or asked about again. */
-  shown: ShownForm | undefined;
-  /** Every user message of the call, in the order received. */
-  userMessages: string[];
-  /** The page knows that the latest user message is not the agent's voice: typed, for one. */
-  latestNotEcho: boolean;
-  /** Every sentence the agent sent for speech before the latest user message, in order. */
-  agentSentences: readonly string[];
+  /** How many messages the user had sent. */
+  messages: number;
+  /** How many sentences the agent had sent for speech. */
+  sentences: number;
 }
 
-interface ShownForm {
-  /** The form's version the user knows. */
-  formVersion: number;
-  /** How many user messages had arrived by then. */
-  userMessagesBefore: number;
-  /** How many sentences the agent had sent for speech by then. */
-  agentSentencesBefore: number;
-}
-
-type RefusalReason = "not_shown" | "form_changed" | "said_before" | "not_latest" | "own_words";
+type RefusalReason =
+  | "not_shown"
+  | "form_changed"
+  | "said_before"
+  | "not_latest"
+  | "own_words"
+  | "consent_used";
 
 export type SaveDecision =
   | { allowed: true }
@@ -44,6 +38,8 @@ const MESSAGES: Record<RefusalReason, string> = {
   not_latest:
     "Not saved: that quote is not from the user's latest message. Read their latest message again. If it agrees to the save, call save_contact with words from it. Otherwise deal with what they said.",
   own_words: `Not saved: the user's message only repeats words you said yourself, so it may be your own voice, returned by their microphone. ${ASK_AGAIN}`,
+  consent_used:
+    'Not saved: the user has not agreed since they interrupted you, since they saw the form as it is now, or since the last try to save, and one "yes" allows one try. Deal with what they said first. If they still want the contact saved, call read_back: it also asks them whether to save. Then wait for their answer, and do not tell them which words to say.',
 };
 
 /** What the recognizer makes of the same word. */
@@ -111,30 +107,120 @@ function refuse(reason: RefusalReason): SaveDecision {
 }
 
 /**
- * Whether the model may save on what it takes for the user's consent:
- * 1. the user knows the form as it is now;
- * 2. their latest message came after that;
- * 3. the model means that message, and not an earlier one;
- * 4. the message is not just a piece of what the agent has said since, unless the page
- *    knows that it is no echo.
+ * Follows the call and answers one question: may the model save now? The agent tells it what was
+ * said and when the form changed. Then `check` decides.
  */
-export function checkSave(state: SaveGateState, saidByUser: string): SaveDecision {
-  const { shown, userMessages } = state;
-  if (shown === undefined) {
-    return refuse("not_shown");
+export class SaveGate {
+  private formVersion = 0;
+  /** Every user message of the call, in the order received. */
+  private readonly messages: string[] = [];
+  /** Every sentence of the call sent for speech, in order. */
+  private readonly sentences: string[] = [];
+  /** How many of them were sent before the latest user message: only those can be its echo. */
+  private beforeLatest = 0;
+  /** The page knows that the latest user message is not the agent's voice: typed, for one. */
+  private latestNotEcho = false;
+  /** Since when the user knows the form: it was filled, read aloud, or asked about again. */
+  private knownSince: Moment | undefined;
+  /** How many messages the user had sent when they were last asked whether to save. */
+  private askedAfter: number | undefined;
+  /** Whether the latest user message can still allow a save. */
+  private consentStands = false;
+
+  /** A sentence went to the page for speech. */
+  agentSaid(sentence: string): void {
+    this.sentences.push(sentence);
   }
-  if (shown.formVersion !== state.formVersion) {
-    return refuse("form_changed");
+
+  /** `behind`: said before the page had everything the agent sent, so it agrees to none of that. */
+  userSaid(message: string, { notEcho, behind }: { notEcho: boolean; behind: boolean }): void {
+    this.messages.push(message);
+    this.latestNotEcho = notEcho;
+    this.beforeLatest = this.sentences.length;
+    this.consentStands = !behind;
   }
-  if (userMessages.length <= shown.userMessagesBefore) {
-    return refuse("said_before");
+
+  /**
+   * The user interrupted. The page reports that before the words that caused it, so a "yes" that is
+   * already here is older than this stop. Words that follow can allow a save again.
+   */
+  userStopped(): void {
+    this.consentStands = false;
   }
-  const latest = wordsOf(userMessages.at(-1) ?? "");
-  if (!isQuoteOf(latest, wordsOf(saidByUser))) {
-    return refuse("not_latest");
+
+  /**
+   * The form may hold something else now, or lacks a change the user asked for: what they knew of it
+   * no longer counts.
+   */
+  formChanged(): void {
+    this.formVersion += 1;
   }
-  const agentSentences = state.agentSentences.slice(shown.agentSentencesBefore);
-  return !state.latestNotEcho && isPieceOf(agentSentences, latest)
-    ? refuse("own_words")
-    : { allowed: true };
+
+  /** The user knows the form as it was at that moment, and what they say after it can allow a save. */
+  userKnowsForm(since: Moment): void {
+    this.knownSince = since;
+  }
+
+  /** The user was asked whether to save. */
+  asked(): void {
+    this.askedAfter = this.messages.length;
+  }
+
+  /** Save is about to be clicked: one "yes" allows one try. */
+  consentUsed(): void {
+    this.consentStands = false;
+  }
+
+  now(): Moment {
+    return {
+      formVersion: this.formVersion,
+      messages: this.messages.length,
+      sentences: this.sentences.length,
+    };
+  }
+
+  /** Whether the user has said nothing yet since they were asked. */
+  get questionIsOpen(): boolean {
+    return this.askedAfter !== undefined && this.messages.length <= this.askedAfter;
+  }
+
+  get userMessages(): readonly string[] {
+    return this.messages;
+  }
+
+  /** How many sentences the agent had sent before the user's latest message. */
+  get sentencesBeforeLatest(): number {
+    return this.beforeLatest;
+  }
+
+  /**
+   * Whether the model may save on what it takes for the user's consent:
+   * 1. the user knows the form as it is now;
+   * 2. their latest message came after that;
+   * 3. the model means that message, and not an earlier one;
+   * 4. the message is not just a piece of what the agent has said since, unless the page knows that
+   *    it is no echo;
+   * 5. the message was not used for a try before, and no interruption came after it.
+   */
+  check(quote: string): SaveDecision {
+    const since = this.knownSince;
+    if (since === undefined) {
+      return refuse("not_shown");
+    }
+    if (since.formVersion !== this.formVersion) {
+      return refuse("form_changed");
+    }
+    if (this.messages.length <= since.messages) {
+      return refuse("said_before");
+    }
+    const latest = wordsOf(this.messages.at(-1) ?? "");
+    if (!isQuoteOf(latest, wordsOf(quote))) {
+      return refuse("not_latest");
+    }
+    const mayBeEchoOf = this.sentences.slice(since.sentences, this.beforeLatest);
+    if (!this.latestNotEcho && isPieceOf(mayBeEchoOf, latest)) {
+      return refuse("own_words");
+    }
+    return this.consentStands ? { allowed: true } : refuse("consent_used");
+  }
 }

@@ -136,6 +136,29 @@ const DESCRIPTIONS: Record<ToolName, string> = {
 
 export const TOOL_NAMES = Object.keys(toolSchemas) as ToolName[];
 
+/**
+ * Actions that can change the form, so a read-back given before them no longer holds. Stopped before
+ * they ran, they leave the form without what the user asked for.
+ */
+export const FORM_ACTIONS: ReadonlySet<string> = new Set<ToolName>([
+  "start_new_contact",
+  "fill_form",
+  "select_account",
+  "clear_account",
+  "cancel_form",
+]);
+
+/** Tools that can end with the save question, which the user answers next. */
+export const ASKING_TOOLS: ReadonlySet<string> = new Set<ToolName>(["read_back", "save_contact"]);
+
+/** Those that change a value: not run, they leave the form without what the user asked for. */
+export const CHANGES_VALUES: ReadonlySet<string> = new Set<ToolName>([
+  "start_new_contact",
+  "fill_form",
+  "select_account",
+  "clear_account",
+]);
+
 /** A tool call whose input passed its schema. */
 export type ToolCall = {
   [Name in ToolName]: { name: Name; input: z.infer<(typeof toolSchemas)[Name]> };
