@@ -147,7 +147,8 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   that the CRM holds.
 - **Browser speech, not a speech service.** No extra paid service and no extra key for whoever
   runs it. The browser mishears names and addresses, so the final text
-  comes from Gemini, on the call's key, and the browser's words are used when that fails. What
+  comes from Gemini, on the call's key, and the browser's words are used when that fails, or always
+  with `TRANSCRIBE_MODEL=off`. What
   browser speech costs is under Limits; the next step, if it cannot hold a call on speakers, is a
   streaming speech-to-text service.
 - **Local by default, and still guarded.** The server listens on `127.0.0.1` until `HOST` opens it to
