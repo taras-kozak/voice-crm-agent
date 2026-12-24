@@ -69,8 +69,9 @@ and a path that starts with two matches no program.
 export CHROMIUM_BUILD_PATH='@{HOME}/.cache/ms-playwright/chromium{,_headless_shell}-*/chrome*/chrome{,-headless-shell}'
 ```
 
-The profile goes by path, so any program that can write to `~/.cache/ms-playwright` can use the
-exception too.
+Do not skip the last line of theirs, `sudo service apparmor reload`: without it the profile takes
+effect only after a restart. The profile goes by path, so any program that can write to
+`~/.cache/ms-playwright` can use the exception too.
 
 ### What to try
 
