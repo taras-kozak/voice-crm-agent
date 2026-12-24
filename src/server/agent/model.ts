@@ -36,7 +36,7 @@ export interface ModelRequest {
   effortSoFar(): {
     retries: number;
     thinkingTokens: number | undefined;
-    /** Set when a slow request was sent a second time: whether the copy answered first. */
+    /** Set when the backup model was asked too: whether its copy answered first. */
     copy?: "sent" | "answered";
   };
 }

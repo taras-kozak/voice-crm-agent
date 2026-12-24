@@ -130,8 +130,10 @@ function piece(
   };
 }
 
+/** Without a backup model, unless the environment names one. */
 function modelAt(url: string, environment: Record<string, string> = {}) {
-  return geminiModel(KEY, loadConfig(environment), url);
+  const { geminiModel: main } = loadConfig(environment);
+  return geminiModel(KEY, loadConfig({ GEMINI_BACKUP_MODEL: main, ...environment }), url);
 }
 
 /** The turns of the nth request (from 1). */
@@ -374,6 +376,34 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       await vi.waitFor(() => {
         expect(requests.slice(0, 2).map(({ closed }) => closed)).toEqual([true, true]);
       });
+    }, 15_000);
+  });
+
+  describe("when the model is overloaded and there is a backup model", () => {
+    it("then the backup's reply is used at once, and counts alone", async () => {
+      const { url, requests } = await givenApi(overloaded, {
+        chunks: [piece([{ text: "Hi" }], "STOP", 30)],
+      });
+
+      const reply = await modelAt(url, { GEMINI_BACKUP_MODEL: "backup" }).request([QUESTION]).reply;
+
+      expect(requests).toHaveLength(2);
+      expect(requests[1]?.url).toContain("/models/backup:");
+      expect(requests[1]?.body).toEqual(requests[0]?.body);
+      expect(reply.tokens).toBe(30);
+    });
+  });
+
+  describe("when the model is silent and there is a backup model", () => {
+    it("then the copy goes to the backup", async () => {
+      const { url, requests } = await givenApi(
+        { silent: true },
+        { chunks: [piece([{ text: "Hi" }], "STOP")] },
+      );
+
+      await modelAt(url, { GEMINI_BACKUP_MODEL: "backup" }).request([QUESTION]).reply;
+
+      expect(requests.map(({ url: to }) => to.includes("/models/backup:"))).toEqual([false, true]);
     }, 15_000);
   });
 

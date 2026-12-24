@@ -25,6 +25,7 @@ describe("loadConfig", () => {
     expect(config.port).toBe(3000);
     expect(config.geminiKey).toBeUndefined();
     expect(config.geminiModel).toBe("gemini-3.5-flash-lite");
+    expect(config.geminiBackupModel).toBe("gemini-3.1-flash-lite");
     expect(config.geminiThinkingLevel).toBe("minimal");
     expect(config.geminiTranscribeModel).toBe("gemini-transcribe-1");
     expect(config.espoUrl).toBe("https://demo.us.espocrm.com/");

@@ -18,6 +18,7 @@ const environmentSchema = z.object({
   PORT: integer(3000, 1, 65_535),
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().default("gemini-3.5-flash-lite"),
+  GEMINI_BACKUP_MODEL: z.string().default("gemini-3.1-flash-lite"),
   GEMINI_THINKING_LEVEL: z.enum(["minimal", "low", "medium", "high"]).default("minimal"),
   GEMINI_TRANSCRIBE_MODEL: z.string().default("gemini-transcribe-1"),
   ALLOWED_ORIGINS: z.string().optional(),
@@ -44,6 +45,8 @@ export interface Config {
   /** The server's own key: calls without a visitor's key run on it. */
   geminiKey: string | undefined;
   geminiModel: string;
+  /** Gets the request too when the model is slow or overloaded. The same model means no backup. */
+  geminiBackupModel: string;
   geminiThinkingLevel: "minimal" | "low" | "medium" | "high";
   geminiTranscribeModel: string;
   allowedOrigins: string[];
@@ -130,6 +133,7 @@ export function loadConfig(environment: Record<string, string | undefined>): Con
     port: values.PORT,
     geminiKey: values.GEMINI_API_KEY,
     geminiModel: values.GEMINI_MODEL,
+    geminiBackupModel: values.GEMINI_BACKUP_MODEL,
     geminiThinkingLevel: values.GEMINI_THINKING_LEVEL,
     geminiTranscribeModel: values.GEMINI_TRANSCRIBE_MODEL,
     allowedOrigins: parseOrigins(values.ALLOWED_ORIGINS, values.PORT),

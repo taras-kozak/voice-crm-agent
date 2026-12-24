@@ -12,9 +12,10 @@ import { TOOL_DEFINITIONS } from "./tools.ts";
 
 const REQUEST_TIMEOUT_MS = 60_000;
 /**
- * Most replies are there within two seconds, and a few requests hang for seven to nine: the same
- * request sent again can overtake one that hangs. The user hears silence meanwhile. Measured at
- * the thinking level "minimal"; above it the API is silent while the model thinks.
+ * Most replies are there within two seconds, and a few requests hang for seven to nine: a copy of
+ * the request, sent to the backup model, can overtake one that hangs. The user hears silence
+ * meanwhile. Measured at the thinking level "minimal"; above it the API is silent while the model
+ * thinks.
  */
 const SILENT_AFTER_MS = 2000;
 /** Thinking and reply together. */
@@ -155,7 +156,9 @@ interface Attempt {
   abort(): void;
   /** Whether the API is still silent: no piece of a reply, and no try that failed. */
   isSilent(): boolean;
-  /** Whether it neither ended nor failed yet. */
+  /** Resolves once the API answered a try that it is overloaded. Otherwise it stays open. */
+  overloaded: Promise<void>;
+  /** Whether a try is out at the API now: not ended, not failed, not in the pause before a new one. */
   isRunning(): boolean;
   tokens(): number;
   thinkingTokens(): number | undefined;
@@ -174,12 +177,18 @@ function startAttempt(
   let retries = 0;
   let silent = true;
   let running = true;
+  const overload = Promise.withResolvers<void>();
   const watch: RetryWatch = {
-    onFailure: () => {
+    onFailure: (isOverloaded) => {
       silent = false;
+      running = false;
+      if (isOverloaded) {
+        overload.resolve();
+      }
     },
     onRetry: () => {
       retries += 1;
+      running = true;
     },
   };
 
@@ -221,6 +230,7 @@ function startAttempt(
       stop.abort();
     },
     isSilent: () => silent,
+    overloaded: overload.promise,
     isRunning: () => running,
     tokens: () => tokens,
     thinkingTokens: () => thinkingTokens,
@@ -249,17 +259,35 @@ function tokensGivenUp(attempt: Attempt, replyTokens: number): number {
   return attempt.isRunning() ? Math.max(attempt.tokens(), replyTokens) : attempt.tokens();
 }
 
-/** Whether the reply is still not there after this long. A request that failed counts as there. */
-async function isLate(reply: Promise<unknown>, afterMs: number): Promise<boolean> {
+/**
+ * Whether the user would wait too long for this attempt alone: the API stays silent, or, when there
+ * is another model to ask, this one is overloaded. False once the attempt ended either way.
+ */
+async function needsCopy(
+  attempt: Attempt,
+  { hasBackup, isSilenceNormal }: { hasBackup: boolean; isSilenceNormal: boolean },
+): Promise<boolean> {
   const timer = new AbortController();
-  const answered = reply.then(
+  const ended = attempt.reply.then(
     () => false,
     () => false,
   );
-  const late = sleep(afterMs, true, { signal: timer.signal }).catch(() => false);
-  const isStillOut = await Promise.race([answered, late]);
+  const reasons = [ended];
+  if (hasBackup) {
+    reasons.push(attempt.overloaded.then(() => true));
+  }
+  if (!isSilenceNormal) {
+    reasons.push(
+      sleep(SILENT_AFTER_MS, undefined, { signal: timer.signal }).then(
+        // One that began to answer, or is between two tries, is not silent: go on waiting for it.
+        () => attempt.isSilent() || ended,
+        () => false,
+      ),
+    );
+  }
+  const isNeeded = await Promise.race(reasons);
   timer.abort();
-  return isStillOut;
+  return isNeeded;
 }
 
 /** Streaming requests on the call's key. Tests point them elsewhere and wait less. */
@@ -293,13 +321,14 @@ export function geminiModel(
 
       /** The first usable reply of the two. A copy that fails changes nothing for the first. */
       async function fastest(): Promise<ModelReply> {
-        if (config.geminiThinkingLevel !== "minimal") {
+        const isCopyDue = await needsCopy(first, {
+          hasBackup: config.geminiBackupModel !== config.geminiModel,
+          isSilenceNormal: config.geminiThinkingLevel !== "minimal",
+        });
+        if (!isCopyDue) {
           return first.reply;
         }
-        if (!(await isLate(first.reply, SILENT_AFTER_MS)) || !first.isSilent()) {
-          return first.reply;
-        }
-        const second = startAttempt(request, signal, true);
+        const second = startAttempt({ ...request, model: config.geminiBackupModel }, signal, true);
         copy = second;
         try {
           const [reply, winner] = await Promise.any(

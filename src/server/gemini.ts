@@ -74,12 +74,12 @@ function errorIn(body: unknown, httpStatus: number): GeminiApiError | undefined 
   return new GeminiApiError(code ?? httpStatus, reason ?? status ?? "unknown");
 }
 
-/** `onRefused` runs as soon as the status is known: the body of a refusal may take longer. */
+/** `onRefused` gets the status as soon as it is known: the body of a refusal may take longer. */
 async function send(
   url: string,
   key: string,
   init: RequestInit,
-  onRefused?: () => void,
+  onRefused?: (status: number) => void,
 ): Promise<Response> {
   const response = await fetch(url, {
     ...init,
@@ -91,7 +91,7 @@ async function send(
   if (response.ok) {
     return response;
   }
-  onRefused?.();
+  onRefused?.(response.status);
   const answer: unknown = await response.json().catch(() => undefined);
   // The Interactions API puts the error into a list.
   const body: unknown = Array.isArray(answer) ? answer[0] : answer;
@@ -100,7 +100,8 @@ async function send(
 
 /** Told when a try failed, which may be more than once for one try, and when the next one goes out. */
 export interface RetryWatch {
-  onFailure(): void;
+  /** `isOverloaded`: the API answered that it cannot take the request now. */
+  onFailure(isOverloaded: boolean): void;
   onRetry(): void;
 }
 
@@ -115,8 +116,8 @@ async function sendPatiently(
   let lostConnection = false;
   for (const pause of RETRY_PAUSES_MS) {
     try {
-      return await send(url, key, { ...init, signal }, () => {
-        watch.onFailure();
+      return await send(url, key, { ...init, signal }, (status) => {
+        watch.onFailure(RETRIED.has(status));
       });
     } catch (error) {
       const answered = error instanceof GeminiApiError;
@@ -124,7 +125,7 @@ async function sendPatiently(
       if (!passing) {
         throw error;
       }
-      watch.onFailure();
+      watch.onFailure(answered);
       lostConnection ||= !answered;
     }
     await sleep(pause, undefined, { signal });
