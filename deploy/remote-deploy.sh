@@ -7,6 +7,11 @@
 #
 # Secrets come on standard input only, so they are in no process list and no log.
 #
+# How `start` keeps the demo up:
+#   1. build the new image and check it, while the running version still answers calls;
+#   2. replace the containers and wait until the new server is healthy;
+#   3. if it is, keep it as the last release; if not, start the last release again and fail.
+#
 # Folders in the deploy user's home:
 #   voice-crm-agent.next      unpacked, not started yet or not healthy
 #   voice-crm-agent           the last release that became healthy
@@ -41,6 +46,13 @@ wait_for_other_deploys() {
   fi
 }
 
+# Reads the settings and starts Chromium in the new image. A mistyped setting or a browser that
+# does not start ends the deploy here, with the running containers untouched.
+check_new_image() {
+  docker compose run --rm --no-deps -T app node scripts/check-image.ts </dev/null
+}
+
+# Replaces the running containers with those of the current folder.
 start_containers() {
   # --wait fails when the server does not become healthy.
   docker compose up --detach --remove-orphans --wait --wait-timeout 300 "$@"
@@ -61,7 +73,8 @@ bring_back_last_release() {
   fi
 }
 
-make_it_the_last_release() {
+# The new version is healthy: its folder takes the place of the last release.
+save_as_last_release() {
   rm -rf "$app.previous"
   if [[ -d "$app" ]]; then
     mv "$app" "$app.previous"
@@ -98,14 +111,12 @@ case "$verb" in
     printf '%s\n' "$settings" >"$next/.env"
     cd "$next"
     docker compose build
-    # Asked before the running containers are replaced: a mistyped setting or a browser that does
-    # not start leaves the demo up.
-    docker compose run --rm --no-deps -T app node scripts/check-image.ts </dev/null
+    check_new_image
     if ! start_containers; then
       bring_back_last_release
       exit 1
     fi
-    make_it_the_last_release
+    save_as_last_release
     docker image prune --force >/dev/null
     docker builder prune --force --filter until=168h >/dev/null
     echo "Running $argument."
