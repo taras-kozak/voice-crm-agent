@@ -373,18 +373,34 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       expect(page.said().filter(({ text: said }) => said === "Hi")).toHaveLength(1);
     }, 15_000);
 
-    it("then the request that was given up counts as much as the reply, whose tier may be unreadable", async () => {
+    it("then the request that was given up counts as much as the reply", async () => {
       const { url } = await givenApi(
         { silent: true },
-        // A number where the API promises a word. The tier is only for the log; the reply still holds.
-        { chunks: [servedOn(7, piece([{ text: "Hi" }], "STOP", 30))] },
+        { chunks: [piece([{ text: "Hi" }], "STOP", 30)] },
       );
 
-      const request = modelAt(url).request([QUESTION]);
-      const reply = await request.reply;
+      const reply = await modelAt(url).request([QUESTION]).reply;
 
       expect(reply.tokens).toBe(60);
+    }, 15_000);
+
+    it("then a tier that is not a short word is left out, and the reply is used all the same", async () => {
+      const { url } = await givenApi(
+        { silent: true },
+        {
+          chunks: [
+            servedOn(7, piece([{ text: "H" }])),
+            servedOn("no tier but a whole sentence", piece([{ text: "i" }], "STOP", 30)),
+          ],
+        },
+      );
+      // A short limit: a copy that failed would leave only the silent request to wait for.
+      const request = geminiModel(KEY, SETTINGS, url, 3500).request([QUESTION]);
+
+      const reply = await request.reply;
+
       expect(reply.content).toContainEqual({ type: "text", text: "Hi" });
+      expect(reply.tokens).toBe(60);
       expect(request.effortSoFar()).toMatchObject({ copy: "answered" });
       expect(request.effortSoFar()).not.toHaveProperty("copyTier");
     }, 15_000);
@@ -402,19 +418,39 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
   });
 
   describe("when a slow request is answered before its copy", () => {
-    it("then its reply is used and the copy stops", async () => {
+    it("then its reply is used, the copy stops, and the log still names the copy's tier", async () => {
       const { url, requests } = await givenApi(
-        { chunks: [piece([{ text: "Hi" }], "STOP")], afterMs: 2600 },
-        { silent: true },
+        { chunks: [servedOn("standard", piece([{ text: "Hi" }], "STOP"))], afterMs: 2600 },
+        { chunks: [servedOn("priority", piece([{ text: "Who" }]))], staysOpen: true },
       );
 
-      const { logged } = await firstRequest(url);
+      const { logged, page } = await firstRequest(url);
 
-      expect(logged).toMatchObject({ outcome: "replied", copy: "sent" });
+      expect((await page.sentence(2)).text).toBe("Hi");
+      expect(logged).toMatchObject({ outcome: "replied", copy: "sent", copyTier: "priority" });
       expect(requests).toHaveLength(2);
       await vi.waitFor(() => {
         expect(requests[1]?.closed).toBe(true);
       });
+    }, 15_000);
+  });
+
+  describe("when a slow request is refused after its copy went out, and is tried again", () => {
+    it("then the new try asks for no priority", async () => {
+      const { url, requests } = await givenApi(
+        { ...overloaded, afterMs: 2300 },
+        { silent: true },
+        { chunks: [piece([{ text: "Hi" }], "STOP")] },
+      );
+
+      const reply = await modelAt(url).request([QUESTION]).reply;
+
+      expect(reply.content).toContainEqual({ type: "text", text: "Hi" });
+      expect(requests.map(({ body }) => body["service_tier"])).toEqual([
+        undefined,
+        "priority",
+        undefined,
+      ]);
     }, 15_000);
   });
 
