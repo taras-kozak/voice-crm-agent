@@ -6,7 +6,7 @@
 
 ## 2. Tests
 
-- [ ] 2.1 Cover both changes through the agent's public surface, and keep the present guarantees
+- [x] 2.1 Cover both changes through the agent's public surface, and keep the present guarantees
 
 ## 3. Voice test
 

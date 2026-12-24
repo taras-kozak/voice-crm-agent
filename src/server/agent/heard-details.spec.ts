@@ -94,6 +94,15 @@ describe("unheardDetails", () => {
       "Anna Testenko, anna at example dot com, and Bob Testenko, bob at example dot com.",
     ],
     ["bob@example.com", "b o b at example dot com"],
+    [
+      "bob@example.com",
+      "Add Anna Testenko at anna@example.com and Bob Testenko at bob@example.com",
+    ],
+    ["bob@example.com", "You can reach him at bob at example dot com"],
+    ["bob@example.com", "bob at example dot com at Acme"],
+    ["Bob@Example.com", "bob at example dot com"],
+    // The plus and the dot are signs of a regular expression too.
+    ["bob+crm@example.com", "It is bob+crm@example.com"],
   ])("takes %j as given for the next contact by %j", (emailAddress, said) => {
     expect(unheardDetails({ emailAddress }, before([said]))).toEqual([]);
   });
@@ -102,17 +111,22 @@ describe("unheardDetails", () => {
     ["bob@example.com", "anna at example dot com"],
     ["bob@example.com", "Bob and example.com"],
     ["bob@example.com", "bob@example.com.ua"],
+    ["bob@example.com", "bob at example dot com dot ua"],
+    ["bob@example.co", "bob@example.com"],
+    ["bob.t@example.com", "bobxt@example.com"],
     ["a.testenko@example.com", "anna.testenko@example.com"],
+    ["testenko@example.com", "anna dot testenko at example dot com"],
   ])("does not take %j as given for the next contact by %j", (emailAddress, said) => {
     expect(unheardDetails({ emailAddress }, before([said]))).toEqual(["email address"]);
   });
 
-  it.each(["plus one five five five oh one zero zero", "1-555-0100"])(
-    "takes the number as given for the next contact by the same digits in %j",
-    (said) => {
-      expect(unheardDetails(PHONE, before([said]))).toEqual([]);
-    },
-  );
+  it.each([
+    ["+1 555 0100", "plus one five five five oh one zero zero"],
+    ["+1 555 0100", "1-555-0100"],
+    ["555 0100", "Five five five oh one oh oh"],
+  ])("takes the number %j as given for the next contact by %j", (phoneNumber, said) => {
+    expect(unheardDetails({ phoneNumber }, before([said]))).toEqual([]);
+  });
 
   it.each([
     ["+1 555 0100", "555 0199"],

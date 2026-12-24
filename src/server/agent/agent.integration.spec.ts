@@ -1219,7 +1219,7 @@ describe("Given a reply that holds text next to its actions", () => {
 
   describe.each(CASES)("when $when", (row) => {
     it("then the text is not spoken, and a note about it stands between the results and the user's words", async () => {
-      const { page, results, rest, server: started } = await requestAfter(row);
+      const { page, results, rest } = await requestAfter(row);
 
       const said = page.said().map(({ text }) => text);
       expect(said).toContain(SAY);
@@ -1232,6 +1232,11 @@ describe("Given a reply that holds text next to its actions", () => {
         expect(note).not.toContain(spoken);
       }
       expect(after).toEqual(words.map((spoken) => expect.stringMatching(new RegExp(`${spoken}$`))));
+    });
+
+    it("then the log tells of the text once, without its words", async () => {
+      const { server: started } = await requestAfter(row);
+
       expect(started.logs.filter(({ event }) => event === "text_not_spoken")).toHaveLength(1);
       expect(started.logText()).not.toContain(TEXT);
     });
@@ -3904,49 +3909,66 @@ describe("Given a call about more than one contact", () => {
         return Promise.resolve({ ok: false, reason: "unknown", error: "Not read back.", id: "c1" });
       };
     };
-    const EMAIL = { emailAddress: "bob.testenko@example.com" };
+    const EMAIL = {
+      detail: "an email address",
+      made: { emailAddress: "bob.testenko@example.com" },
+    };
+    const PHONE = { detail: "a phone number", made: { phoneNumber: "555 0199" } };
     const SAVED: Turn[] = [["Yes", calls(saves())]];
 
-    it.each([
-      { after: "a save", made: EMAIL, ended: SAVED, said: "Now Bob Testenko" },
-      {
-        after: "a save",
-        made: { phoneNumber: "555 0199" },
-        ended: SAVED,
-        said: "Now Bob Testenko",
-      },
+    interface MadeUp {
+      after: string;
+      detail: string;
+      made: Record<string, string>;
+      ended: Turn[];
+      said: string;
+      prepare?: (crm: Crm) => void;
+      /** What the model does in that turn before it opens the form. */
+      first?: ContentBlock[];
+    }
+
+    it.each<MadeUp>([
+      { after: "a save", ...EMAIL, ended: SAVED, said: "Now Bob Testenko" },
+      { after: "a save", ...PHONE, ended: SAVED, said: "Now Bob Testenko" },
       {
         after: "a save that only the browser shows",
-        made: EMAIL,
+        ...EMAIL,
         ended: SAVED,
         said: "Now Bob Testenko",
         prepare: showsRecordOnly,
       },
       {
         after: "a form that was dropped",
-        made: EMAIL,
+        ...EMAIL,
         ended: [],
         said: "Drop it, now Bob Testenko",
         first: [cancels()],
       },
     ])(
-      "then after $after $made is refused, and the form opens without it",
+      "then after $after $detail is refused each time, and the form opens without it",
       async ({ made, ended, said, prepare, first = [] }) => {
         const madeUp = starts({ ...BOB, ...made });
+        const madeUpAgain = starts({ ...BOB, ...made });
         const without = starts(BOB);
 
         const { crm, isError, unheard, formsOpened } = await conversation(
           [
             [ANNA_WORDS, calls(startsAnna())],
             ...ended,
-            [said, ...first.map((use) => calls(use)), calls(madeUp), calls(without)],
+            [
+              said,
+              ...first.map((use) => calls(use)),
+              calls(madeUp),
+              calls(madeUpAgain),
+              calls(without),
+            ],
           ],
           prepare,
         );
 
-        expect(isError(madeUp)).toBe(true);
-        expect(unheard).toBe(1);
-        // Anna's and Bob's: the refused call opened none.
+        expect([madeUp, madeUpAgain].map(isError)).toEqual([true, true]);
+        expect(unheard).toBe(2);
+        // Anna's and Bob's: the refused calls opened none.
         expect(formsOpened).toBe(2);
         expect(isError(without)).toBe(false);
         expect(crm.form.fields).toMatchObject({ ...BOB, emailAddress: "", phoneNumber: "" });
@@ -3980,16 +4002,39 @@ describe("Given a call about more than one contact", () => {
     });
   });
 
-  describe("when an address that was accepted once, misheard, is used again", () => {
-    const again = (name: typeof TETIANA) => starts({ ...name, emailAddress: TETIANA_EMAIL });
+  describe("when a detail that was accepted once, misheard, is used again", () => {
+    const EMAIL = { emailAddress: TETIANA_EMAIL };
+    /** Said as "one hundred", so its digits were never said one by one. */
+    const PHONE = { phoneNumber: "555 0100" };
+    const again = (name: typeof TETIANA) => starts({ ...name, ...EMAIL });
 
-    it.each<{ how: string; next: typeof TETIANA; turns: Turn[]; prepare?: (crm: Crm) => void }>([
+    interface Reuse {
+      how: string;
+      next: typeof TETIANA;
+      turns: Turn[];
+      prepare?: (crm: Crm) => void;
+      /** The words that gave the detail first, and the detail: without them, the address. */
+      firstWords?: string;
+      detail?: Record<string, string>;
+    }
+
+    it.each<Reuse>([
       {
         how: "for another contact after a save",
         next: OLHA,
         turns: [
           ["Yes", calls(saves())],
           ["Now Olha Testenko, the same address", calls(again(OLHA))],
+        ],
+      },
+      {
+        how: "as a phone number, for another contact after a save",
+        next: OLHA,
+        firstWords: "Add Tetiana Testenko, five five five oh one hundred",
+        detail: PHONE,
+        turns: [
+          ["Yes", calls(saves())],
+          ["Now Olha Testenko, the same number", calls(starts({ ...OLHA, ...PHONE }))],
         ],
       },
       {
@@ -4015,15 +4060,16 @@ describe("Given a call about more than one contact", () => {
           ["Add Tetiana again", calls(again(TETIANA))],
         ],
       },
-    ])("then it is typed $how", async ({ next, turns, prepare }) => {
+    ])("then it is typed $how", async (row) => {
+      const { next, turns, prepare, firstWords = TETIANA_WORDS, detail = EMAIL } = row;
       const { crm, unheard, formsOpened } = await conversation(
-        [[TETIANA_WORDS, calls(again(TETIANA))], ...turns],
+        [[firstWords, calls(starts({ ...TETIANA, ...detail }))], ...turns],
         prepare,
       );
 
       expect(unheard).toBe(0);
       expect(formsOpened).toBe(2);
-      expect(crm.form.fields).toMatchObject({ ...next, emailAddress: TETIANA_EMAIL });
+      expect(crm.form.fields).toMatchObject({ ...next, ...detail });
     });
   });
 
@@ -4044,6 +4090,86 @@ describe("Given a call about more than one contact", () => {
       expect(crm.saved.map(({ contact }) => contact.fields.emailAddress)).toEqual(saved);
       expect(crm.form.fields).toMatchObject({ ...OLHA, emailAddress: "olha@example.com" });
     });
+
+    it.each([
+      {
+        during: "the save",
+        said: "Yes, and then",
+        ends: saves(),
+        slowDown: (crm: Crm) => {
+          crm.storeMs = 100;
+        },
+        isRunning: (crm: Crm) => crm.saveClicked,
+      },
+      {
+        during: "the drop",
+        said: "Drop it and",
+        ends: cancels(),
+        slowDown: (crm: Crm) => {
+          crm.actionMs = 100;
+        },
+        isRunning: (crm: Crm) => crm.actions.includes("cancel"),
+      },
+    ])(
+      "then more words during $during do not take it away",
+      async ({ said, ends, slowDown, isRunning }) => {
+        const [filled, done] = ["Anna is on the form.", "Olha is on the form."];
+        const model = new ScriptedModel(
+          calls(startsAnna()),
+          replies(filled),
+          calls(ends),
+          calls(starts({ ...OLHA, emailAddress: "olha@example.com" })),
+          replies(done),
+        );
+        const { page, crm, say, server: started } = await openCall(model);
+        say(ANNA_WORDS);
+        await until(() => page.said().at(-1)?.text === filled);
+        slowDown(crm);
+
+        say(`${said} add Olha Testenko, her mail is Olga and example.com`);
+        await until(() => isRunning(crm));
+        say("Thanks");
+        await until(() => page.said().at(-1)?.text === done);
+
+        // The words came while that action ran: the request with its result holds them.
+        expect(textOf(lastMessage(model.requests[3]))).toContain("Thanks");
+        expect(started.logs.map(({ event }) => event)).not.toContain("detail_not_heard");
+        expect(crm.form.fields).toMatchObject({ ...OLHA, emailAddress: "olha@example.com" });
+      },
+    );
+  });
+
+  describe("when an action leaves the contact in progress unsaved", () => {
+    it("then opening the list before its form keeps the words about it", async () => {
+      const { crm, unheard } = await conversation([
+        [TETIANA_WORDS],
+        ["Open the list first", calls(toolUse("open_contacts", { say: SAY }))],
+        ["Go on", calls(starts({ ...TETIANA, emailAddress: TETIANA_EMAIL }))],
+      ]);
+
+      expect(unheard).toBe(0);
+      expect(crm.form.fields).toMatchObject({ ...TETIANA, emailAddress: TETIANA_EMAIL });
+    });
+
+    it("then a save that failed keeps the words about it", async () => {
+      const fields = { lastName: TETIANA.lastName, emailAddress: TETIANA_EMAIL };
+      const { crm, unheard } = await conversation([
+        [
+          "Add Tetiana, tetiana and example.com",
+          calls(starts({ firstName: TETIANA.firstName, lastName: "" })),
+        ],
+        ["Yes", calls(saves())],
+        [
+          "Her last name is Testenko, and put the mail in",
+          calls(toolUse("fill_form", { say: SAY, fields })),
+        ],
+      ]);
+
+      expect(crm.actions).toContain("save");
+      expect(crm.saved).toEqual([]);
+      expect(unheard).toBe(0);
+      expect(crm.form.fields).toMatchObject({ ...TETIANA, emailAddress: TETIANA_EMAIL });
+    });
   });
 
   describe("when the user corrects the address of the contact in progress", () => {
@@ -4055,6 +4181,7 @@ describe("Given a call about more than one contact", () => {
       const { emails, isError, unheard } = await conversation([
         [ANNA_WORDS, calls(startsAnna())],
         ["Put her last name in the address too", calls(corrects("anna.testenko@example.com"))],
+        ["Without the point", calls(corrects("annatestenko@example.com"))],
         ["No, a.testenko@", calls(cutOffAddress)],
         ["at example dot com", calls(corrects("a.testenko@example.com"))],
       ]);
@@ -4064,7 +4191,8 @@ describe("Given a call about more than one contact", () => {
       expect(emails).toEqual([
         ANNA_EMAIL,
         "anna.testenko@example.com",
-        "anna.testenko@example.com",
+        "annatestenko@example.com",
+        "annatestenko@example.com",
         "a.testenko@example.com",
       ]);
     });
