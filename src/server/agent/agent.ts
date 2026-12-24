@@ -1231,7 +1231,9 @@ class ContactAgent implements CallAgent {
     }
     const started = await driver.startNewContact(signal);
     if (!started.ok) {
-      return { ...LIST_OPENED, ...failed(started) };
+      // The click can open the form before the step fails.
+      const { ok: isFormOpen } = await driver.readForm();
+      return { ...(isFormOpen ? FORM_OPENED : LIST_OPENED), ...failed(started) };
     }
     this.formChanged(false);
     this.earlierUnconfirmed ||= this.saveUnconfirmed;

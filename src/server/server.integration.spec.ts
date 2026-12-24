@@ -4,7 +4,8 @@ import { connect as connectTcp, type Socket } from "node:net";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { MAX_FRAME_BYTES, MAX_USER_TEXT, type ClientMessage } from "../shared/protocol.ts";
+import { MAX_USER_TEXT } from "../shared/message-limits.ts";
+import { MAX_FRAME_BYTES, type ClientMessage } from "../shared/protocol.ts";
 import type { CreateAgent } from "./call-agent.ts";
 import { AddressCalls } from "./limits.ts";
 import {
@@ -268,8 +269,12 @@ describe("Given a local server without an access code", () => {
 
   describe("when the agent speaks and acts, and the page reports what was heard", () => {
     it("then each side gets everything the other sent", async () => {
-      const sentence = { id: "sentence-1", text: "I will add Zoë Müller to the contacts." };
-      const action = "Typed the name Zoë Müller";
+      const sentence = {
+        id: "sentence-1",
+        text: "I will add Zoë Müller to the contacts.",
+        about: "similar_contact",
+      } as const;
+      const action = { text: "Typed the name Zoë Müller", form: "open" } as const;
       const interrupt = { spoken: "I will add Zoë", approximate: false };
       const speechDone = {
         id: sentence.id,
@@ -282,10 +287,10 @@ describe("Given a local server without an access code", () => {
       page.send({ type: "start_call" });
       await until(() => agents[0]?.started === true);
 
-      agents[0]?.context.port.say(sentence.id, sentence.text);
-      agents[0]?.context.port.action(action);
+      agents[0]?.context.port.say(sentence.id, sentence.text, sentence.about);
+      agents[0]?.context.port.action(action.text, action.form);
       expect(await page.next("say")).toEqual({ type: "say", ...sentence });
-      expect(await page.next("action")).toEqual({ type: "action", text: action });
+      expect(await page.next("action")).toEqual({ type: "action", ...action });
       page.send({ type: "interrupt", ...interrupt });
       page.send({ type: "speech_done", ...speechDone });
 

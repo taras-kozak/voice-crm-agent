@@ -2,9 +2,7 @@ import type { Page } from "playwright";
 import { describe, expect, it } from "vitest";
 
 import { pageLocators as ids } from "../client/locators.ts";
-import { similarSentence } from "../server/agent/read-back.ts";
 import { hold, until } from "../server/testing/harness.ts";
-import { OPENED_FORM_ACTION } from "../shared/agent-wording.ts";
 import {
   MISHEARD,
   RECORDED,
@@ -102,7 +100,7 @@ describe("Given a call in a desktop browser", () => {
   describe("when the user corrects a yes and the correction is still being written down", () => {
     it("then the agent is interrupted before the text comes", async () => {
       const { page, asked, texts } = await callWith(() => new Promise(() => undefined));
-      server?.agents[0]?.context.port.action("Filled the first name");
+      server?.agents[0]?.context.port.action("Filled the first name", "open");
       await page.getByText("Filled the first name").waitFor();
 
       await say(page, "yes");
@@ -119,24 +117,35 @@ describe("Given a call in a desktop browser", () => {
     });
   });
 
-  describe("when the user asks for 'a new one' after a warning of a similar contact, and corrects it", () => {
+  describe("when the user asks for 'a new one' after the agent named a similar contact, and corrects it", () => {
     it.each([
-      { form: "that form", opened: [], interrupts: 1 },
-      { form: "a form opened after it", opened: [OPENED_FORM_ACTION], interrupts: 0 },
-    ])(
-      "then on $form the agent is interrupted $interrupts times",
-      async ({ opened, interrupts }) => {
+      {
+        title: "after a warning about that form",
+        about: "similar_contact",
+        next: "open",
+        interrupts: 1,
+      },
+      {
+        title: "after a warning about the form before",
+        about: "similar_contact",
+        next: "new",
+        interrupts: 0,
+      },
+      {
+        title: "after a sentence that only reads like it",
+        about: undefined,
+        next: "open",
+        interrupts: 0,
+      },
+    ] as const)(
+      "then $title the agent is interrupted $interrupts times",
+      async ({ about, next, interrupts }) => {
         const { page, asked } = await callWith(() => new Promise(() => undefined));
         const port = server?.agents[0]?.context.port;
-        port?.action("Filled the first name");
-        port?.say(
-          "s1",
-          similarSentence([{ id: "c1", name: "Anna Testenko", account: "", email: "" }]),
-        );
-        for (const action of [...opened, "Filled the last name"]) {
-          port?.action(action);
-        }
-        await page.getByText("Filled the last name").waitFor();
+        port?.action("Filled the first name", "open");
+        port?.say("s1", "The CRM already has a contact named Anna Testenko.", about);
+        port?.action("The next step", next);
+        await page.getByText("The next step").waitFor();
         await page.locator(`#${ids.textInput}`).fill("Create a new one");
         await page.keyboard.press("Enter");
 

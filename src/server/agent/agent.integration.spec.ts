@@ -5331,3 +5331,156 @@ describe("Given a call on a visitor's key", () => {
     });
   });
 });
+
+/** What the page was told about the form, one entry for each line of the transcript. */
+function formsTold(page: Page) {
+  return page.messages.flatMap((message) => (message.type === "action" ? [message.form] : []));
+}
+
+/** The page has this sentence, and so every message sent before it. */
+function hasHeard(page: Page, text: string): Promise<void> {
+  return until(() => page.said().some((sentence) => sentence.text === text));
+}
+
+const LAST_REPLY = "Anything else?";
+const SAVED_ID = "c0000000000000009";
+
+describe("Given a call whose page has to know which form is on the screen", () => {
+  describe("when an action changes the form", () => {
+    it.each<{ title: string; actions: Action[]; told: string[] }>([
+      {
+        title: "an empty form is opened",
+        actions: [["start_new_contact", { say: SAY }]],
+        told: ["new"],
+      },
+      {
+        title: "a form is opened and filled at once",
+        actions: [["start_new_contact", { say: SAY, fields: ANNA }]],
+        told: ["new", "open"],
+      },
+    ])("then the page is told: $title", async ({ actions, told }) => {
+      const model = new ScriptedModel(
+        calls(...actions.map(([name, input]) => toolUse(name, input))),
+        replies(LAST_REPLY),
+      );
+      const { page, say } = await openCall(model);
+
+      say("The contact is Anna Kovalenko");
+      await hasHeard(page, LAST_REPLY);
+
+      expect(formsTold(page)).toEqual(told);
+    });
+
+    it.each<{ title: string; actions: Action[]; told: string[] }>([
+      {
+        title: "a field is filled",
+        actions: [["fill_form", { say: SAY, fields: PETRO }]],
+        told: ["open"],
+      },
+      {
+        title: "an account is linked and removed",
+        actions: [["select_account", { say: SAY, name: "Stratabiz" }], CLEAR_ACCOUNT],
+        told: ["open", "open"],
+      },
+      { title: "it is closed", actions: [["cancel_form", { say: SAY }]], told: ["closed"] },
+      {
+        title: "the list takes its place",
+        actions: [["open_contacts", { say: SAY }]],
+        told: ["closed"],
+      },
+      {
+        title: "a stored contact takes its place",
+        actions: [["open_record", { say: SAY, id: SAVED_ID }]],
+        told: ["closed"],
+      },
+      {
+        title: "it is saved",
+        actions: [["save_contact", { say: SAY, user_confirmation: "Please create the contact" }]],
+        told: ["closed"],
+      },
+    ])("then the page is told, with a form on the screen: $title", async ({ actions, told }) => {
+      const model = new ScriptedModel(
+        calls(toolUse("fill_form", { say: SAY, fields: ANNA })),
+        replies("Done."),
+        calls(...actions.map(([name, input]) => toolUse(name, input))),
+        replies(LAST_REPLY),
+      );
+      const { crm, page, say } = await openCall(model);
+      crm.page = "create";
+      givenSaved(crm, SAVED_ID, PETRO);
+      say("Her name is Anna Kovalenko");
+      await page.sentence(3);
+      await wait(10);
+      const before = formsTold(page).length;
+
+      say("Please create the contact");
+      await hasHeard(page, LAST_REPLY);
+
+      expect(formsTold(page).slice(before)).toEqual(told);
+    });
+  });
+
+  describe("when the start of a contact goes no further than the list", () => {
+    const starts = () =>
+      new ScriptedModel(
+        calls(toolUse("start_new_contact", { say: SAY, fields: ANNA })),
+        replies(LAST_REPLY),
+      );
+
+    it("then the page is told that no form is open: the user interrupted", async () => {
+      const { crm, page, say } = await openCall(starts());
+      crm.actionMs = 100;
+      say("The contact is Anna Kovalenko");
+      await until(() => crm.actions.includes("openContacts"));
+
+      page.send({ type: "interrupt", spoken: "", approximate: false });
+      await page.next("action");
+
+      expect(formsTold(page)).toEqual(["closed"]);
+      expect(crm.actions).not.toContain("startNewContact");
+    });
+
+    it.each([
+      { title: "the form did not open", shown: "list", told: ["closed"] },
+      { title: "the form opened, though the step failed", shown: "create", told: ["new"] },
+    ] as const)("then the page is told what the screen shows: $title", async ({ shown, told }) => {
+      const { crm, page, say } = await openCall(starts());
+      crm.startNewContact = async () => {
+        crm.page = shown;
+        return { ok: false, error: "The page stopped answering." };
+      };
+
+      say("The contact is Anna Kovalenko");
+      await hasHeard(page, LAST_REPLY);
+
+      expect(formsTold(page)).toEqual(told);
+    });
+  });
+});
+
+describe("Given a CRM that already has a contact with the name on the form", () => {
+  describe("when the user agrees to save", () => {
+    it("then the page is told which sentence is the warning, and that no other is", async () => {
+      const email = "anna@earlier.example";
+      const model = new ScriptedModel(
+        calls(toolUse("read_back", {})),
+        calls(toolUse("save_contact", { say: SAY, user_confirmation: "Yes" })),
+      );
+      const { crm, page, say } = await openCall(model);
+      withAnnaOnTheForm(crm);
+      givenSaved(crm, SAVED_ID, ANNA);
+      Object.assign(crm.saved[0]?.contact.fields ?? {}, { emailAddress: email });
+      say("That's everything");
+      await page.sentence(3);
+      await wait(10);
+
+      say("Yes");
+      // The greeting, the form, the question, the save's own sentence, the warning, the question.
+      await page.sentence(6);
+
+      const isWarning = page.said().map(({ text }) => text.includes(email));
+      expect(isWarning).toEqual([false, false, false, false, true, false]);
+      expect(page.said().map(({ about }) => about === "similar_contact")).toEqual(isWarning);
+    });
+  });
+});

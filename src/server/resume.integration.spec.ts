@@ -201,6 +201,22 @@ describe("Given an open call", () => {
     });
   });
 
+  describe("when the page lost a warning and a change of the form with the connection", () => {
+    it("then it gets both again, with what they say about the form", async () => {
+      const { page, agent, logged, returnTo } = await givenCall();
+      agent.context.port.say("s1", "There is one like it.", "similar_contact");
+      agent.context.port.action("Filled the email", "open");
+      await page.next("action");
+      page.cut();
+      await logged("call_kept");
+
+      const returned = await returnTo(page, { lacking: 2 });
+
+      expect((await returned.next("say")).about).toBe("similar_contact");
+      expect((await returned.next("action")).form).toBe("open");
+    });
+  });
+
   describe("when the connection is cut in the middle of the goodbye", () => {
     it("then the page gets the goodbye again, and the call ends once it was spoken", async () => {
       const { page, agent, crm, returnTo } = await givenCall({ agentSaysGoodbye: true });
