@@ -8,3 +8,4 @@
 
 - After "No, anna@" and a message without an address, such as "wait", the model can type the old address again. The user gave that one, and the read-back shows it.
 - When the model empties the form and fills it for another person without `start_new_contact`, the words about the first one still count.
+- Two rare ways let an address made up for the next contact through: the action that emptied the form reported a failure, or the user gave another address between emptying the form and starting the next contact, for example in a search.

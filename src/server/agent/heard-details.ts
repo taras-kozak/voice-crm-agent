@@ -16,7 +16,8 @@ const UNFINISHED_ADDRESS = /(?:@|(?<!\.|\b(?:dot|point|period) )\bat)[^\p{L}\p{N
 const WHOLE_ADDRESS = /[\p{L}\p{N}]@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+[^@]*$/iu;
 /** A new address that was cut off: the ones before it are no longer meant. */
 const BEGUN_ADDRESS = /[\p{L}\p{N}]@[^\p{L}\p{N}]*$/iu;
-const ADDRESS = /\S+@\S+/gu;
+/** Also one whose end is missing. A number that touches it stays: "anna@example.com,555-0100". */
+const ADDRESS = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]*/gu;
 /** Three digits or number words in a row: "wait, one moment" and "two fields" give no number. */
 const NUMBER_SIGN =
   /(?:(?:\d|\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|double|triple)\b)[\s,.()+-]*){3}/iu;
@@ -66,11 +67,13 @@ export function unheardDetails(
   const { emailAddress = "", phoneNumber = "" } = fields;
   const begunAt = current.findLastIndex((said) => BEGUN_ADDRESS.test(said));
   // Only while its end is missing: "keep the old one" after it can mean an address from before.
+  // "Keep anna@example.com, and add Bob, bob@" still gives the first one.
   const isBeingSaid = begunAt !== -1 && begunAt === current.length - 1;
+  const givenBefore = isBeingSaid ? current.slice(-1) : earlier;
   if (
     emailAddress !== "" &&
     !current.slice(begunAt + 1).some(holdsAddress) &&
-    (isBeingSaid || !earlier.some((said) => holdsWholeAddress(said, emailAddress)))
+    !givenBefore.some((said) => holdsWholeAddress(said, emailAddress))
   ) {
     unheard.push("email address");
   }

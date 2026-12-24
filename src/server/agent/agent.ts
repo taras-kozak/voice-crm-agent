@@ -1114,7 +1114,7 @@ class ContactAgent implements CallAgent {
     const wasUnsaved = this.unsavedForm;
     const outcome = await this.act(call, signal);
     if (wasUnsaved && !this.unsavedForm) {
-      if (call.name === "fill_form") {
+      if (call.name === "fill_form" || call.name === "clear_account") {
         this.emptiedBy = latestMessage;
       } else {
         this.contactLeft(latestMessage);
@@ -1242,7 +1242,8 @@ class ContactAgent implements CallAgent {
         if (!cleared.ok) {
           return failed(cleared);
         }
-        this.formChanged(this.unsavedForm);
+        // The account can be the last thing the form held.
+        this.formChanged(await this.holdsUnsaved());
         return { text: "No account is linked now.", action: "Removed the account" };
       }
       case "cancel_form": {

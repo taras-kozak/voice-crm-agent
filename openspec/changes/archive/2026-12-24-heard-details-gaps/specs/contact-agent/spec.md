@@ -2,9 +2,9 @@
 
 ### Requirement: Contact details come from the user
 
-Neither `fill_form` nor `start_new_contact` SHALL type an email address when no message of the user about the contact in progress holds anything like one: an "@", two words joined by a dot, or a word people say in an address ("dot", "com", "gmail"), or "point" or "period" after "at" and a word. A message that ends in "@" or "at" holds none, since the rest of the address is missing, unless a whole address stands before the "at" or the "at" follows a dot ("firma.at", "firma dot at"). After one that ends in a name and "@", only the messages that follow it count. Neither SHALL type a phone number when no message holds three digits or number words in a row, those of an email address left out. The messages about the contact in progress begin with the one that confirmed the save of the contact before it, or that led to its unsaved form being dropped; before that, all messages of the call count. Emptying the fields of the open form does not end the contact. When `start_new_contact` follows on the empty form, the next contact begins with the message that emptied it.
+Neither `fill_form` nor `start_new_contact` SHALL type an email address when no message of the user about the contact in progress holds anything like one: an "@", two words joined by a dot, or a word people say in an address ("dot", "com", "gmail"), or "point" or "period" after "at" and a word. A message that ends in "@" or "at" holds none, since the rest of the address is missing, unless a whole address stands before the "at" or the "at" follows a dot ("firma.at", "firma dot at"). After one that ends in a name and "@", only the messages that follow it count; while it is the latest one, an address it holds whole counts too. Neither SHALL type a phone number when no message holds three digits or number words in a row, those of an email address left out. The messages about the contact in progress begin with the one that confirmed the save of the contact before it, or that led to its unsaved form being dropped; before that, all messages of the call count. Emptying the open form, its account included, does not end the contact. When `start_new_contact` follows on the empty form, the next contact begins with the message that emptied it.
 
-What the user said earlier in the call, and an address or number accepted earlier in it, SHALL count only when it holds the value itself: the address as written or as spoken ("bob at example dot com"), or the digits of the number, as digits or as words, with "hundred" as two zeros. The digits of a written email address SHALL NOT count as a number. While the latest message ends in a name and "@", no address from before it SHALL count, since the user is still giving another one. So details given for two contacts at once, and the same address for a second contact, are typed.
+What the user said earlier in the call, and an address or number accepted earlier in it, SHALL count only when it holds the value itself: the address as written or as spoken ("bob at example dot com"), or the digits of the number, as digits or as words, with "hundred" as two zeros. The digits of a written email address, also of one whose end is missing, SHALL NOT count as a number. While the latest message ends in a name and "@", no address from before it SHALL count, since the user is still giving another one. So details given for two contacts at once, and the same address for a second contact, are typed.
 
 When the user did not give the detail, no form is opened and nothing is typed, and the `tool_result` SHALL tell the model to ask for the detail. For the contact in progress the value itself is not compared, because speech arrives misheard and the model repairs it. Emptying a field is always allowed.
 
@@ -42,6 +42,11 @@ When the user did not give the detail, no form is opened and nothing is typed, a
 
 - **WHEN** `anna@example.com` was accepted, the user says "No, anna@", and the model fills `anna@example.com` again
 - **THEN** no field is typed, and the model learns that it has to ask for the address
+
+#### Scenario: Whole address next to a cut-off one
+
+- **WHEN** the user says "Keep anna@example.com, and add Bob, bob@", and the model fills `anna@example.com`
+- **THEN** the address is typed
 
 #### Scenario: Back to the accepted address
 
