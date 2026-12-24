@@ -558,7 +558,8 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
 
       expect(requests).toHaveLength(2);
       expect(reply.stopReason).toBe("max_tokens");
-      expect(reply.tokens).toBe(30 + estimateOf(requests[1]));
+      // The copy sends the same conversation. That it asks for priority is no text for the model.
+      expect(reply.tokens).toBe(30 + estimateOf(requests[0]));
     }, 15_000);
   });
 
