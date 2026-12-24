@@ -52,7 +52,10 @@ interface Attempt {
   isSilent(): boolean;
   /** Whether it neither ended nor failed yet. */
   isRunning(): boolean;
+  /** What it counts for so far: the tokens the API reported or, without any, the estimate. */
   tokens(): number;
+  /** The tokens the API reported so far. */
+  reportedTokens(): number;
   thinkingTokens(): number | undefined;
   retries(): number;
 }
@@ -140,6 +143,7 @@ function startAttempt(
     isSilent: () => silent,
     isRunning: () => running,
     tokens: () => (tokens === 0 && maybeBilled ? inputTokens : tokens),
+    reportedTokens: () => tokens,
     thinkingTokens: () => thinkingTokens,
     retries: () => retries,
   };
@@ -160,10 +164,11 @@ async function usableReply(attempt: Attempt): Promise<ModelReply> {
 
 /**
  * What an attempt given up counts for. One still running may be billed in full and has not
- * reported that, so it counts as much as the reply that was used.
+ * reported that, so it counts as much as the reply that was used: both sent the same, so that is
+ * closer than the estimate.
  */
 function tokensGivenUp(attempt: Attempt, replyTokens: number): number {
-  return attempt.isRunning() ? Math.max(attempt.tokens(), replyTokens) : attempt.tokens();
+  return attempt.isRunning() ? Math.max(attempt.reportedTokens(), replyTokens) : attempt.tokens();
 }
 
 /** Whether the reply is still not there after this long. A request that failed counts as there. */
