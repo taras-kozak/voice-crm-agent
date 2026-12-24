@@ -145,20 +145,30 @@ function stopReasonOf(finishReason: string, content: readonly ContentBlock[]): s
   return content.some((block) => block.type === "tool_use") ? "tool_use" : "end_turn";
 }
 
+/**
+ * Gemini's word for a request it handles before the usual ones, for about twice the price. A key
+ * that does not have this gets the usual handling at the usual price, and no error.
+ */
+const URGENT = { service_tier: "priority" };
+
 /** Sends one request and puts its reply together. */
 function askGemini(request: Parameters<typeof streamGemini>[0]): AskOnce {
-  return async (signal, watch) => {
+  return async (signal, watch, isUrgent) => {
+    const sent = isUrgent ? { ...request, body: { ...request.body, ...URGENT } } : request;
     const parts: GeminiPart[] = [];
     let finishReason: string | undefined;
     let tokens = 0;
     let thinkingTokens = 0;
-    for await (const chunk of streamGemini(request, signal, watch)) {
+    for await (const chunk of streamGemini(sent, signal, watch)) {
       watch.onPiece();
       if (chunk.usageMetadata !== undefined) {
         // Each piece reports the total so far. The thinking is left out when there was none.
         tokens = chunk.usageMetadata.totalTokenCount ?? tokens;
         thinkingTokens = chunk.usageMetadata.thoughtsTokenCount ?? thinkingTokens;
         watch.onTokens(tokens, thinkingTokens);
+        if (chunk.usageMetadata.serviceTier !== undefined) {
+          watch.onTier(chunk.usageMetadata.serviceTier);
+        }
       }
       const candidate = chunk.candidates?.[0];
       parts.push(...(candidate?.content?.parts ?? []));

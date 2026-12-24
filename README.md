@@ -125,7 +125,10 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   for this: on this model it comes back as thinking, not as text.
 - **A slow request is sent twice.** Many of Gemini's replies are there in one to two seconds, but
   some hang for seven to nine. After two silent seconds the same request goes out again, and the
-  first complete reply that can be used wins. It costs some extra tokens, and does not help when
+  first complete reply that can be used wins. The second one asks for Google's
+  [priority tier](https://aistudio.google.com/docs/priority-inference), which goes ahead of usual
+  requests on a paid key that has it, for about twice the price of that one request. Any other key
+  gets the usual handling. Asking twice costs some extra tokens, and without priority it does not help when
   Gemini is slow as a whole (see Limits). This happens only at `AGENT_REASONING=minimal`: above
   it the silence is the model thinking. That a contact is saved is said by the server at once,
   without the model.
@@ -198,10 +201,11 @@ The reasoning behind each, with the alternatives that were rejected, is in
   took from 0.6 to 9 seconds, and in one test call six of seven took longer than two. The user then
   waits in silence. No request was refused for a spent quota, and writing down speech, on another
   Gemini model, stayed under about a second, so the likely cause is load on the model. To see
-  whether a pause was Gemini's, look at `ms` in the `model_request` lines of the server's log. What
-  could help, none of it built or tried: sending the second request to another model, or Google's paid
-  [priority tier](https://ai.google.dev/gemini-api/docs/priority-inference). An ordinary paid key
-  lifts the quota, but Google promises no faster replies for it.
+  whether a pause was Gemini's, look at `ms` in the `model_request` lines of the server's log. The
+  second request asks for priority, but on this demo's key Google answered every such request on its
+  standard tier (tried on 2026-12-24), so here it changes nothing. Whether it is faster on a paid key was
+  not tried. Sending the second request to another model was tried and dropped: that model made
+  things up. An ordinary paid key lifts the quota, but Google promises no faster replies for it.
 - **Response time is not measured yet.** The target is a first spoken sentence within 2 seconds
   of the user's last word; `pnpm check:agent` measures only the server's part of that, from
   the text it receives to the sentence it sends. The whole time, from the last word to

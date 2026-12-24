@@ -49,6 +49,7 @@ const chunkSchema = z.object({
     .object({
       totalTokenCount: z.number().optional(),
       thoughtsTokenCount: z.number().optional(),
+      serviceTier: z.string().optional().catch(undefined),
     })
     .optional(),
 });
