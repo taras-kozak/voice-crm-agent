@@ -234,7 +234,7 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   file.** A mistake then fails the deploy, not the demo. Rejected: building the image in every pull request, which
   takes minutes and tries it on another machine. [First plan][deploy], [later plan][keep-up]
 - **A new version that does not become healthy is replaced by the last healthy one.** Before, the demo stayed down until
-  somebody reverted the commit. Rejected: two versions side by side, since the machine has one core.
+  somebody reverted the commit. Rejected: two versions side by side. A call lives on one server, so the old one would have to wait for its calls to end, and the proxy would have to know both: many parts for a rare failure.
   [Plan][keep-up]
 
 ## Security and privacy

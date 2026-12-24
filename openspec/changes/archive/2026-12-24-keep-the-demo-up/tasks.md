@@ -7,4 +7,4 @@
 ## 2. Checks
 
 - [x] 2.1 Specs of the deploy program for the three scenarios
-- [ ] 2.2 Install the new `remote-deploy.sh` on the machine, before the merge
+- [x] 2.2 Install the new `remote-deploy.sh` on the machine, before the merge

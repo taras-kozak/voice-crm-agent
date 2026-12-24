@@ -14,7 +14,7 @@ Rejected:
 
 - Building the image in the pull request's checks. It costs minutes on every pull request, and GitHub's machine is not the one the image runs on. The check on the machine finds the same fault before visitors do.
 - Showing the running commit on `/healthz`. The commit would be a setting of the container, so a change of the documents alone would restart the server and cut the calls. GitHub lists which commit was deployed.
-- Two versions side by side, with a switch between them. The machine is too small for two servers with calls.
+- Two versions side by side, with a switch between them. A call lives on one server, so the old one would have to stay until its calls end, and the proxy would have to know both. That is many parts for a rare failure.
 - Dependabot for the main Dockerfile. Its versions are those of `.nvmrc` and `package.json`, and a test keeps them equal.
 
 ## Capabilities
