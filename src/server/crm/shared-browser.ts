@@ -47,7 +47,7 @@ export class SharedBrowser {
   /**
    * Waits for `work`, which Playwright itself would do without a limit. If the browser has not done
    * it in time, the browser is frozen and gets replaced. The wait goes on until the old browser is
-   * gone, up to 30 seconds more: that is what makes the work fail.
+   * gone, up to 30 seconds more: that is what ends it.
    */
   async replaceIfSlow<T>(browser: Browser, work: Promise<T>): Promise<T> {
     const timer = setTimeout(() => {

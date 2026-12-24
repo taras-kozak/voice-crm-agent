@@ -647,6 +647,24 @@ describe("Given a local server without an access code", () => {
     });
   });
 
+  describe("when the CRM page crashes while the screen stream is starting", () => {
+    it("then the page is told the CRM is unreachable, and the log names no other failure", async () => {
+      const screen = Promise.withResolvers<void>();
+      const { connect, crmCalls, logs } = await given({ screenStart: screen.promise });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => crmCalls[0]?.screenRequested === true);
+
+      crmCalls[0]?.crash();
+      screen.reject(new Error("The page crashed."));
+
+      expect((await page.next("call_ended")).reason).toBe("crm_unreachable");
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(page.messages.map((message) => message.type)).toEqual(["call_started", "call_ended"]);
+      expect(logs.map((line) => line.event)).not.toContain("call_start_failed");
+    });
+  });
+
   describe("when the user ends the call while the browser is starting", () => {
     it("then the call ends at once, nothing more is started, and the browser is closed", async () => {
       const login = hold();
