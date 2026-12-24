@@ -3869,12 +3869,17 @@ describe("Given a call about more than one contact", () => {
   const TETIANA_WORDS = "Add Tetiana Testenko, tetiana and example.com";
   const TETIANA_EMAIL = "tetiana@example.com";
 
+  const NO_VALUES = { firstName: "", lastName: "", emailAddress: "", phoneNumber: "" };
+
   type Turn = [said: string, ...modelReplies: ReturnType<typeof calls>[]];
 
   const starts = (fields: Record<string, string>) =>
     toolUse("start_new_contact", { say: SAY, fields });
+  const fills = (fields: Record<string, string>) => toolUse("fill_form", { say: SAY, fields });
   const saves = () => toolUse("save_contact", { say: SAY, user_confirmation: "Yes" });
   const cancels = () => toolUse("cancel_form", { say: SAY });
+  const linksAccount = () => toolUse("select_account", { say: SAY, name: "Stratabiz" });
+  const clearsAccount = () => toolUse("clear_account", { say: SAY });
   const startsAnna = () =>
     starts({ ...ANNA_TESTENKO, emailAddress: ANNA_EMAIL, phoneNumber: "555 0100" });
 
@@ -3944,6 +3949,47 @@ describe("Given a call about more than one contact", () => {
         said: "Drop it, now Bob Testenko",
         first: [cancels()],
       },
+      {
+        after: "a form that was emptied",
+        ...EMAIL,
+        ended: [["Clear the form", calls(fills(NO_VALUES))]],
+        said: "Now Bob Testenko",
+      },
+      {
+        after: "a form whose account was removed last",
+        ...EMAIL,
+        ended: [
+          ["Her company is Stratabiz", calls(linksAccount())],
+          ["Clear the form", calls(fills(NO_VALUES), clearsAccount())],
+        ],
+        said: "Now Bob Testenko",
+      },
+      {
+        after: "a form that was emptied twice",
+        ...EMAIL,
+        ended: [
+          ["Clear the form", calls(fills(NO_VALUES))],
+          [
+            "Put Anna Testenko back, anna at example dot com",
+            calls(fills({ ...ANNA_TESTENKO, emailAddress: ANNA_EMAIL })),
+          ],
+          ["Clear it again", calls(fills(NO_VALUES))],
+        ],
+        said: "Now Bob Testenko",
+      },
+      {
+        after: "a save of a form that was emptied and filled in again",
+        ...EMAIL,
+        ended: [
+          ["Clear the form", calls(fills(NO_VALUES))],
+          [
+            "Put Anna Testenko back, anna at example dot com",
+            calls(fills({ ...ANNA_TESTENKO, emailAddress: ANNA_EMAIL })),
+          ],
+          ...SAVED,
+        ],
+        said: "Now Bob Testenko",
+      },
     ])(
       "then after $after $detail is refused each time, and the form opens without it",
       async ({ made, ended, said, prepare, first = [] }) => {
@@ -4004,7 +4050,7 @@ describe("Given a call about more than one contact", () => {
 
   describe("when a detail that was accepted once, misheard, is used again", () => {
     const EMAIL = { emailAddress: TETIANA_EMAIL };
-    /** Said as "one hundred", so its digits were never said one by one. */
+    /** Said with "double oh", which is not read as two digits: only its first use accepts it. */
     const PHONE = { phoneNumber: "555 0100" };
     const again = (name: typeof TETIANA) => starts({ ...name, ...EMAIL });
 
@@ -4030,7 +4076,7 @@ describe("Given a call about more than one contact", () => {
       {
         how: "as a phone number, for another contact after a save",
         next: OLHA,
-        firstWords: "Add Tetiana Testenko, five five five oh one hundred",
+        firstWords: "Add Tetiana Testenko, five five five oh one double oh",
         detail: PHONE,
         turns: [
           ["Yes", calls(saves())],
@@ -4091,6 +4137,20 @@ describe("Given a call about more than one contact", () => {
       expect(crm.form.fields).toMatchObject({ ...OLHA, emailAddress: "olha@example.com" });
     });
 
+    it("then emptying the form starts the next one with it, a message later", async () => {
+      const { crm, unheard } = await conversation([
+        [ANNA_WORDS, calls(startsAnna())],
+        [
+          "Clear the form and add Olha Testenko, her mail is Olga and example.com",
+          calls(fills(NO_VALUES)),
+        ],
+        ["Go on", calls(starts({ ...OLHA, emailAddress: "olha@example.com" }))],
+      ]);
+
+      expect(unheard).toBe(0);
+      expect(crm.form.fields).toMatchObject({ ...OLHA, emailAddress: "olha@example.com" });
+    });
+
     it.each([
       {
         during: "the save",
@@ -4109,6 +4169,16 @@ describe("Given a call about more than one contact", () => {
           crm.actionMs = 100;
         },
         isRunning: (crm: Crm) => crm.actions.includes("cancel"),
+      },
+      {
+        during: "the emptying",
+        said: "Clear the form and",
+        ends: fills(NO_VALUES),
+        slowDown: (crm: Crm) => {
+          crm.fieldMs = 100;
+        },
+        // Its last field is being emptied then, so the form ends up empty all the same.
+        isRunning: (crm: Crm) => crm.form.fields.emailAddress === "",
       },
     ])(
       "then more words during $during do not take it away",
@@ -4145,6 +4215,25 @@ describe("Given a call about more than one contact", () => {
         [TETIANA_WORDS],
         ["Open the list first", calls(toolUse("open_contacts", { say: SAY }))],
         ["Go on", calls(starts({ ...TETIANA, emailAddress: TETIANA_EMAIL }))],
+      ]);
+
+      expect(unheard).toBe(0);
+      expect(crm.form.fields).toMatchObject({ ...TETIANA, emailAddress: TETIANA_EMAIL });
+    });
+
+    it.each([
+      { what: "its form", links: [], clears: [fills(NO_VALUES)] },
+      {
+        what: "its form, the account last,",
+        links: [linksAccount()],
+        clears: [fills(NO_VALUES), clearsAccount()],
+      },
+    ])("then emptying $what keeps the words about it", async ({ links, clears }) => {
+      const { crm, unheard } = await conversation([
+        // Without the address: once accepted, it would count whatever was said.
+        [TETIANA_WORDS, calls(starts(TETIANA), ...links)],
+        ["Clear the form", calls(...clears)],
+        ["Fill it in again", calls(fills({ ...TETIANA, emailAddress: TETIANA_EMAIL }))],
       ]);
 
       expect(unheard).toBe(0);
