@@ -90,7 +90,7 @@ twice on the hosted demo with `gemini-3.5-flash-lite` (typed, 2026-12-24):
 
 |                         | First run | Second run |
 | ----------------------- | --------- | ---------- |
-| Requests to the model   | 12        | 13         |
+| Requests by the agent   | 12        | 13         |
 | Tokens                  | 56,905    | 61,296     |
 | First sentence, median  | 0.7 s     | 0.6 s      |
 | First sentence, slowest | 2.3 s     | 0.7 s      |
@@ -101,6 +101,7 @@ twice on the hosted demo with `gemini-3.5-flash-lite` (typed, 2026-12-24):
 - **Time:** from the server receiving the text to it sending the first sentence. In 13 of the 14
   turns that was under the target of 2 seconds. Speech recognition and the start of the voice are
   not in it.
+- **Requests:** a slow or failed one is sent to Google again, and the table counts it once.
 - **A day:** the daily budget of 2 million tokens is enough for about 30 such contacts.
 
 `pnpm check:agent` prints these numbers. It has two more conversations: an account that matches
@@ -228,8 +229,8 @@ tried against the real services, and what came of it, is in [docs/what-we-tried.
   [What a call costs](#what-a-call-costs). The target is a first spoken sentence within 2 seconds of
   the user's last word. The whole time, from the last word to audible speech, has to be measured in
   a call by voice.
-- **A free key has a limit that one busy call can reach.** Typed without a pause, 15 and 18 requests
-  were enough to be refused; a few minutes later the key worked again. Google limits both requests
+- **A free key has a limit that two calls in a row can reach.** Typed without a pause, the agent was
+  refused at its 15th and its 18th request; a few minutes later the key worked again. Google limits both requests
   and tokens a minute, and the log does not say which it was. A call by voice is slower, but two
   calls share the key. The agent then says that it cannot answer right now.
 - **The daily budget is counted in memory**, so a restart resets it. The key's own

@@ -2,6 +2,7 @@
 // demo: a contact from start to save with a correction and a refusal, an account that matches
 // twice, and an account named like an instruction. Prints every turn's timings against the
 // 2-second target and the tokens used. Costs tokens, so it runs by hand only.
+// Waits a minute between conversations, for the limit of a free key.
 // Usage: pnpm check:agent [--keep]
 import { ConfigError, loadConfig } from "../src/server/config.ts";
 import { crmOpener } from "../src/server/crm/call.ts";
