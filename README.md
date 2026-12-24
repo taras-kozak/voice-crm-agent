@@ -12,9 +12,10 @@ One workflow, end to end: **create a contact**.
 
 ### The hosted demo
 
-**<https://132-145-43-232.sslip.io/>** is open to everyone: no code and no account. At most three
-calls run at once, one from each network, and a network gets half an hour of calls within an hour.
-When the page says the demo is busy, try again a few minutes later.
+**<https://taras-kozak.github.io/voice-crm-agent/>** leads to the demo, which is open to
+everyone: no code and no account. At most three calls run at once, one from each network, and a
+network gets half an hour of calls within an hour. When the page says the demo is busy, try again a
+few minutes later.
 
 1. Open the link in **Chrome or Edge**. Other browsers may have no speech recognition, or one this
    page was not tried with; typing always works. Headphones help: on speakers the microphone can
@@ -150,7 +151,7 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   some hang for seven to nine. After two silent seconds the same request goes out again, and the
   first complete reply that can be used wins. The second one asks for Google's
   [priority tier](https://aistudio.google.com/docs/priority-inference), which goes ahead of usual
-  requests on a key that has it, for about twice the price of that one request. The one key we
+  requests on a key that has it, for about 1.8 times the price of that one request. The one key we
   tried without it got the usual handling. Asking twice costs some extra tokens, and without
   priority it does not help when Gemini is slow as a whole (see Limits). This happens only at
   `AGENT_REASONING=minimal`: above it the silence is the model thinking. That a contact is saved is
@@ -279,7 +280,8 @@ Most of these choices look arbitrary until you know what they protect against. T
 - **Dependabot waits as long.** `cooldown` in `.github/dependabot.yml` is three days too. A security
   update ignores it by design; `openspec/specs/dependency-supply-chain/spec.md` says what to do then.
 - **CI pins its actions.** Each one is referenced by its full commit SHA, with the version in a
-  comment. The workflows have only `contents: read`, and checkout does not keep its credentials.
+  comment. The workflows have only `contents: read`, except the job that publishes the link to the
+  demo, and checkout does not keep its credentials.
 
 pnpm applies the install rules on every install, `pnpm deps:check` fails on a version that is not
 exact, and a test compares the `Dockerfile` with `.nvmrc`. No check protects the rules themselves: a

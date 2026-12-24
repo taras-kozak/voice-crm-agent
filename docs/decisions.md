@@ -10,9 +10,9 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 
 ## What the demo is
 
-- **One workflow, from start to finish: create a contact.** The task asks for one, and says that a prototype is
-  enough. The driver's structure allows more. [Plan][main]
-- **No editing or deleting of a saved contact.** Both came up. The task asks only for creating one, and in a shared
+- **One workflow, from start to finish: create a contact.** It is what the demo is for. The driver's structure
+  allows more. [Plan][main]
+- **No editing or deleting of a saved contact.** Both came up. The demo is about creating one, and in a shared
   CRM a mistake would touch other people's records. After a save the agent says that it cannot change the record.
   [Plan][main]
 - **The agent works in the CRM's own pages.** The point is to watch it work. Rejected: creating the record through
@@ -55,7 +55,7 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   the thinking level "minimal": above it the silence is the model thinking. [Plan][even-pauses]
 - **Slow replies that remain are accepted.** The likely cause is load at Google, which this server cannot change. An
   ordinary paid key promises no faster replies. [Limits][readme-limits]
-- **The second request asks for Google's priority tier.** It costs about 1.8 times as much, so only the request a
+- **The second request asks for Google's priority tier.** That tier costs more, so only the request a
   user is already waiting for asks for it, with every key and without a setting. That it is faster is taken from
   Google's documentation: we have no key with that tier to try. [Plan][priority]
 - **Postponed: the AI SDK's provider packages.** They passed a trial against fake servers, and are needed only when
@@ -175,7 +175,8 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 - **A visitor can still bring a key.** When the day's budget is spent, nobody could talk to the agent otherwise. The
   key lives in memory for one call and is never logged or stored. [Plan][main]
 - **A daily budget of tokens.** Starting a new call resets the limits of a call, so something has to hold across
-  calls. The default of 2 million, about 30 contacts, is a placeholder. [Plan][main]
+  calls. The default of 2 million was a guess at first. Since then a contact
+  was measured at about 60,000 tokens, so it is enough for about 30 a day. [Plan][main], [Measured][readme-cost]
 - **A stopped request counts by estimate, and stopped requests in a row get further apart.** We do not know whether
   Google bills them. One correction costs no wait. Rejected: asking Google to count, which is one more request, and
   a fixed pause, which would slow down everybody who adds a word. [Plan][bound-use]
@@ -215,8 +216,13 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   Cloud Run would have fitted and was proposed first; the maintainer chose Oracle. [Plan][main]
 - **For now a machine on trial credits.** The free ARM machines were out of capacity. When the trial ends, the demo has
   to move. [Plan][main]
-- **A free host name that holds the address.** It needs no account. The price is that the link changes with the machine.
+- **A free host name that holds the address.** It needs no account. The price is that the name changes with the machine.
   [Plan][main]
+- **A lasting link on GitHub Pages.** The host name above changes with the machine, and a link that was sent out cannot be
+  changed. A page there sends the visitor on, and one command points it to a new machine. Rejected: free
+  subdomains (is-a.dev needs a request to its maintainers for each change, DuckDNS has [outages][duckdns] that stop certificates
+  from being renewed); a paid domain is not needed for this. The address bar still shows the machine's name.
+  [Plan][lasting-link]
 - **Caddy in front.** It gets the HTTPS certificate by itself, and browsers give the microphone only to a secure
   page. Its settings are inside its image, since a mounted file would stay the old one after a deploy.
   [Plan][deploy]
@@ -249,6 +255,8 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 
 ## Code, tests and tools
 
+- **TypeScript everywhere.** It is the usual language of front-end work, and one language serves the page and the server,
+  which share the types of their messages.
 - **Integration tests first.** A test drives the server and the page as their users do, and only what lies outside
   the process is faked. Rejected: a unit test for each module with its neighbours mocked; those break on every
   refactoring and pass while the modules disagree. [Testing][testing], [Plan][main]
@@ -295,8 +303,6 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 
 We looked for a reason in the plans, the pull requests and the notes, and found none:
 
-- why the contact, and not another workflow that the task allows, such as moving a deal to its next stage;
-- why TypeScript;
 - why English only;
 - why exactly ten connections for one address (a page needs one, and in our tests a call that returned eleven
   times in a row was not refused);
@@ -332,6 +338,8 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [wait]: ../openspec/changes/archive/2026-12-23-wait-for-the-user/design.md
 [bound-use]: ../openspec/changes/archive/2026-12-24-bound-use/design.md
 [faster-checks]: ../openspec/changes/archive/2026-12-24-faster-checks/proposal.md
+[lasting-link]: ../openspec/changes/archive/2026-12-24-lasting-link/proposal.md
+[duckdns]: https://community.letsencrypt.org/t/renewal-fails-with-duckdns-dns-problem-server-failure-at-resolver-looking-up-a/228548
 [heard-and-said]: ../openspec/changes/archive/2026-12-24-heard-and-said/design.md
 [address-limit]: ../openspec/changes/archive/2026-12-24-limit-each-address/design.md
 [open-demo]: ../openspec/changes/archive/2026-12-24-open-demo/design.md
@@ -341,6 +349,7 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [resume]: ../openspec/changes/archive/2026-12-24-resume-call/design.md
 [priority]: ../openspec/changes/archive/2026-12-24-priority-copy/design.md
 [readme-limits]: ../README.md#limits
+[readme-cost]: ../README.md#what-a-call-costs
 [readme-versions]: ../README.md#why-the-versions-are-what-they-are
 [testing]: testing.md
 [deploy-key]: deploy.md#what-the-deploy-key-can-do
