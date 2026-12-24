@@ -6,5 +6,5 @@
 
 ## 2. Checks
 
-- [ ] 2.1 Tests for both scenarios
+- [x] 2.1 Tests for both scenarios
 - [ ] 2.2 One call on a paid key that has priority
