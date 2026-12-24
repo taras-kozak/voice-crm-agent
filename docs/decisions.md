@@ -169,9 +169,10 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 - **Changed, more than once: whose key pays.** The maintainer did not want to pay for strangers' calls, so at first
   visitors were to bring their own key. Then the server got a free Gemini key, because typing one before each call was
   a chore. Since the demo is open, everyone talks on that key. [Plan][server-key]
-- **Changed: the server has a Gemini key, which was first ruled out.** Google's terms ask for a paid key when people
-  in the EEA, Switzerland or the UK use an app, and on the free tier Google may read what is sent. The risk is
-  written down in [deploy.md](deploy.md). [First plan][gemini-key], [later plan][server-key]
+- **Changed: the demo runs on a free Gemini key, on purpose.** A server key was first ruled out. The page asks for
+  invented contact details only, so the free tier is enough for a demo. A product would run on a paid key: on the free
+  tier Google may read what is sent, and its terms ask for a paid key when people in the EEA, Switzerland or the UK use
+  an app. [How to set the key](deploy.md), [first plan][gemini-key], [later plan][server-key]
 - **A visitor can still bring a key.** When the day's budget is spent, nobody could talk to the agent otherwise. The
   key lives in memory for one call and is never logged or stored. [Plan][main]
 - **A daily budget of tokens.** Starting a new call resets the limits of a call, so something has to hold across
