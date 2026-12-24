@@ -1,4 +1,4 @@
-# Weekly version updates, one pull request for npm and one for GitHub Actions.
+# Weekly version updates, one pull request each for npm, GitHub Actions and Caddy.
 #
 # The cooldown matches `minimumReleaseAge` in pnpm-workspace.yaml: keep the two equal. It does not
 # apply to security updates, so one can propose a version pnpm still refuses to install; its
@@ -29,3 +29,14 @@ updates:
         patterns: ["*"]
     commit-message:
       prefix: ci
+
+  # Only Caddy. The versions in the main Dockerfile are those of `.nvmrc` and `package.json`, and
+  # change together with them.
+  - package-ecosystem: docker
+    directory: /deploy/caddy
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: chore

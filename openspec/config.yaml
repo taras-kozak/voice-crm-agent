@@ -4,7 +4,7 @@ schema: spec-driven
 context: |
   Product: a voice-driven agent that guides a user through one EspoCRM workflow (creating a contact)
   in EspoCRM's public demo (https://demo.us.espocrm.com/), acting in a real browser while it speaks.
-  Built as a job application demo; reviewers talk to it, check the saved record and interrupt it.
+  It is a demo: reviewers talk to it, check the saved record and interrupt it.
   Stack: TypeScript on Node 26 (ESM), pnpm 12. Server: Playwright drives Chromium and streams the
   screen over WebSocket (ws); the agent calls the Gemini API (gemini-3.5-flash-lite) with a
   manual streaming tool loop. Client: plain TypeScript bundled by esbuild; browser Web Speech API for

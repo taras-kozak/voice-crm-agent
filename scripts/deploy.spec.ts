@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -17,35 +17,58 @@ const SECOND = "2".repeat(40);
 const THIRD = "3".repeat(40);
 const SETTINGS = { DEMO_HOST: "demo.example" };
 
-// Writes down each request. `compose run` does what the container would do with the server's
-// settings: runs the given code on this repository's sources, with the values of `.env`.
+// Writes down each request and keeps what Docker would: the commit the image was built from, and
+// the commit and settings of the running server. `compose up` fails for a commit in UNHEALTHY.
+// It prints while it works, as Docker does, in the step that LOST_CONNECTION names.
+// `compose run` does what the container would do: runs the given program on this repository's
+// sources, with the values of `.env`. The program gets the real home, where Chromium is. Caddy is
+// not on this computer: its check only fails when CADDY_EXIT says so.
 const DOCKER = `#!/usr/bin/env bash
 echo "$*" >>"$HOME/docker.log"
-if [[ "$1 $2" == "compose up" ]]; then
-  cp .env "$HOME/started.env"
-  exit "\${UP_EXIT:-0}"
-fi
-if [[ "$1 $2" == "compose run" ]]; then
-  set -a; . ./.env; HOST=0.0.0.0; set +a
-  code="\${@: -1}"
-  exec node --input-type=module -e "\${code//\\/app\\//$REPOSITORY}"
-fi
+work() { if [[ "\${LOST_CONNECTION:-}" == "$1" ]]; then echo "Working"; sleep 0.3; echo "Waiting"; fi; }
+build() { cp DEPLOYED_COMMIT "$HOME/image.commit"; }
+case "$1 $2" in
+  "compose build")
+    if [[ -n "\${BUILD_EXIT:-}" ]]; then exit "$BUILD_EXIT"; fi
+    work build
+    build
+    ;;
+  "compose up")
+    if [[ " $* " == *" --build "* ]]; then build; fi
+    work up
+    cp "$HOME/image.commit" "$HOME/running.commit"
+    cp .env "$HOME/running.env"
+    if [[ " \${UNHEALTHY:-} " == *" $(<"$HOME/image.commit") "* ]]; then exit 1; fi
+    ;;
+  "compose run")
+    set -a; . ./.env; HOST=0.0.0.0; set +a
+    while [[ "$1" != "app" && "$1" != "caddy" ]]; do shift; done
+    if [[ "$1" == "caddy" ]]; then exit "\${CADDY_EXIT:-0}"; fi
+    shift
+    cd "$REPOSITORY"
+    HOME="$REAL_HOME" exec "$@"
+    ;;
+esac
 `;
 
 let home: string;
 let bin: string;
 
+function environment(): Record<string, string> {
+  return {
+    // The locale of a real terminal. In it, macOS's bash 3.2 takes "…" right after `$name` for
+    // a part of the name.
+    LANG: "en_US.UTF-8",
+    PATH: `${bin}:${process.env["PATH"] ?? ""}`,
+    HOME: home,
+    REPOSITORY: repository,
+    REAL_HOME: homedir(),
+  };
+}
+
 function run(script: string, args: string[], env: Record<string, string>, input?: Buffer | string) {
   const { status, stdout, stderr } = spawnSync(join(repository, "deploy", script), args, {
-    env: {
-      // The locale of a real terminal. In it, macOS's bash 3.2 takes "…" right after `$name` for
-      // a part of the name.
-      LANG: "en_US.UTF-8",
-      PATH: `${bin}:${process.env["PATH"] ?? ""}`,
-      HOME: home,
-      REPOSITORY: repository,
-      ...env,
-    },
+    env: { ...environment(), ...env },
     input: input ?? "",
     encoding: "utf8",
   });
@@ -71,7 +94,8 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
-describe("Given the machine's deploy program", () => {
+// Every deploy starts Chromium, and some tests deploy three times.
+describe("Given the machine's deploy program", { timeout: 60_000 }, () => {
   beforeEach(async () => {
     await standIn("docker", DOCKER);
     await standIn("flock", '#!/usr/bin/env bash\nexit "${FLOCK_EXIT:-0}"\n');
@@ -112,7 +136,7 @@ describe("Given the machine's deploy program", () => {
 
       expect(deploy(FIRST, values).status).toBe(0);
 
-      const env = (await fileInHome("started.env")) ?? "";
+      const env = (await fileInHome("running.env")) ?? "";
       expect(env).toContain(`GEMINI_API_KEY='k$HOME "x"'\n`);
       expect(env).toContain("DAILY_TOKEN_BUDGET='0'\n");
       expect(env).toContain(`DEMO_HOST='${SETTINGS.DEMO_HOST}'\n`);
@@ -171,13 +195,14 @@ describe("Given the machine's deploy program", () => {
 
   describe("when the new version replaces the running one", () => {
     // Without the build, Compose would start the image of the version before and report success.
-    it("then it was built, then read its settings, and has to become healthy", async () => {
+    it("then it was built, then checked, and has to become healthy", async () => {
       deploy(FIRST, SETTINGS);
 
       const calls = ((await fileInHome("docker.log")) ?? "").split("\n");
       expect(calls[0]).toMatch(/^compose build/);
       expect(calls[1]).toMatch(/^compose run/);
-      expect(calls[2]).toMatch(/^compose up .*--wait( |$)/);
+      expect(calls[2]).toMatch(/^compose run .* caddy caddy validate/);
+      expect(calls[3]).toMatch(/^compose up .*--wait( |$)/);
     });
   });
 
@@ -237,31 +262,132 @@ describe("Given the machine's deploy program", () => {
     });
   });
 
-  describe("when the server cannot read a setting", () => {
-    it("then the running containers are not replaced", async () => {
-      const refused = deploy(FIRST, { ...SETTINGS, DAILY_TOKEN_BUDGET: "2M" });
+  describe("when the new version cannot be built or does not pass its checks", () => {
+    it.each([
+      ["a setting cannot be read", { DAILY_TOKEN_BUDGET: "2M" }, {}, "DAILY_TOKEN_BUDGET"],
+      // A folder without browsers: Chromium cannot start from it.
+      ["Chromium does not start", {}, { PLAYWRIGHT_BROWSERS_PATH: "/nowhere" }, "/nowhere"],
+      ["Caddy cannot read its file", {}, { CADDY_EXIT: "1" }, ""],
+      ["the images cannot be built", {}, { BUILD_EXIT: "1" }, ""],
+    ])("then the running version stays: %s", async (_fault, values, env, reason) => {
+      expect(deploy(FIRST, SETTINGS).status).toBe(0);
+      await rm(join(home, "docker.log"));
+
+      const refused = deploy(SECOND, { ...SETTINGS, ...values }, env);
 
       expect(refused.status).not.toBe(0);
-      expect(refused.stderr).toContain("DAILY_TOKEN_BUDGET");
+      expect(refused.stderr).toContain(reason);
       expect(await started()).toBe(false);
+      expect(await fileInHome("running.commit")).toBe(`${FIRST}\n`);
+      expect(await fileInHome("voice-crm-agent/DEPLOYED_COMMIT")).toBe(`${FIRST}\n`);
     });
   });
 
   describe("when a new version does not become healthy", () => {
-    it("then the last healthy one stays the current one", async () => {
-      deploy(FIRST, SETTINGS);
+    function deployThenFail(unhealthy: string) {
+      expect(deploy(FIRST, { ...SETTINGS, GEMINI_API_KEY: "first-key" }).status).toBe(0);
+      return deploy(
+        SECOND,
+        { ...SETTINGS, GEMINI_API_KEY: "second-key" },
+        { UNHEALTHY: unhealthy },
+      );
+    }
 
-      expect(deploy(SECOND, SETTINGS, { UP_EXIT: "1" }).status).not.toBe(0);
+    // The image has one name for every version, so the last one runs again only if it is rebuilt.
+    it("then the last healthy one runs again, with its own settings", async () => {
+      const failed = deployThenFail(SECOND);
 
+      expect(failed.status).not.toBe(0);
+      expect(await fileInHome("running.commit")).toBe(`${FIRST}\n`);
+      expect(await fileInHome("running.env")).toContain("GEMINI_API_KEY='first-key'\n");
+      expect(await fileInHome("voice-crm-agent/DEPLOYED_COMMIT")).toBe(`${FIRST}\n`);
+      // The run on GitHub shows only this output.
+      expect(failed.stderr).toContain(SECOND);
+      expect(failed.stderr).toContain(`${FIRST} runs again`);
+    });
+
+    it("then no image and no build cache is cleared away", async () => {
+      expect(deployThenFail(SECOND).status).not.toBe(0);
+
+      const calls = ((await fileInHome("docker.log")) ?? "").split("\n");
+      const lastUp = calls.findLastIndex((call) => call.startsWith("compose up"));
+      const failedBuild = calls.findLastIndex((call) => call.startsWith("compose build"));
+      expect(lastUp).toBeGreaterThan(failedBuild);
+      expect(calls.slice(failedBuild).filter((call) => call.includes("prune"))).toEqual([]);
+    });
+
+    it("then a last healthy one that does not start either is reported", async () => {
+      const failed = deployThenFail(`${FIRST} ${SECOND}`);
+
+      expect(failed.status).not.toBe(0);
+      expect(failed.stderr).toContain(SECOND);
+      expect(failed.stderr).toContain(`${FIRST} did not start again`);
       expect(await fileInHome("voice-crm-agent/DEPLOYED_COMMIT")).toBe(`${FIRST}\n`);
     });
 
+    it("then a machine without an earlier version is told so", async () => {
+      const failed = deploy(FIRST, SETTINGS, { UNHEALTHY: FIRST });
+
+      expect(failed.status).not.toBe(0);
+      expect(failed.stderr).toContain("no earlier version");
+      expect(existsSync(join(home, "voice-crm-agent"))).toBe(false);
+    });
+
     it("then the version after it can still be deployed", async () => {
-      deploy(FIRST, SETTINGS, { UP_EXIT: "1" });
+      deploy(FIRST, SETTINGS, { UNHEALTHY: FIRST });
 
       expect(deploy(SECOND, SETTINGS).status).toBe(0);
 
       expect(await fileInHome("voice-crm-agent/DEPLOYED_COMMIT")).toBe(`${SECOND}\n`);
+    });
+  });
+
+  describe("when the connection is lost", () => {
+    // Hangs up as soon as Docker says that it works on the given step.
+    function deployThenHangUp(step: "build" | "up", env: Record<string, string>) {
+      expect(deploy(FIRST, SETTINGS).status).toBe(0);
+      sendSources(SECOND);
+      const hangUp = 'while read -r line; do if [[ "$line" == Working ]]; then exit; fi; done';
+      return spawnSync(
+        "bash",
+        [
+          "-c",
+          `"$1" 2>&1 | { ${hangUp}; }; exit "\${PIPESTATUS[0]}"`,
+          "bash",
+          join(repository, "deploy/remote-deploy.sh"),
+        ],
+        {
+          env: {
+            ...environment(),
+            ...env,
+            LOST_CONNECTION: step,
+            SSH_ORIGINAL_COMMAND: `start ${SECOND}`,
+          },
+          input: settings(SETTINGS).stdout,
+        },
+      );
+    }
+
+    // A run cancelled on GitHub ends the connection too, and must not go live.
+    it("then a new version that is still being built does not start", async () => {
+      expect(deployThenHangUp("build", {}).status).not.toBe(0);
+
+      expect(await fileInHome("running.commit")).toBe(`${FIRST}\n`);
+      expect(await fileInHome("voice-crm-agent/DEPLOYED_COMMIT")).toBe(`${FIRST}\n`);
+    });
+
+    it("then a new version that is taking over still does", async () => {
+      expect(deployThenHangUp("up", {}).status).toBe(0);
+
+      expect(await fileInHome("running.commit")).toBe(`${SECOND}\n`);
+      expect(await fileInHome("voice-crm-agent/DEPLOYED_COMMIT")).toBe(`${SECOND}\n`);
+    });
+
+    it("then the last healthy one still comes back, and the reason is on the machine", async () => {
+      expect(deployThenHangUp("up", { UNHEALTHY: SECOND }).status).not.toBe(0);
+
+      expect(await fileInHome("running.commit")).toBe(`${FIRST}\n`);
+      await expect.poll(() => fileInHome("voice-crm-deploy.log")).toContain(`${FIRST} runs again`);
     });
   });
 
@@ -315,6 +441,38 @@ describe("Given the machine's deploy program", () => {
         expect(request(command, archive()).status).toBe(2);
       },
     );
+  });
+});
+
+// The real check with the real Chromium, as `deploy/remote-deploy.sh` runs it in a new image.
+describe("Given the check of a new image", { timeout: 60_000 }, () => {
+  function check(settings: Record<string, string>) {
+    return spawnSync(process.execPath, [join(repository, "scripts/check-image.ts")], {
+      env: { PATH: process.env["PATH"] ?? "", HOME: homedir(), ...settings },
+      encoding: "utf8",
+    });
+  }
+
+  describe("when the settings are good and Chromium starts", () => {
+    it("then the image passes", () => {
+      expect(check({ DAILY_TOKEN_BUDGET: "0" }).status).toBe(0);
+    });
+  });
+
+  describe("when a setting cannot be read", () => {
+    it("then it is named without its value", () => {
+      const refused = check({ ACCESS_CODE: "a-short-secret" });
+
+      expect(refused.status).toBe(1);
+      expect(refused.stderr).toContain("ACCESS_CODE");
+      expect(refused.stdout + refused.stderr).not.toContain("a-short-secret");
+    });
+  });
+
+  describe("when Chromium does not start", () => {
+    it("then the image does not pass", () => {
+      expect(check({ PLAYWRIGHT_BROWSERS_PATH: "/nowhere" }).status).toBe(1);
+    });
   });
 });
 

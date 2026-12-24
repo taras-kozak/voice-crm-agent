@@ -1,6 +1,6 @@
 ## Context
 
-The repository holds a voice-driven agent that operates EspoCRM's public demo, built as a job application demo. The reviewers will clone it, run it, and read the code. It has dependencies, an OpenSpec setup, the pnpm supply-chain policy (PR #1), a CodeRabbit review config, `.coderabbit.yaml` (PR #3), and the code quality checks, done and archived as `2026-12-21-set-up-repository-dependencies-and-checks`. The CI workflow and the Dependabot config are done and archived as `2026-12-22-set-up-repository-ci`. Hooks and some of the documents are still open. When this change began there was no source code: the agent is planned in a separate change.
+The repository holds a voice-driven agent that operates EspoCRM's public demo. Reviewers will clone it, run it, and read the code. It has dependencies, an OpenSpec setup, the pnpm supply-chain policy (PR #1), a CodeRabbit review config, `.coderabbit.yaml` (PR #3), and the code quality checks, done and archived as `2026-12-21-set-up-repository-dependencies-and-checks`. The CI workflow and the Dependabot config are done and archived as `2026-12-22-set-up-repository-ci`. Hooks and some of the documents are still open. When this change began there was no source code: the agent is planned in a separate change.
 
 The setup chosen here is a set of tools that work together and are fast on a small project: pnpm supply-chain policy, oxfmt, type-aware oxlint, knip, husky with commitlint, and a pre-push hook that runs the local checks, for a single-package Node project.
 
