@@ -64,6 +64,15 @@ describe("unheardDetails", () => {
     );
   });
 
+  it("takes an address said whole in the message that ends in a cut-off one", () => {
+    const current = ["Keep anna.testenko@example.com, and add Bob, bob@"];
+
+    expect(unheardDetails(EMAIL, { current, earlier: [] })).toEqual([]);
+    expect(unheardDetails({ emailAddress: "bob@example.com" }, { current, earlier: [] })).toEqual([
+      "email address",
+    ]);
+  });
+
   it.each([
     "At this point, add her email",
     "At another point, add her email",
@@ -76,6 +85,7 @@ describe("unheardDetails", () => {
     "Add one phone, please",
     "Create a new one. Oh, wait, one moment",
     "her email is anna1990@example.com",
+    "her email is anna1990@",
   ])("does not take %j for a phone number", (said) => {
     expect(unheardDetails(PHONE, inProgress([said]))).toEqual(["phone number"]);
   });
@@ -142,6 +152,7 @@ describe("unheardDetails", () => {
     ["+1 555 0100", "1-555-0100"],
     ["555 0100", "Five five five oh one oh oh"],
     ["555 0100", "Five five five oh one hundred"],
+    ["555 0100", "anna@example.com,555-0100"],
   ])("takes the number %j as given for the next contact by %j", (phoneNumber, said) => {
     expect(unheardDetails({ phoneNumber }, before([said]))).toEqual([]);
   });

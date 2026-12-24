@@ -3878,6 +3878,8 @@ describe("Given a call about more than one contact", () => {
   const fills = (fields: Record<string, string>) => toolUse("fill_form", { say: SAY, fields });
   const saves = () => toolUse("save_contact", { say: SAY, user_confirmation: "Yes" });
   const cancels = () => toolUse("cancel_form", { say: SAY });
+  const linksAccount = () => toolUse("select_account", { say: SAY, name: "Stratabiz" });
+  const clearsAccount = () => toolUse("clear_account", { say: SAY });
   const startsAnna = () =>
     starts({ ...ANNA_TESTENKO, emailAddress: ANNA_EMAIL, phoneNumber: "555 0100" });
 
@@ -3951,6 +3953,28 @@ describe("Given a call about more than one contact", () => {
         after: "a form that was emptied",
         ...EMAIL,
         ended: [["Clear the form", calls(fills(NO_VALUES))]],
+        said: "Now Bob Testenko",
+      },
+      {
+        after: "a form whose account was removed last",
+        ...EMAIL,
+        ended: [
+          ["Her company is Stratabiz", calls(linksAccount())],
+          ["Clear the form", calls(fills(NO_VALUES), clearsAccount())],
+        ],
+        said: "Now Bob Testenko",
+      },
+      {
+        after: "a form that was emptied twice",
+        ...EMAIL,
+        ended: [
+          ["Clear the form", calls(fills(NO_VALUES))],
+          [
+            "Put Anna Testenko back, anna at example dot com",
+            calls(fills({ ...ANNA_TESTENKO, emailAddress: ANNA_EMAIL })),
+          ],
+          ["Clear it again", calls(fills(NO_VALUES))],
+        ],
         said: "Now Bob Testenko",
       },
       {
@@ -4145,6 +4169,16 @@ describe("Given a call about more than one contact", () => {
           crm.actionMs = 100;
         },
         isRunning: (crm: Crm) => crm.actions.includes("cancel"),
+      },
+      {
+        during: "the emptying",
+        said: "Clear the form and",
+        ends: fills(NO_VALUES),
+        slowDown: (crm: Crm) => {
+          crm.fieldMs = 100;
+        },
+        // Its last field is being emptied then, so the form ends up empty all the same.
+        isRunning: (crm: Crm) => crm.form.fields.emailAddress === "",
       },
     ])(
       "then more words during $during do not take it away",
