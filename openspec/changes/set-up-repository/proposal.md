@@ -2,7 +2,7 @@
 
 Status: the supply-chain policy and the code quality checks are done and archived as `2026-12-21-set-up-repository-dependencies-and-checks`. The CI workflow and the Dependabot config are done and archived as `2026-12-22-set-up-repository-ci`. The README, `.env.example` and the definition of done are archived as `2026-12-24-set-up-repository-documents`. The pull request template is archived as `2026-12-24-look-at-new-packages`. Git hooks, `CLAUDE.md`, `.editorconfig` and the license are open.
 
-This repository is a take-home demo for a hiring team that will read the code as well as run the agent. A well-run repository is part of the deliverable: safe dependency handling, consistent code, checks that run before code reaches `main`, and documents that explain how to work in it. Setting this up before the agent code means every later change goes through the same gates.
+This repository is a demo whose code people will read as well as run. A well-run repository is part of it: safe dependency handling, consistent code, checks that run before code reaches `main`, and documents that explain how to work in it. Setting this up before the agent code means every later change goes through the same gates.
 
 ## What Changes
 
