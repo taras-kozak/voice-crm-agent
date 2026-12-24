@@ -200,8 +200,8 @@ Most of these choices look arbitrary until you know what they protect against. T
 
 - **Node 26.15.1, and nothing older.** That release fixes
   [CVE-2026-143945](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability):
-  memory corruption in `JSON.parse`, CVSS 9.8, in 26.0.0 through 26.15.0. Node 22 and 24 are not
-  affected. This server parses JSON that arrives over a WebSocket from anyone who opens the page.
+  memory corruption in `JSON.parse`, rated critical, in 26.0.0 through 26.15.0. Node 22 and 24 are
+  not affected. This server parses JSON that arrives over a WebSocket from anyone who opens the page.
   `engines` in `package.json` is a floor (`>=26.15.1`), and `engineStrict: true` makes
   `pnpm install` fail on anything older. `.nvmrc` holds the exact version CI uses, the `Dockerfile`
   repeats it, and `scripts/image-versions.spec.ts` fails if the two differ.
@@ -222,8 +222,11 @@ Most of these choices look arbitrary until you know what they protect against. T
 - **CI pins its actions.** Each one is referenced by its full commit SHA, with the version in a
   comment. The workflows have only `contents: read`, and checkout does not keep its credentials.
 
-pnpm and CI check most of this on their own. Three things are left to whoever reviews a change: that
-actions stay pinned by SHA, that the two waiting times stay equal, and new security releases of Node.
+pnpm applies the install rules on every install, `pnpm deps:check` fails on a version that is not
+exact, and a test compares the `Dockerfile` with `.nvmrc`. No check protects the rules themselves: a
+change that loosens a setting in `pnpm-workspace.yaml`, lowers `engines`, shortens the Dependabot
+wait, gives a workflow more permissions or references an action by tag still passes CI. Nothing here
+watches for new security releases of Node either. All of that is left to whoever reviews a change.
 
 ## Checks
 
