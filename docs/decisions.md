@@ -271,7 +271,7 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   packages in a workspace, too much for one server and one page. [Plan][shared-folder]
 - **A message says what changed; the page does not read it from a sentence.** The page took "a form is open" and "there is a
   similar contact" from the agent's own wording, so a changed sentence would have broken it without a trace.
-  Rejected: a message type for each event, since a cut connection could part the line from the change.
+  Rejected: a message type for each event, since the line and the change could then be sent one without the other.
   [Plan][message-fields]
 - **Integration tests first.** A test drives the server and the page as their users do, and only what lies outside
   the process is faked. Rejected: a unit test for each module with its neighbours mocked; those break on every

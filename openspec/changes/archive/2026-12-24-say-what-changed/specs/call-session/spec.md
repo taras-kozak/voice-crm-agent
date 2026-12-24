@@ -14,6 +14,11 @@ An `action` message SHALL say in its field `form` which form the screen shows af
 - **WHEN** the list opened, and then the user interrupts or the new form does not open
 - **THEN** the page gets an `action` with `form: "closed"`
 
+#### Scenario: The form opens, though starting a contact failed
+
+- **WHEN** the browser is at the new form, but the step that opens it reports a failure, interrupted or not
+- **THEN** the page gets an `action` with `form: "new"`
+
 #### Scenario: The form is filled after the warning
 
 - **WHEN** the agent warned of a similar contact, a field of the same form is filled, and the user says "create a new one"

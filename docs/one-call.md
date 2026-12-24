@@ -94,9 +94,10 @@ The agent now waits for the user: back to [part 3](#3-the-user-speaks).
    Not when the last action left the user a question to answer (a read-back, or a similar contact): then their
    answer starts the next request.
 
-An action that changed what the CRM shows also goes to the page as an `action` message: a line for the
-transcript, and in `form` whether a form is open now. The page needs this to know whether a save can follow the
-user's words (`formIs` in `voice-input.ts`).
+An action that opened, changed or closed the form, or put the list or a record in its place, also goes to the
+page as an `action` message: a line for the transcript, and in `form` whether a form is open now. The page needs
+this to know whether a save can follow the user's words (`formIs` in `voice-input.ts`). An action that failed
+sends none, except the start of a contact: it says whether the list or the form is on the screen.
 
 Meanwhile the page shows the CRM's screen: `startScreencast` in `screencast.ts` sends pictures of it, and `show`
 in `frame-view.ts` displays them. On a slow connection some pictures are skipped, and the newest one is sent

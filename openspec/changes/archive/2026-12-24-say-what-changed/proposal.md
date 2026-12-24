@@ -9,12 +9,12 @@ It was also wrong in one case: when the agent goes back to the list of contacts,
 - `action` gets an optional field `form`: `new`, `open` or `closed`, the form on the screen after this action. An action that says nothing about the form has no such field.
 - `say` gets an optional field `about`: `similar_contact` for the warning.
 - The page takes both from the fields. `isFormOpenAfter`, `isSimilarWarning` and the constants for the sentences go.
-- Going back to the list and opening a stored contact say `closed`. When starting a contact stops at the list, the transcript now shows `Opened Contacts`, because that did happen.
+- Going back to the list and opening a stored contact say `closed`. When starting a contact stops at the list, the transcript now shows `Opened Contacts`, because that did happen. When the step fails with the form already open, the page is told `new`.
 - `src/shared/start-call-limits.ts` becomes `message-limits.ts` and also holds the longest `user_text`. The page had a copy of that number.
 
 `new` is a value of its own: a new form makes the page forget the warning about a similar contact, a filled field does not.
 
-Rejected: one message type for each event (`form_opened`, `form_closed`). The transcript line and the change of the form belong to the same step, and two messages can be cut apart by a broken connection.
+Rejected: one message type for each event (`form_opened`, `form_closed`). The transcript line and the change of the form belong to the same step, and in one message neither can be sent without the other.
 
 ## Capabilities
 
