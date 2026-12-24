@@ -10,6 +10,11 @@ function inProgress(current: string[]): SaidDetails {
   return { current, earlier: [] };
 }
 
+/** The same, said before the contact in progress. */
+function before(earlier: string[]): SaidDetails {
+  return { current: ["Now Bob Testenko"], earlier };
+}
+
 describe("unheardDetails", () => {
   // The user's messages of a call in which the model made the address up from the name.
   it("names an email address when the user only asked to add one", () => {
@@ -78,5 +83,42 @@ describe("unheardDetails", () => {
       unheardDetails({ emailAddress: "", phoneNumber: "" }, inProgress(["Remove both"])),
     ).toEqual([]);
     expect(unheardDetails({}, inProgress([]))).toEqual([]);
+  });
+
+  it.each([
+    ["bob_t-x@example.com", "bob underscore t dash x at example dot com"],
+    ["bob_t-x@example.com", "BOB underscore T hyphen X at example point com"],
+    ["bob_t-x@example.com", "It is bob_t-x@example.com."],
+    [
+      "bob@example.com",
+      "Anna Testenko, anna at example dot com, and Bob Testenko, bob at example dot com.",
+    ],
+    ["bob@example.com", "b o b at example dot com"],
+  ])("takes %j as given for the next contact by %j", (emailAddress, said) => {
+    expect(unheardDetails({ emailAddress }, before([said]))).toEqual([]);
+  });
+
+  it.each([
+    ["bob@example.com", "anna at example dot com"],
+    ["bob@example.com", "Bob and example.com"],
+    ["bob@example.com", "bob@example.com.ua"],
+    ["a.testenko@example.com", "anna.testenko@example.com"],
+  ])("does not take %j as given for the next contact by %j", (emailAddress, said) => {
+    expect(unheardDetails({ emailAddress }, before([said]))).toEqual(["email address"]);
+  });
+
+  it.each(["plus one five five five oh one zero zero", "1-555-0100"])(
+    "takes the number as given for the next contact by the same digits in %j",
+    (said) => {
+      expect(unheardDetails(PHONE, before([said]))).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["+1 555 0100", "555 0199"],
+    // Without a digit there is nothing to compare, even with the same word.
+    ["unknown", "Her number is unknown, or 555 0100"],
+  ])("does not take the number %j as given for the next contact by %j", (phoneNumber, said) => {
+    expect(unheardDetails({ phoneNumber }, before([said]))).toEqual(["phone number"]);
   });
 });
