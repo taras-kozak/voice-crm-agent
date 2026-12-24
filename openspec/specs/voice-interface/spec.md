@@ -660,4 +660,4 @@ While it tries, the status SHALL say that the connection is lost and the page is
 #### Scenario: Outage longer than the wait
 
 - **WHEN** the network stays away for longer than 30 seconds
-- **THEN** the page says that the connection was lost, and Start call works again
+- **THEN** the page says that the connection was lost, and offers Start call again; the server refuses a new call from the same address until it has closed the old one

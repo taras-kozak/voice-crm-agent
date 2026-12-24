@@ -8,7 +8,7 @@ The server a call runs on: who may open a call and what they may send, one isola
 
 ### Requirement: One isolated browser per call
 
-The server SHALL start a new browser context and driver for a WebSocket connection when that connection sends `start_call`, not when it opens, and SHALL close the context when the page closes the connection, when a cut connection is not taken up again in time ("A call outlives a cut connection"), when the call ends, or when the session fails. A connection that sends neither `start_call` nor `resume_call` within 10 seconds, or sends another message first, SHALL be closed. A call's place under the cap SHALL be freed only once its browser context is closed, also when the page leaves while the browser is still starting. The server SHALL ping the page and close a connection that misses a pong, and SHALL cut off a page that does not answer the server's close within 5 seconds. A failure of the call's agent or of its CRM page SHALL end that call and no other.
+The server SHALL start a new browser context and driver for a WebSocket connection when that connection sends `start_call`, not when it opens, and SHALL close the context when the page closes the connection for another reason than an outage, when a cut connection is not taken up again in time ("A call outlives a cut connection"), when the call ends, or when the session fails. A connection that sends neither `start_call` nor `resume_call` within 10 seconds, or sends another message first, SHALL be closed. A call's place under the cap SHALL be freed only once its browser context is closed, also when the page leaves while the browser is still starting. The server SHALL ping the page and close a connection that misses a pong, and SHALL cut off a page that does not answer the server's close within 5 seconds. A failure of the call's agent or of its CRM page SHALL end that call and no other.
 
 #### Scenario: Two calls at once
 
@@ -32,7 +32,7 @@ The server SHALL start a new browser context and driver for a WebSocket connecti
 
 #### Scenario: Page closed mid-call
 
-- **WHEN** the page closes the WebSocket while the call is open and an action is running
+- **WHEN** the page closes the WebSocket for another reason than an outage, while the call is open and an action is running
 - **THEN** the running action is aborted, no request to a model API stays open, the call's agent is closed, the screen stream is stopped, the browser context is closed and the call's place is free for another call, which the server log records with the session id
 
 #### Scenario: Page leaves while the browser starts
@@ -72,7 +72,7 @@ The server SHALL start a new browser context and driver for a WebSocket connecti
 
 ### Requirement: Live screen stream
 
-The server SHALL stream the browser viewport to the page as JPEG frames over the call's WebSocket while the call is open and while the agent says goodbye, and SHALL stop the stream when the connection closes. It SHALL send no frame while more than 1 MB is still waiting in the connection, and SHALL send the newest one once the connection has drained, without waiting for another repaint. It MUST NOT send a frame older than one it already sent.
+The server SHALL stream the browser viewport to the page as JPEG frames over the call's WebSocket while the call is open and while the agent says goodbye, and SHALL stop the stream when the call ends. It SHALL send no frame while more than 1 MB is still waiting in the connection, and SHALL send the newest one once the connection has drained, without waiting for another repaint. It MUST NOT send a frame older than one it already sent.
 
 #### Scenario: Frames follow actions
 
@@ -115,7 +115,7 @@ The server SHALL send `call_started` once a call passed the checks, and `call_op
 
 ### Requirement: Validated messages
 
-The server SHALL parse every message from the page with a schema and, once `start_call` was accepted, SHALL ignore a message that does not match, logging its type; the 20th such message in a call SHALL end the connection. Binary messages are taken as the user's speech in an open call, and ignored otherwise. A first message that does not match closes the connection, as any first message other than `start_call` does. It MUST refuse a WebSocket frame larger than 16 KB and a `user_text` longer than 1000 characters.
+The server SHALL parse every message from the page with a schema and, once `start_call` was accepted, SHALL ignore a message that does not match, logging its type; the 20th such message in a call SHALL end the connection. Binary messages are taken as the user's speech in an open call, and ignored otherwise. A first message that does not match closes the connection, as any first message other than `start_call` or `resume_call` does. It MUST refuse a WebSocket frame larger than 16 KB and a `user_text` longer than 1000 characters.
 
 #### Scenario: Malformed message
 
@@ -383,7 +383,7 @@ When the key of the company in `AGENT_MODEL` is set (`GEMINI_API_KEY`), a call t
 
 ### Requirement: A call outlives a cut connection
 
-When the connection of a started call ends without a close message from either side, or the page closes it with code 4000 because it noticed an outage, the server SHALL keep the call, with its browser, form, agent and place, for 30 seconds. It SHALL give the call to a connection whose first message is `resume_call` with the call's secret, also when it has not noticed yet that the old connection is gone, which it then cuts. The secret SHALL be random, sent to the page only in `call_started`, and never logged.
+When the connection of a started call ends without a close message from either side, or the page closes it with code 4000 because it noticed an outage, the server SHALL keep the call, with its browser, form, agent and place, for 30 seconds. A connection that the server ends itself, other than for a missed pong, SHALL end the call at once: a refused message or frame, too much unread text, a stop of the server. It SHALL give the call to a connection whose first message is `resume_call` with the call's secret, also when it has not noticed yet that the old connection is gone, which it then cuts. The secret SHALL be random, sent to the page only in `call_started`, and never logged.
 
 `resume_call` SHALL carry how many of the call's messages the page received. The server SHALL answer with `call_resumed`, which carries how many of the page's it received, and SHALL then send the messages the page lacks, in their order, and the current screen. No message SHALL reach the agent twice. What the user began to say before the page had everything that was sent up to its return SHALL reach the agent, and SHALL NOT allow a save: the user could not know what they would agree to. The idle period SHALL start again with the return. Audio of an utterance that was not complete SHALL be dropped.
 
@@ -440,12 +440,17 @@ When a call ends for any reason after Save was clicked, a disconnect of the page
 
 ### Requirement: One address cannot take every place
 
-The server SHALL open one call at a time for each address, and SHALL start none for an address whose calls took 30 minutes or more within the last hour, a call shorter than 10 seconds counting for 10. These limits SHALL hold on a visitor's key too. It SHALL tell the page which of the two stopped the call: `address_open` or `address_time`. It SHALL refuse a WebSocket from an address that already holds ten. The address SHALL be the peer's own or, when the peer is on a private or loopback address, the last one in its `X-Forwarded-For`; IPv6 addresses with the same first 64 bits SHALL count as one. A caller whose address is not known, or is private, SHALL have none of these limits. The log SHALL say whether the address was known and MUST NOT hold the address.
+The server SHALL open one call at a time for each address, and SHALL start none for an address whose calls took 30 minutes or more within the last hour, a call shorter than 10 seconds counting for 10. These limits SHALL hold on a visitor's key too. A call that waits for its page to return SHALL count as open, and one that returned SHALL stay with the address it started from. The server SHALL tell the page which of the two stopped the call: `address_open` or `address_time`. It SHALL refuse a WebSocket from an address that already holds ten. The address SHALL be the peer's own or, when the peer is on a private or loopback address, the last one in its `X-Forwarded-For`; IPv6 addresses with the same first 64 bits SHALL count as one. A caller whose address is not known, or is private, SHALL have none of these limits. The log SHALL say whether the address was known and MUST NOT hold the address.
 
 #### Scenario: Second call from the same address
 
 - **WHEN** a page starts a call while another one from its address is open and a place is free
 - **THEN** it receives `address_open`, no browser is started, and the place stays free for another address
+
+#### Scenario: Call while the first one waits for its page
+
+- **WHEN** a connection was cut, and a page from the same address starts a new call instead of returning to the one the server keeps
+- **THEN** it receives `address_open` until the kept call is closed
 
 #### Scenario: Call after the first one ended
 

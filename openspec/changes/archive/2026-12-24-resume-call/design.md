@@ -21,7 +21,7 @@ The server keeps the call when the connection ended without a close message (cod
 
 ### 30 seconds
 
-The page tries for 30 seconds from the moment it notices, about 10 seconds after the outage began. The server notices through its own ping after 20 to 40 seconds, or when the page returns, and keeps the call for 30 seconds from then, so it never gives up before the page does. Until then the call holds one of the few places, which is why the time is not longer. End call during an outage cannot reach the server, so that call holds its place until the time is over, too.
+The page tries for 30 seconds from the moment it notices, about 10 seconds after the outage began. The server notices through its own ping after 20 to 40 seconds, or when the page returns, and keeps the call for 30 seconds from then, so it never gives up before the page does. Until then the call holds one of the few places, which is why the time is not longer. End call during an outage cannot reach the server, so that call holds its place until the time is over, too. The call also counts as its address's open one: whoever gave up and starts a new call at once can get `address_open` for up to a minute, and the page says to try again then. Letting them in would need the old call's secret with `start_call`; it is not worth that while the wait is this short.
 
 ### The way back is a secret
 
