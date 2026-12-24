@@ -2,9 +2,9 @@
 
 Status: the agent is built and runs on the hosted demo. Each part is archived under `openspec/changes/archive/` as `2026-12-21-add-voice-contact-agent-…`, and later changes there replaced some of them: the agent runs on Gemini only (`2026-12-23-gemini-only`), the model judges consent (`2026-12-23-model-hears-consent`), and the demo is open to everyone (`2026-12-24-open-demo`). Open here: letting a clicked save finish when the call ends (task 7.4), the replies of `pnpm check:agent` that were not right and the daily budget from its numbers (task 4.11), the remaining runs by voice, a call from another network, the video with the check that a spent budget shows it, and the move to the free machine. What follows is the plan as it was made; where the archive or `openspec/specs/` says otherwise, they hold.
 
-The repository exists to answer one request: build a small voice-driven agent that operates EspoCRM's public demo through the browser and completes one workflow end to end. When this change began, nothing talked, listened or touched the CRM. This change builds the agent itself.
+The repository exists for one thing: a small voice-driven agent that operates EspoCRM's public demo through the browser and completes one workflow end to end. When this change began, nothing talked, listened or touched the CRM. This change builds the agent itself.
 
-The reviewers will judge it in three ways, and each one shapes the design:
+People will try it in three ways, and each one shapes the design:
 
 1. They talk to it and watch it navigate the CRM while it speaks. The screen and the voice must move together.
 2. They give contact details and then open the saved record. What the agent says it saved must be what EspoCRM stored.
