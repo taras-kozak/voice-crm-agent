@@ -146,6 +146,11 @@ function turns(requests: ApiRequest[], number: number) {
   return requests[number - 1]?.body["contents"];
 }
 
+/** What a request counts for without a count of the API: four characters of it for one token. */
+function estimateOf(request: ApiRequest | undefined): number {
+  return Math.ceil(JSON.stringify(request?.body).length / 4);
+}
+
 function outcomeOf(reply: Promise<unknown>): Promise<unknown> {
   return reply.then(
     () => "replied",
@@ -500,17 +505,20 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
   });
 
   describe("when a slow request is refused after its copy went out, and the copy never answers", () => {
-    it("then the time limit ends the wait, and the refusal is what is reported", async () => {
+    it("then the time limit ends the wait, the refusal is what is reported, and the copy counts alone", async () => {
       const { url, requests } = await givenApi(
         { status: 429, type: "RESOURCE_EXHAUSTED", afterMs: 2500 },
         { silent: true },
       );
       const model = geminiModel(KEY, SETTINGS, url, 3500);
 
-      const outcome = await outcomeOf(model.request([QUESTION]).reply);
+      const request = model.request([QUESTION]);
+      const outcome = await outcomeOf(request.reply);
 
       expect(requests).toHaveLength(2);
       expect(outcome).toMatchObject({ status: 429 });
+      // Both sent the model the same. The tier the copy also asks for is nothing the model reads.
+      expect(request.tokensSoFar()).toBe(estimateOf(requests[0]));
     }, 15_000);
   });
 
@@ -544,13 +552,16 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
 
   describe("when the agent stops a slow request while its copy is open", () => {
     it("then the tokens both used so far are known, and those spent on thinking", async () => {
-      const { url } = await givenApi(
+      const { url, requests } = await givenApi(
         // Begins well after the copy did.
         { chunks: [piece([{ text: "Who" }], undefined, 7, 3)], staysOpen: true, afterMs: 2600 },
-        { chunks: [piece([{ text: "Who" }], undefined, 12, 5)], staysOpen: true },
+        // Silent for a moment, to read what both count for before they report anything.
+        { chunks: [piece([{ text: "Who" }], undefined, 12, 5)], staysOpen: true, afterMs: 300 },
       );
       const open = modelAt(url).request([QUESTION]);
       const outcome = outcomeOf(open.reply);
+      await until(() => requests.length === 2);
+      expect(open.tokensSoFar()).toBe(2 * estimateOf(requests[0]));
       await until(() => open.tokensSoFar() === 19);
 
       open.abort();
@@ -568,7 +579,9 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
       );
       const open = modelAt(url).request([QUESTION]);
       const outcome = outcomeOf(open.reply);
-      await until(() => open.tokensSoFar() > 0 && requests[0]?.closed === true);
+      await until(
+        () => open.effortSoFar().thinkingTokens !== undefined && requests[0]?.closed === true,
+      );
       // The end of the reply has left the API; let the model read it.
       await sleep(50);
 
@@ -842,9 +855,19 @@ describe("Given a reply that does not end", () => {
       const tokens = { failed: failed.tokensSoFar(), next: next.tokensSoFar() };
       await expect(next.reply).rejects.toThrow();
 
-      // Four characters for one token, of everything that was sent.
-      const estimate = Math.ceil(JSON.stringify(requests[1]?.body).length / 4);
-      expect(tokens).toEqual({ failed: 12, next: estimate });
+      expect(tokens).toEqual({ failed: 12, next: estimateOf(requests[1]) });
+    });
+  });
+
+  describe("when the API closes the stream before it reported a count", () => {
+    it("then the failed request counts for the estimate", async () => {
+      const uncounted = { candidates: [{ content: { role: "model", parts: [{ text: "Who" }] } }] };
+      const { url, requests } = await givenApi({ chunks: [uncounted] });
+      const request = modelAt(url).request([QUESTION]);
+
+      await expect(request.reply).rejects.toThrow();
+
+      expect(request.tokensSoFar()).toBe(estimateOf(requests[0]));
     });
   });
 
@@ -961,7 +984,7 @@ describe("Given an API that refuses a request", () => {
   });
 
   describe("when the connection drops after an overload, and drops again", () => {
-    it("then one more try follows the first drop, and none the second", async () => {
+    it("then one more try follows the first drop, none the second, and none of them counts", async () => {
       const { url, requests } = await givenApi(
         { status: 503, type: "UNAVAILABLE" },
         { drops: true },
@@ -969,9 +992,12 @@ describe("Given an API that refuses a request", () => {
         { chunks: [piece([{ text: "Hi" }], "STOP")] },
       );
 
-      await expect(modelAt(url).request([QUESTION]).reply).rejects.toThrow();
+      const request = modelAt(url).request([QUESTION]);
+
+      await expect(request.reply).rejects.toThrow();
 
       expect(requests).toHaveLength(3);
+      expect(request.tokensSoFar()).toBe(0);
     }, 15_000);
   });
 
@@ -998,10 +1024,50 @@ describe("Given an API that refuses a request", () => {
     { status: 404, type: "NOT_FOUND", kind: "unavailable" },
     { status: 501, type: "UNIMPLEMENTED", kind: "unavailable" },
   ])("when it answers $status $type $reason", ({ kind, ...refusal }) => {
-    it(`then the agent learns that it means "${kind}"`, async () => {
+    it(`then the agent learns that it means "${kind}", and the request counts for nothing`, async () => {
       const { url } = await givenApi(refusal);
+      const request = modelAt(url).request([QUESTION]);
 
-      await expect(modelAt(url).request([QUESTION]).reply).rejects.toMatchObject({ kind });
+      await expect(request.reply).rejects.toMatchObject({ kind });
+
+      expect(request.tokensSoFar()).toBe(0);
+    });
+  });
+
+  describe("when the agent stops the new try after an overload before the API answers it", () => {
+    it("then the refusal counts for nothing, and the stopped try for the estimate", async () => {
+      const { url, requests } = await givenApi(
+        { status: 503, type: "UNAVAILABLE" },
+        { silent: true },
+      );
+      const open = modelAt(url).request([QUESTION]);
+      const outcome = outcomeOf(open.reply);
+      await until(() => open.tokensSoFar() === 0);
+      await until(() => requests.length === 2);
+
+      open.abort();
+
+      expect(await outcome).not.toBe("replied");
+      expect(open.tokensSoFar()).toBe(estimateOf(requests[1]));
+    });
+  });
+
+  describe("when the agent stops a refused request before the body of the refusal is there", () => {
+    it("then it counts for nothing", async () => {
+      // The body takes longer than `until` waits: its end must not be what sets the count.
+      const { url } = await givenApi({
+        status: 429,
+        type: "RESOURCE_EXHAUSTED",
+        bodyAfterMs: 5000,
+      });
+      const open = modelAt(url).request([QUESTION]);
+      const outcome = outcomeOf(open.reply);
+      await until(() => open.tokensSoFar() === 0);
+
+      open.abort();
+
+      expect(await outcome).not.toBe("replied");
+      expect(open.tokensSoFar()).toBe(0);
     });
   });
 });
@@ -1110,14 +1176,47 @@ describe("Given an API that never answers", () => {
   });
 
   describe("when the time for a key check or a reply runs out", () => {
-    it("then neither waits any longer", async () => {
-      const { url } = await givenApi({ silent: true });
+    it("then neither waits any longer, and the reply's request counts for the estimate", async () => {
+      const { url, requests } = await givenApi({ silent: true });
 
       const check = geminiKeyCheck(() => undefined, url, 50);
-      const reply = outcomeOf(geminiModel(KEY, SETTINGS, url, 50).request([QUESTION]).reply);
+      const request = geminiModel(KEY, SETTINGS, url, 50).request([QUESTION]);
+      const reply = outcomeOf(request.reply);
 
       expect(await check(KEY, AbortSignal.any([]))).toBe("unreachable");
       expect(await reply).toEqual({ errorType: "TimeoutError", status: 0 });
+      const sent = requests.find(({ method }) => method === "POST");
+      expect(request.tokensSoFar()).toBe(estimateOf(sent));
+    });
+  });
+
+  describe.each([
+    { payer: "the server's key", key: undefined, spent: true },
+    { payer: "a visitor's key", key: KEY, spent: false },
+  ])("when the user speaks before the reply, in a call on $payer", ({ key, spent }) => {
+    it(`then the estimate ${spent ? "counts" : "does not count"} against the day's budget`, async () => {
+      const { url, requests } = await givenApi({ silent: true });
+      const started = await startTestServer({
+        model: modelAt(url),
+        environment: { DAILY_TOKEN_BUDGET: "100" },
+      });
+      server = started;
+      const page = await started.connect();
+      page.autoSpeak = true;
+      page.send({ type: "start_call", key });
+      await page.sentence(1);
+      page.send({ type: "user_text", text: "Create a contact" });
+      await until(() => requests.length === 1);
+
+      page.send({ type: "user_text", text: "Are you there?" });
+
+      // Written after the request was counted.
+      await until(() =>
+        started.logs.some(
+          ({ event, fields }) => event === "model_request" && fields["outcome"] === "stopped",
+        ),
+      );
+      expect(started.budget.spent()).toBe(spent);
     });
   });
 });
