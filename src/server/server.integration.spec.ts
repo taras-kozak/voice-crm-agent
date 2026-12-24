@@ -320,6 +320,74 @@ describe("Given a local server without an access code", () => {
     });
   });
 
+  describe("when the page goes on sending messages that do not match the schema", () => {
+    it("then the call stays open after 19, and ends at the 20th with its place free again", async () => {
+      const { connect, agents, logs } = await given({ environment: { MAX_CONCURRENT_CALLS: "1" } });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => agents[0]?.started === true);
+      const send = (count: number) => {
+        for (let sent = 0; sent < count; sent += 1) {
+          page.sendRaw("{nope");
+        }
+      };
+
+      send(19);
+      page.send({ type: "user_text", text: "Create a contact" });
+      await until(() => agents[0]?.received.length === 1);
+      send(6);
+
+      expect(await Promise.race([page.closed, sleep(2000)])).toBe(1008);
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(logs.filter((line) => line.event === "message_ignored")).toHaveLength(20);
+      expect(agents[0]?.closed).toBe(true);
+      const next = await connect();
+      next.send({ type: "start_call" });
+      expect(await next.next("call_started")).toBeDefined();
+    });
+  });
+
+  describe("when the page sends speech before the call listens and during the goodbye", () => {
+    it("then nothing is logged for it, and the call ends as usual", async () => {
+      const login = hold();
+      const { connect, agents, logs } = await given({
+        crmLogin: login.wait,
+        agentSaysGoodbye: true,
+      });
+      const page = await connect();
+      // As many as would end the call if they counted as messages that do not match.
+      const speak = () => {
+        for (let sent = 0; sent < 20; sent += 1) {
+          page.sendRaw(Buffer.from([1, 0]));
+        }
+      };
+      const ignored = () => logs.filter((line) => line.event === "message_ignored").length;
+      page.send({ type: "start_call" });
+      await page.next("call_started");
+
+      speak();
+      // Its log line shows that the speech before it has arrived.
+      page.sendRaw("not JSON");
+      await until(() => ignored() > 0);
+      login.release();
+      await until(() => agents[0]?.started === true);
+      page.send({ type: "end_call" });
+      await page.next("say");
+      speak();
+      page.send({
+        type: "speech_done",
+        id: GOODBYE_ID,
+        complete: true,
+        spoken: "",
+        approximate: false,
+      });
+
+      expect((await page.next("call_ended")).reason).toBe("user");
+      expect(await page.closed).toBe(1000);
+      expect(ignored()).toBe(1);
+    });
+  });
+
   describe("when the page sends a frame larger than the limit", () => {
     it("then the connection is closed and nothing reaches the agent", async () => {
       const { connect, agents } = await given();
@@ -381,6 +449,16 @@ describe("Given a local server without an access code", () => {
       expect(await page.closed).toBe(1008);
       expect(crmCalls).toHaveLength(0);
       expect(keysChecked).toHaveLength(0);
+    });
+
+    it("then the connection is closed for speech as well", async () => {
+      const { connect, crmCalls } = await given();
+      const page = await connect();
+
+      page.sendRaw(Buffer.from([1, 0]));
+
+      expect(await Promise.race([page.closed, sleep(2000)])).toBe(1008);
+      expect(crmCalls).toHaveLength(0);
     });
   });
 

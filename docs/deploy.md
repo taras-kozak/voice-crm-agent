@@ -154,4 +154,6 @@ docker logs --tail 100 voice-crm-agent-app-1
 docker exec voice-crm-agent-app-1 node scripts/check-live.ts
 ```
 
+Docker keeps the last 30 MB of log for each container (`compose.yaml`), so older calls drop out.
+
 The server writes one JSON line per event.

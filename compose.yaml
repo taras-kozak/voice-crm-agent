@@ -3,8 +3,16 @@
 # AGENT_REASONING, TRANSCRIBE_MODEL, VIDEO_URL and DAILY_TOKEN_BUDGET. See docs/deploy.md.
 name: voice-crm-agent
 
+# Docker keeps a container's log without a limit unless it is given one.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
 services:
   app:
+    logging: *logging
     build: .
     restart: unless-stopped
     # Reaps the processes Chromium leaves behind.
@@ -26,6 +34,7 @@ services:
       - "3000"
 
   caddy:
+    logging: *logging
     build: deploy/caddy
     restart: unless-stopped
     depends_on:

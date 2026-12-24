@@ -37,6 +37,11 @@ export interface Patience {
    * API is silent meanwhile.
    */
   isSilenceOdd: boolean;
+  /**
+   * About how many tokens the request itself holds. A try stopped before the API reported any
+   * counts for these, since it may be billed.
+   */
+  inputTokens: number;
   timeoutMs?: number;
 }
 
@@ -47,13 +52,26 @@ interface Attempt {
   isSilent(): boolean;
   /** Whether it neither ended nor failed yet. */
   isRunning(): boolean;
+  /** What it counts for so far: the tokens the API reported or, without any, the estimate. */
   tokens(): number;
+  /** The tokens the API reported so far. */
+  reportedTokens(): number;
   thinkingTokens(): number | undefined;
   retries(): number;
 }
 
-/** Sends one request, again after a failure that may pass. A copy that fails is not tried again. */
-function startAttempt(askOnce: AskOnce, callSignal: AbortSignal, isCopy = false): Attempt {
+interface AttemptOptions {
+  inputTokens: number;
+  /** A copy that fails is not tried again. */
+  isCopy: boolean;
+}
+
+/** Sends one request, again after a failure that may pass. */
+function startAttempt(
+  askOnce: AskOnce,
+  callSignal: AbortSignal,
+  { inputTokens, isCopy }: AttemptOptions,
+): Attempt {
   const stop = new AbortController();
   const signal = AbortSignal.any([callSignal, stop.signal]);
   let tokens = 0;
@@ -62,9 +80,12 @@ function startAttempt(askOnce: AskOnce, callSignal: AbortSignal, isCopy = false)
   let silent = true;
   let running = true;
   let accepted = false;
+  /** Whether the API may bill the last try, though it reported no tokens. */
+  let maybeBilled = false;
   const watch: TryWatch = {
     onRefused: () => {
       silent = false;
+      maybeBilled = false;
     },
     onAccepted: () => {
       accepted = true;
@@ -78,12 +99,25 @@ function startAttempt(askOnce: AskOnce, callSignal: AbortSignal, isCopy = false)
     },
   };
 
+  async function ask(): Promise<ModelReply> {
+    maybeBilled = true;
+    try {
+      return await askOnce(signal, watch);
+    } catch (error) {
+      if (!accepted && !signal.aborted) {
+        // Refused, or the connection failed before an answer: taken as never having reached the API.
+        maybeBilled = false;
+      }
+      throw error;
+    }
+  }
+
   /** Tries again while the API is overloaded, and once when the connection failed before an answer. */
   async function askPatiently(): Promise<ModelReply> {
     let lostConnection = false;
     for (const pause of RETRY_PAUSES_MS) {
       try {
-        return await askOnce(signal, watch);
+        return await ask();
       } catch (error) {
         const answered = error instanceof ModelApiError;
         const passing = answered ? RETRIED.has(error.status) : !lostConnection && !signal.aborted;
@@ -96,11 +130,11 @@ function startAttempt(askOnce: AskOnce, callSignal: AbortSignal, isCopy = false)
       await sleep(pause, undefined, { signal });
       retries += 1;
     }
-    return askOnce(signal, watch);
+    return ask();
   }
 
   return {
-    reply: (isCopy ? askOnce(signal, watch) : askPatiently()).finally(() => {
+    reply: (isCopy ? ask() : askPatiently()).finally(() => {
       running = false;
     }),
     abort: () => {
@@ -108,7 +142,8 @@ function startAttempt(askOnce: AskOnce, callSignal: AbortSignal, isCopy = false)
     },
     isSilent: () => silent,
     isRunning: () => running,
-    tokens: () => tokens,
+    tokens: () => (tokens === 0 && maybeBilled ? inputTokens : tokens),
+    reportedTokens: () => tokens,
     thinkingTokens: () => thinkingTokens,
     retries: () => retries,
   };
@@ -129,10 +164,11 @@ async function usableReply(attempt: Attempt): Promise<ModelReply> {
 
 /**
  * What an attempt given up counts for. One still running may be billed in full and has not
- * reported that, so it counts as much as the reply that was used.
+ * reported that, so it counts as much as the reply that was used: both sent the same, so that is
+ * closer than the estimate.
  */
 function tokensGivenUp(attempt: Attempt, replyTokens: number): number {
-  return attempt.isRunning() ? Math.max(attempt.tokens(), replyTokens) : attempt.tokens();
+  return attempt.isRunning() ? Math.max(attempt.reportedTokens(), replyTokens) : attempt.tokens();
 }
 
 /** Whether the reply is still not there after this long. A request that failed counts as there. */
@@ -151,11 +187,11 @@ async function isLate(reply: Promise<unknown>, afterMs: number): Promise<boolean
 /** One request of the agent, sent as often as it takes within its time. */
 export function askWithPatience(
   askOnce: AskOnce,
-  { isSilenceOdd, timeoutMs = REQUEST_TIMEOUT_MS }: Patience,
+  { isSilenceOdd, inputTokens, timeoutMs = REQUEST_TIMEOUT_MS }: Patience,
 ): ModelRequest {
   const stop = new AbortController();
   const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(timeoutMs)]);
-  const first = startAttempt(askOnce, signal);
+  const first = startAttempt(askOnce, signal, { inputTokens, isCopy: false });
   let copy: Attempt | undefined;
   let answering = first;
 
@@ -167,7 +203,7 @@ export function askWithPatience(
     if (!(await isLate(first.reply, SILENT_AFTER_MS)) || !first.isSilent()) {
       return first.reply;
     }
-    const second = startAttempt(askOnce, signal, true);
+    const second = startAttempt(askOnce, signal, { inputTokens, isCopy: true });
     copy = second;
     try {
       const [reply, winner] = await Promise.any(
