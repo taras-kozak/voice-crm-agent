@@ -5,4 +5,4 @@
 
 ## 2. Checks
 
-- [ ] 2.1 Run `pnpm check:agent` with these rules and record it in `docs/what-we-tried.md`
+- [x] 2.1 Run `pnpm check:agent` with these rules and record it in `docs/what-we-tried.md`
