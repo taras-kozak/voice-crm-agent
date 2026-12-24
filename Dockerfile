@@ -35,7 +35,8 @@ FROM base
 RUN pnpm install --frozen-lockfile --prod
 COPY --chown=pwuser:pwuser public public
 COPY --chown=pwuser:pwuser src src
-# scripts/check-live.ts proves the browser works in this image: see docs/deploy.md.
+# Every deploy runs scripts/check-image.ts in this image first. scripts/check-live.ts tries it against
+# the CRM, by hand: see docs/deploy.md.
 COPY --chown=pwuser:pwuser scripts scripts
 COPY --from=client --chown=pwuser:pwuser /app/public/build public/build
 

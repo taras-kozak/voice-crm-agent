@@ -230,11 +230,11 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 - **Every merge to `main` is deployed by GitHub.** Rejected: a machine that polls the repository (nobody sees a
   failure) and an image registry (one more service, for one machine). GitHub sends the sources as an archive, so
   the machine needs no git and no credential of its own. [Plan][deploy]
-- **The running version stays until the new one has read its settings and started Chromium.** A mistake then fails the
-  deploy, not the demo. Rejected: building the image in every pull request, which takes minutes and tries it on another
-  machine. [First plan][deploy], [later plan][keep-up]
+- **The running version stays until the new one has read its settings and started Chromium, and Caddy has read its
+  file.** A mistake then fails the deploy, not the demo. Rejected: building the image in every pull request, which
+  takes minutes and tries it on another machine. [First plan][deploy], [later plan][keep-up]
 - **A new version that does not become healthy is replaced by the last healthy one.** Before, the demo stayed down until
-  somebody reverted the commit. Rejected: two versions side by side, since the machine is too small.
+  somebody reverted the commit. Rejected: two versions side by side, since the machine has one core.
   [Plan][keep-up]
 
 ## Security and privacy

@@ -5,7 +5,9 @@ A deploy replaces the running containers before it knows that the new version wo
 ## What Changes
 
 - `scripts/check-image.ts` runs in the new image before anything is replaced. It reads the settings and starts Chromium with its sandbox.
+- Caddy checks its configuration in its new image too, since Dependabot will propose new versions of it.
 - When the new version does not become healthy, `deploy/remote-deploy.sh` starts the last healthy one again, and the run still fails.
+- A connection that is lost while the containers are replaced no longer ends the deploy halfway: the output also goes to a file on the machine.
 - Dependabot proposes new versions of Caddy too.
 
 Rejected:
@@ -27,4 +29,4 @@ None.
 
 ## Impact
 
-`deploy/remote-deploy.sh` is installed on the machine by hand, so its copy there has to be replaced once, by the maintainer or with their consent. Later changes of what is checked need no such step: they are in `scripts/check-image.ts`, inside the image.
+`deploy/remote-deploy.sh` is installed on the machine by hand, so its copy there has to be replaced once, by the maintainer or with their consent. Later changes of what is checked in the server need no such step: they are in `scripts/check-image.ts`, inside the image. The new program refuses a commit from before `scripts/check-image.ts`, and leaves the demo up.

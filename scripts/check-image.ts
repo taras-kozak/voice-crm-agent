@@ -25,7 +25,7 @@ try {
   await showPage(loadConfig(process.env));
   console.log("The image reads its settings and starts Chromium.");
 } catch (error) {
-  // A setting is named without its value, which may be a secret.
+  // The message names a setting without its value, which may be a secret.
   console.error(error instanceof ConfigError ? error.message : error);
   process.exit(1);
 }

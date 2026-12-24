@@ -19,22 +19,29 @@ const SETTINGS = { DEMO_HOST: "demo.example" };
 
 // Writes down each request and keeps what Docker would: the commit the image was built from, and
 // the commit and settings of the running server. `compose up` fails for a commit in UNHEALTHY.
+// With LOST_CONNECTION it prints while it replaces the containers, as Docker does.
 // `compose run` does what the container would do: runs the given program on this repository's
-// sources, with the values of `.env`. The program gets the real home, where Chromium is.
+// sources, with the values of `.env`. The program gets the real home, where Chromium is. Caddy is
+// not on this computer: its check only fails when CADDY_EXIT says so.
 const DOCKER = `#!/usr/bin/env bash
 echo "$*" >>"$HOME/docker.log"
 build() { cp DEPLOYED_COMMIT "$HOME/image.commit"; }
 case "$1 $2" in
-  "compose build") build ;;
+  "compose build")
+    if [[ -n "\${BUILD_EXIT:-}" ]]; then exit "$BUILD_EXIT"; fi
+    build
+    ;;
   "compose up")
     if [[ " $* " == *" --build "* ]]; then build; fi
+    if [[ -n "\${LOST_CONNECTION:-}" ]]; then echo "Replacing"; sleep 0.3; echo "Waiting"; fi
     cp "$HOME/image.commit" "$HOME/running.commit"
     cp .env "$HOME/running.env"
     if [[ " \${UNHEALTHY:-} " == *" $(<"$HOME/image.commit") "* ]]; then exit 1; fi
     ;;
   "compose run")
     set -a; . ./.env; HOST=0.0.0.0; set +a
-    while [[ "$1" != "app" ]]; do shift; done
+    while [[ "$1" != "app" && "$1" != "caddy" ]]; do shift; done
+    if [[ "$1" == "caddy" ]]; then exit "\${CADDY_EXIT:-0}"; fi
     shift
     cd "$REPOSITORY"
     HOME="$REAL_HOME" exec "$@"
@@ -45,18 +52,21 @@ esac
 let home: string;
 let bin: string;
 
+function environment(): Record<string, string> {
+  return {
+    // The locale of a real terminal. In it, macOS's bash 3.2 takes "…" right after `$name` for
+    // a part of the name.
+    LANG: "en_US.UTF-8",
+    PATH: `${bin}:${process.env["PATH"] ?? ""}`,
+    HOME: home,
+    REPOSITORY: repository,
+    REAL_HOME: homedir(),
+  };
+}
+
 function run(script: string, args: string[], env: Record<string, string>, input?: Buffer | string) {
   const { status, stdout, stderr } = spawnSync(join(repository, "deploy", script), args, {
-    env: {
-      // The locale of a real terminal. In it, macOS's bash 3.2 takes "…" right after `$name` for
-      // a part of the name.
-      LANG: "en_US.UTF-8",
-      PATH: `${bin}:${process.env["PATH"] ?? ""}`,
-      HOME: home,
-      REPOSITORY: repository,
-      REAL_HOME: homedir(),
-      ...env,
-    },
+    env: { ...environment(), ...env },
     input: input ?? "",
     encoding: "utf8",
   });
@@ -189,7 +199,8 @@ describe("Given the machine's deploy program", { timeout: 60_000 }, () => {
       const calls = ((await fileInHome("docker.log")) ?? "").split("\n");
       expect(calls[0]).toMatch(/^compose build/);
       expect(calls[1]).toMatch(/^compose run/);
-      expect(calls[2]).toMatch(/^compose up .*--wait( |$)/);
+      expect(calls[2]).toMatch(/^compose run .* caddy caddy validate/);
+      expect(calls[3]).toMatch(/^compose up .*--wait( |$)/);
     });
   });
 
@@ -249,11 +260,13 @@ describe("Given the machine's deploy program", { timeout: 60_000 }, () => {
     });
   });
 
-  describe("when the new image does not pass its check", () => {
+  describe("when the new version cannot be built or does not pass its checks", () => {
     it.each([
       ["a setting cannot be read", { DAILY_TOKEN_BUDGET: "2M" }, {}, "DAILY_TOKEN_BUDGET"],
       // A folder without browsers: Chromium cannot start from it.
       ["Chromium does not start", {}, { PLAYWRIGHT_BROWSERS_PATH: "/nowhere" }, "/nowhere"],
+      ["Caddy cannot read its file", {}, { CADDY_EXIT: "1" }, ""],
+      ["the images cannot be built", {}, { BUILD_EXIT: "1" }, ""],
     ])("then the running version stays: %s", async (_fault, values, env, reason) => {
       expect(deploy(FIRST, SETTINGS).status).toBe(0);
       await rm(join(home, "docker.log"));
@@ -314,7 +327,7 @@ describe("Given the machine's deploy program", { timeout: 60_000 }, () => {
       const failed = deploy(FIRST, SETTINGS, { UNHEALTHY: FIRST });
 
       expect(failed.status).not.toBe(0);
-      expect(failed.stderr).toContain("no earlier release");
+      expect(failed.stderr).toContain("no earlier version");
       expect(existsSync(join(home, "voice-crm-agent"))).toBe(false);
     });
 
@@ -324,6 +337,47 @@ describe("Given the machine's deploy program", { timeout: 60_000 }, () => {
       expect(deploy(SECOND, SETTINGS).status).toBe(0);
 
       expect(await fileInHome("voice-crm-agent/DEPLOYED_COMMIT")).toBe(`${SECOND}\n`);
+    });
+  });
+
+  describe("when the connection is lost while the containers are replaced", () => {
+    // Hangs up as soon as Docker says that it replaces them.
+    function deployThenHangUp(env: Record<string, string>) {
+      expect(deploy(FIRST, SETTINGS).status).toBe(0);
+      sendSources(SECOND);
+      const hangUp = 'while read -r line; do if [[ "$line" == Replacing ]]; then exit; fi; done';
+      return spawnSync(
+        "bash",
+        [
+          "-c",
+          `"$1" 2>&1 | { ${hangUp}; }; exit "\${PIPESTATUS[0]}"`,
+          "bash",
+          join(repository, "deploy/remote-deploy.sh"),
+        ],
+        {
+          env: {
+            ...environment(),
+            ...env,
+            LOST_CONNECTION: "1",
+            SSH_ORIGINAL_COMMAND: `start ${SECOND}`,
+          },
+          input: settings(SETTINGS).stdout,
+        },
+      );
+    }
+
+    it("then the new version still takes over", async () => {
+      expect(deployThenHangUp({}).status).toBe(0);
+
+      expect(await fileInHome("running.commit")).toBe(`${SECOND}\n`);
+      expect(await fileInHome("voice-crm-agent/DEPLOYED_COMMIT")).toBe(`${SECOND}\n`);
+    });
+
+    it("then the last healthy one still comes back, and the reason is on the machine", async () => {
+      expect(deployThenHangUp({ UNHEALTHY: SECOND }).status).not.toBe(0);
+
+      expect(await fileInHome("running.commit")).toBe(`${FIRST}\n`);
+      await expect.poll(() => fileInHome("voice-crm-deploy.log")).toContain(`${FIRST} runs again`);
     });
   });
 
