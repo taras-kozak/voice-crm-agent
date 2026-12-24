@@ -13,7 +13,7 @@
 
 `docs/definition-of-done.md` SHALL list what a pull request needs before merge: the checks that pass, tests for new behaviour, updated documents and `.env.example`, and how an exception is recorded in the pull request description. `.coderabbit.yaml` SHALL reference this file in its knowledge base.
 
-#### Scenario: CodeRabbit reviews a pull request that changes `src/`
+#### Scenario: CodeRabbit reviews a pull request
 
 - **WHEN** CodeRabbit loads its code guidelines
 - **THEN** the path `docs/definition-of-done.md` that `.coderabbit.yaml` names exists

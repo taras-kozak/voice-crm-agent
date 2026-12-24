@@ -4,7 +4,7 @@ Each PR archives the requirements its group completes, so the specs in `main` gr
 
 - Group 1: none; its findings go into `design.md`.
 - Group 2: every `crm-browser-driver` requirement.
-- Group 3: `call-session` "One isolated browser per call", "Live screen stream", "Validated messages", "Connections come from the page", "Configuration from the environment", "Local by default", "Calls need the access code", "A visitor may bring their own Claude key" and "Static files stay inside the public folder"; `voice-interface` "Call page layout", "The call starts on the user's action", "The access code comes from the link" and "Field for the visitor's own Claude key".
+- Group 3: `call-session` "One isolated browser per call", "Live screen stream", "Validated messages", "Connections come from the page", "Configuration from the environment", "Local by default", "Calls need the access code", "A visitor may bring their own key" and "Static files stay inside the public folder"; `voice-interface` "Call page layout", "The call starts on the user's action", "The access code comes from the link" and "Field for the visitor's own key".
 - Group 4: every `contact-agent` requirement except the two of group 7; `call-session` "Limits on sessions and cost" and "No secrets reach the client", which need the agent's spoken endings and its API errors. A read-back "heard to its end" is complete here for typed calls: the text-only speaker of group 3 reports every sentence.
 - Group 5: `voice-interface` "Speech recognition and synthesis", "Speech progress is reported", "Barge-in stops speech locally", "Echo guard", "Transcript" and "Keyboard-operable controls".
 - Group 6: `call-session` "The browser sandbox stays on", whose scenario runs in the container.
@@ -53,6 +53,7 @@ Done and archived as `2026-12-21-add-voice-contact-agent-deploy`: the Dockerfile
 - [ ] 6.6b Set the daily budget from the tokens one call costs in `check:agent` (after 4.11)
 - [x] 6.7 Run `deploy/connect-github.sh` and the first deploy from `main`; then confirm that the link opens a call by voice, and that a call without a visitor's key runs on the server's Gemini key (both confirmed on 2026-12-24)
 - [ ] 6.7b Confirm that a spent budget shows the video (after 6.5)
+- [ ] 6.7c Confirm that the link opens a call by voice from another network; the call of 6.7 does not say which network it came from
 - [x] 6.8 Write the README's "Try it" section: the reviewers' link and how to use one's own key on it, and the local run in three commands; what a call costs in tokens is 6.9
 - [ ] 6.9 After `check:agent` has run with a credential (4.11): put the server's response time (from receiving the text to sending the first sentence) and the tokens one call costs into the README's "What a call costs" and "Limits" sections, in place of "not measured yet"; after the runs by voice (5.7), the same for the headphones limit and for the time from the user's last word to audible speech, which is what the 2-second target is about
 

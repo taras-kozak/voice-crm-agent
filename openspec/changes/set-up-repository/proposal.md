@@ -29,8 +29,8 @@ This repository is a take-home demo for a hiring team that will read the code as
 ## Impact
 
 - New dev dependencies: `oxfmt`, `oxlint`, `oxlint-tsgolint`, `knip` (done), `husky`, `@commitlint/cli`, `@commitlint/config-conventional`, at exact versions that pass the release-age rule.
-- New files: `tsconfig.json`, `.oxfmtrc.json`, `.oxlintrc.json`, `knip.json`, `vitest.config.ts` and the specifier check under `scripts/` (done), then `commitlint.config.js`, `.husky/`, `.github/workflows/checks.yml`, `.github/dependabot.yml`, `.github/pull_request_template.md`, `README.md`, `CLAUDE.md`, `docs/definition-of-done.md`, `.editorconfig`, `.env.example`, `LICENSE`.
+- New files: `tsconfig.json`, `.oxfmtrc.json`, `.oxlintrc.json`, `knip.json`, `vitest.config.ts`, the specifier check under `scripts/`, `.github/workflows/checks.yml`, `.github/dependabot.yml`, `README.md`, `docs/definition-of-done.md` and `.env.example` (done), then `commitlint.config.js`, `.husky/`, `.github/pull_request_template.md`, `CLAUDE.md`, `.editorconfig` and `LICENSE`.
 - `package.json` gains scripts (`typecheck`, `format`, `format:check`, `lint`, `deps:check`, `test` and `packageManager` are done; `prepare` and `license` are open).
-- Every push runs the pre-push checks locally; every pull request runs them in CI. All checks pass before any application code exists.
+- Every pull request that is not a draft runs the checks in CI (done); every push will run them locally once the hooks are in.
 - Repository settings: Dependabot alerts and security updates turned on (done).
 - No runtime code changes; the only TypeScript files are the specifier check and its spec. The agent itself is planned in a separate change.

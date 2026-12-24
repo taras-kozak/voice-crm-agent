@@ -23,17 +23,17 @@ The agent SHALL ask the user when a detail it needs is missing or ambiguous (an 
 
 ### Requirement: Accurate account of what was done
 
-When the user asks what the agent did, or after a save, the agent SHALL describe only actions whose `tool_result` reported success, using the values the driver read back. After a save it SHALL name every field whose stored value differs from the value the form held.
+When the user asks what the agent did, or after a save, the agent SHALL describe only actions whose `tool_result` reported success, using the values the driver read back. The server itself tells the user that the contact is saved ("Interruption before and after Save"), so the agent SHALL NOT repeat it when the `tool_result` says they were told. After a save the agent SHALL name every field whose stored value differs from the value the form held.
 
 #### Scenario: After a save
 
-- **WHEN** `save_contact` returns a record id and stored values that match the form
-- **THEN** the agent's reply states the saved name and fields as stored, and asks whether to add another contact
+- **WHEN** `save_contact` returns stored values that match the form and says that the user was told of the save
+- **THEN** the agent's reply does not repeat that the contact is saved, and asks whether to add another contact
 
 #### Scenario: Stored value differs
 
 - **WHEN** `save_contact` reports that the phone was stored as "+380501234567" while the form held "050 123 45 67"
-- **THEN** the agent's reply says the contact is saved and names the phone as stored
+- **THEN** the agent's reply names the phone as stored
 
 #### Scenario: Correction after the save
 

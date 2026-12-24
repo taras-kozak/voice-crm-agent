@@ -22,7 +22,7 @@ On the model side: the agent was first built on the Claude API. It runs on Gemin
 
 - Other workflows (moving an opportunity, editing or deleting contacts). The driver's structure allows them; this change does not build them. A correction that arrives after Save is therefore answered honestly ("already saved, I cannot edit it here"), not acted on.
 - Remote control of the CRM by the user: the screen stream is view-only.
-- Server-side speech (Deepgram, ElevenLabs, a speech-to-speech model). Browser speech is enough for the prototype; see Open Questions.
+- Server-side speech (Deepgram, ElevenLabs, a speech-to-speech model). The browser speaks and notices the user; the one part done on the server is writing down what the user said, by Gemini (`2026-12-22-add-gemini-transcription`).
 - Accounts, persistence between calls, multi-user authentication.
 
 ## Decisions
@@ -164,7 +164,7 @@ Alternative: unit tests per module with its neighbours mocked. Rejected: they pi
 - [The machine is reclaimed or down when a reviewer opens the link] → the video link is in the submission too; the link is checked the day the form is sent and every few days after.
 - [Text in the shared demo written to steer the agent] → CRM text in a data block, a fixed tool list, the Save gate and the navigation limits in code.
 - [The user's real details end up in a public CRM] → the notice before the call; the README repeats it.
-- [The Save gate's word list refuses a real confirmation] → the agent asks once more; a refused save is cheap, a wrong one is not.
+- [The model takes something else for consent, or misses a real one] → the Save gate holds the facts in code (since `2026-12-23-model-hears-consent` no word list), and the agent asks again when it cannot tell; a refused save is cheap, a wrong one is not.
 - [A correction arrives after Save] → no edit action in this change; the agent says what was saved and that it cannot change it.
 - [No boundary events for the chosen voice] → local voice preferred, time-based estimate marked approximate.
 
