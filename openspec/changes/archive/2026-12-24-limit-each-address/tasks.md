@@ -15,4 +15,4 @@
 ## 3. Checks
 
 - [x] 3.1 Tests for each scenario
-- [ ] 3.2 After the deploy: `addressKnown` is true, and a second call from the same network is refused
+- [x] 3.2 After the deploy: `addressKnown` is true, and a second call from the same network is refused
