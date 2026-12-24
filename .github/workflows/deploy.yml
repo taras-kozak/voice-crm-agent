@@ -6,7 +6,6 @@
 # (docs/deploy.md says how to fill it):
 #   secrets    DEPLOY_SSH_KEY      the deploy key's private half
 #              DEPLOY_HOST_KEY     the machine's host key ("ssh-ed25519 AAAA…")
-#              ACCESS_CODE         20 or more random characters; the reviewers' link carries it
 #              GEMINI_API_KEY      optional: calls without a visitor's key run on it; without
 #                                  it, every call needs the visitor's own key
 #   variables  DEPLOY_HOST         the machine's address
@@ -41,10 +40,9 @@ jobs:
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
-          ACCESS_CODE: ${{ secrets.ACCESS_CODE }}
         run: |
           set -euo pipefail
-          for name in DEPLOY_HOST DEMO_HOST DEPLOY_SSH_KEY DEPLOY_HOST_KEY ACCESS_CODE; do
+          for name in DEPLOY_HOST DEMO_HOST DEPLOY_SSH_KEY DEPLOY_HOST_KEY; do
             if [ -z "${!name}" ]; then
               echo "::error::$name is not set in the demo environment."
               exit 1
@@ -87,7 +85,6 @@ jobs:
 
       - name: Send the settings and start
         env:
-          ACCESS_CODE: ${{ secrets.ACCESS_CODE }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           VIDEO_URL: ${{ vars.VIDEO_URL }}
           DAILY_TOKEN_BUDGET: ${{ vars.DAILY_TOKEN_BUDGET }}

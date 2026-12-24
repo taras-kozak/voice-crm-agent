@@ -7,8 +7,6 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { loadConfig } from "../src/server/config.ts";
-
 // Runs the deploy scripts themselves. Only the programs that reach another system or change this
 // one are stand-ins: docker, ssh, gh and sudo. So is flock, which macOS does not have. ssh-keygen
 // is the real one behind a stand-in that writes down where the key goes.
@@ -17,7 +15,7 @@ const repository = fileURLToPath(new URL("..", import.meta.url));
 const FIRST = "1".repeat(40);
 const SECOND = "2".repeat(40);
 const THIRD = "3".repeat(40);
-const SETTINGS = { ACCESS_CODE: "a-code-of-twenty-characters", DEMO_HOST: "demo.example" };
+const SETTINGS = { DEMO_HOST: "demo.example" };
 
 // Writes down each request. `compose run` does what the container would do with the server's
 // settings: runs the given code on this repository's sources, with the values of `.env`.
@@ -120,7 +118,7 @@ describe("Given the machine's deploy program", () => {
       expect(env).toContain(`DEMO_HOST='${SETTINGS.DEMO_HOST}'\n`);
       expect(env).not.toContain("VIDEO_URL");
       expect(await fileInHome("voice-crm-agent/DEPLOYED_COMMIT")).toBe(`${FIRST}\n`);
-      // They hold the access code and the Gemini key: no other user of the machine may read them.
+      // They hold the Gemini key: no other user of the machine may read them.
       expect((await stat(join(home, "voice-crm-agent/.env"))).mode & 0o777).toBe(0o600);
     });
   });
@@ -129,7 +127,6 @@ describe("Given the machine's deploy program", () => {
     // Where each setting is kept: GitHub gives an empty value for a secret read as a variable. A
     // name the script gains fails the test until it is added here and to the workflow.
     const KEPT_IN: Record<string, "secrets" | "vars"> = {
-      ACCESS_CODE: "secrets",
       DEMO_HOST: "vars",
       GEMINI_API_KEY: "secrets",
       VIDEO_URL: "vars",
@@ -229,7 +226,7 @@ describe("Given the machine's deploy program", () => {
     it("then nothing starts", async () => {
       sendSources(FIRST);
 
-      const cut = request(`start ${FIRST}`, "ACCESS_CODE='a-code-of-twenty-characters'\n");
+      const cut = request(`start ${FIRST}`, `DEMO_HOST='${SETTINGS.DEMO_HOST}'\n`);
 
       expect(cut.status).not.toBe(0);
       expect(await started()).toBe(false);
@@ -494,13 +491,8 @@ if [[ -n "\${body+set}" ]]; then printf '%s' "$body"; else cat; fi >"$HOME/githu
       expect(existsSync(key)).toBe(false);
     });
 
-    // The link is shown only once: with another code in it, reviewers stay out of a green deploy.
-    it("then the printed link opens the demo that GitHub will deploy", async () => {
-      const [, origin, code] = /(\S+)\/#code=(\S+)/.exec(connect({}).stdout) ?? [];
-
-      expect(origin).toBe(`https://${SETTINGS.DEMO_HOST}`);
-      expect(await fileInHome("github/secret/ACCESS_CODE")).toBe(code);
-      expect(loadConfig({ HOST: "0.0.0.0", ACCESS_CODE: code }).accessCode).toBe(code);
+    it("then the printed address is the demo that GitHub will deploy", async () => {
+      expect(connect({}).stdout).toContain(`https://${SETTINGS.DEMO_HOST}/\n`);
       expect(await fileInHome("github/variable/DEMO_HOST")).toBe(SETTINGS.DEMO_HOST);
     });
   });

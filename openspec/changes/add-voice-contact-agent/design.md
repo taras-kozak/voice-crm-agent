@@ -24,7 +24,6 @@ On the model side: `claude-opus-5-5` cannot turn thinking off; effort is the onl
 - Remote control of the CRM by the user: the screen stream is view-only.
 - Server-side speech (Deepgram, ElevenLabs, a speech-to-speech model). Browser speech is enough for the prototype; see Open Questions.
 - Accounts, persistence between calls, multi-user authentication.
-- An open public demo. The hosted demo is for the reviewers only, behind an access code: it drives a shared CRM in a browser on the maintainer's machine. Reviewers' calls run on their own keys; see "A link for the reviewers" and "Whose key pays".
 
 ## Decisions
 
@@ -75,11 +74,11 @@ Done and archived as `2026-12-21-add-voice-contact-agent-voice-speech` and `2026
 
 The task's first step is "we'll try your demo", without the maintainer present, so the submission is a link. While the server has a Claude credential of the maintainer's (during the maintainer's own testing, see "Whose key pays"), calls without a visitor's key run on it, and two things bound the bill:
 
-- An access code. With `ACCESS_CODE` set, `start_call` must carry the code; a wrong or missing one gets `denied` and no browser starts. The code travels in the link's fragment (`https://<host>/#code=<code>`): the reviewer clicks once and types nothing, and a fragment is not sent to the server or kept in a proxy's log. The page reads it, sends it in `start_call` and removes it from the address bar. The code is 20 characters or more from a random generator, compared in constant time; at that length guessing is not a practical attack, so there is no lockout to build. The server refuses to start on a host other than loopback without a code.
+- An access code, optional and not set on the hosted demo since `2026-12-24-open-demo`: the maintainer opened it to everyone, on a free Gemini key. With `ACCESS_CODE` set, `start_call` must carry the code; a wrong or missing one gets `denied` and no browser starts. The code travels in the link's fragment (`https://<host>/#code=<code>`): the reviewer clicks once and types nothing, and a fragment is not sent to the server or kept in a proxy's log. The page reads it, sends it in `start_call` and removes it from the address bar. The code is 20 characters or more from a random generator, compared in constant time; at that length guessing is not a practical attack, so there is no lockout to build.
 - A spending cap. The daily token budget stops every call on the server's credential when it is spent (calls on a visitor's key go on); the page then says so and shows the recorded video (`VIDEO_URL`), so a reviewer who arrives late still sees the three scenarios. The Claude key used for the demo is one made for it, with its own spending limit at the provider where the account allows one, so the cap does not rest on this server's code alone.
 
 The public address must be HTTPS: browsers give the microphone and speech recognition only to a secure page. The allowed origin is set to that address.
-Alternative: repository and video only, each reviewer running it with their own key. Rejected: four setup steps and a paid key stand between a reviewer and the first screening step. Alternative: a link without a code, guarded by limits per address. Rejected: strangers who find the link spend the maintainer's money up to the cap every day.
+Alternative: repository and video only, each reviewer running it with their own key. Rejected: four setup steps and a paid key stand between a reviewer and the first screening step. A link without a code was first rejected, because strangers who find it spend the budget up to the cap every day; with a free key that costs no money, and the maintainer chose it.
 
 ### Whose key pays
 
@@ -109,7 +108,7 @@ Done and archived as `2026-12-21-add-voice-contact-agent-agent-tools` and `2026-
 
 Built and archived as `2026-12-21-add-voice-contact-agent-call-server`, except the cap on turns and the count of tokens against the daily budget (agent loop) and the sandbox in the container (`2026-12-21-add-voice-contact-agent-deploy`).
 
-Without configuration the server listens on `127.0.0.1` and needs no access code: this is the development run, on the credential of whoever starts it. `HOST` opens it to the network (the container sets `0.0.0.0`), and then the access code is required. A local server still needs guarding: any website open in the same browser can reach `ws://localhost`, and a loop that runs away spends the credential's quota. So the server has:
+Without configuration the server listens on `127.0.0.1` and needs no access code: this is the development run, on the credential of whoever starts it. `HOST` opens it to the network (the container sets `0.0.0.0`), with or without an access code. A local server still needs guarding: any website open in the same browser can reach `ws://localhost`, and a loop that runs away spends the credential's quota. So the server has:
 
 - an `Origin` check on the upgrade (allowed origins from the environment, the server's own by default), so no other site can open the socket from the user's browser;
 - a 16 KB frame limit (`maxPayload`) and a 1000-character limit on `user_text`;
@@ -119,7 +118,7 @@ Without configuration the server listens on `127.0.0.1` and needs no access code
 - Chromium's sandbox left on in the container (non-root user, no `--no-sandbox`), since the pages it renders hold text written by strangers.
 
 Defaults in `.env.example`: 2 calls at once, 2 minutes idle, 10 minutes per call, 150 turns per call, 2 million tokens per day. The page tells the user before the call starts that the CRM is public and that speech recognition sends audio to the browser vendor, and asks for invented details only.
-Limits per client address are not built: the access code decides who may call, and the budget decides how much.
+Limits per client address are not built: the caps on calls and the budget decide how much everyone together may use.
 
 ### Response time is measured
 

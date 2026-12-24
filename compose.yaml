@@ -1,5 +1,5 @@
 # The demo on one machine: the server, and Caddy in front of it for HTTPS. The folder's `.env`
-# (written by the deploy workflow) holds ACCESS_CODE and DEMO_HOST, and may hold
+# (written by the deploy workflow) holds DEMO_HOST, and may hold
 # GEMINI_API_KEY, VIDEO_URL and DAILY_TOKEN_BUDGET. See docs/deploy.md.
 name: voice-crm-agent
 

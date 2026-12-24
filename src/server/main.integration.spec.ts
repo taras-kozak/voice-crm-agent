@@ -150,10 +150,10 @@ describe("Given a port another program holds", () => {
   });
 });
 
-describe("Given a server set to listen on the network without an access code", () => {
+describe("Given an access code too short to protect anything", () => {
   describe("when it starts", () => {
     it("then it exits with an error that names the setting to fix", async () => {
-      const server = start({ HOST: "0.0.0.0", PORT: String(await freePort()) });
+      const server = start({ ACCESS_CODE: "short", PORT: String(await freePort()) });
 
       expect(await server.ended).toEqual({ code: 1, signal: null });
       expect(server.output()).toContain("ACCESS_CODE");

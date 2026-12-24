@@ -43,9 +43,8 @@ docker run --rm --init --shm-size=1g --security-opt seccomp=deploy/seccomp_profi
 ```
 
 `check-live.ts` creates a contact in the public CRM demo, checks the stored record and deletes
-it. The image listens on the network, which needs an access code; the check opens no port, so
-it runs with a local `HOST`. A Chromium without a working sandbox does not start, and the check
-fails at its first line.
+it. The check opens no port, so it runs with a local `HOST`. A Chromium without a working sandbox
+does not start, and the check fails at its first line.
 
 ## Connecting a machine
 
@@ -66,17 +65,12 @@ of the repository on GitHub:
 | ----------------- | -------- | ---------------------------------------------------------------- |
 | `DEPLOY_SSH_KEY`  | secret   | the deploy key's private half; it exists nowhere else afterwards |
 | `DEPLOY_HOST_KEY` | secret   | the machine's host key, read on the machine itself               |
-| `ACCESS_CODE`     | secret   | 32 random characters                                             |
 | `DEPLOY_HOST`     | variable | the machine's address                                            |
 | `DEMO_HOST`       | variable | the public host name                                             |
 
-The last lines it prints are the reviewers' link, `https://<host>/#code=<code>`. The code is
-shown only there: keep the link. To change the code, set the secret again and deploy:
-
-```sh
-code="$(openssl rand -hex 16)"; printf '%s' "$code" | gh secret set ACCESS_CODE --env demo
-echo "https://<host>/#code=$code"
-```
+The last lines it prints are the demo's address, `https://<host>/`. The demo is open to everyone
+who has it. The limits on calls and the daily token budget bound what strangers can use; to stop
+calls on the server's key at once, set `DAILY_TOKEN_BUDGET` to `0` and deploy.
 
 Optional settings, set by hand:
 
@@ -87,8 +81,8 @@ gh variable set DAILY_TOKEN_BUDGET --env demo --body 2000000
 ```
 
 Without the key the server still starts, and every call needs the visitor's own key, entered on the
-page. Make the key for this demo alone and give it a spending limit at the provider: everyone who has the
-reviewers' link talks on it. A secret reaches the server with the next deploy: a push to `main`, or
+page. Make the key for this demo alone and give it a spending limit at the provider: everyone who opens
+the demo talks on it. A secret reaches the server with the next deploy: a push to `main`, or
 `gh workflow run deploy.yml`. On Gemini's free tier Google may read what is sent, and its terms ask
 for a paid key when people in the EEA, Switzerland or the UK use the demo.
 
@@ -110,14 +104,14 @@ the `.env` and start the containers.
 This narrows what the key does by accident; it does not contain a stolen one. A deploy brings its
 own `compose.yaml`, so whoever holds the key can start a container that mounts the machine's
 disk, and is root from there. Treat the key as root's. If it leaks, a new key is not enough:
-rebuild the machine, connect it again, and replace the access code and the API keys.
+rebuild the machine, connect it again, and replace the API keys.
 
 The workflow accepts the machine only by the host key in `DEPLOY_HOST_KEY`. If the machine is
 replaced, run `connect-github.sh` for the new one; it replaces every value.
 
 A push does not update `remote-deploy.sh` on the machine: that copy belongs to root, and only
 `setup-machine.sh` installs it. After a change to that file, run `connect-github.sh` again before the next
-deploy. It also makes a new access code, so the reviewers' link changes.
+deploy.
 
 ## Deploying
 

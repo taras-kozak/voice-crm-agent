@@ -10,7 +10,7 @@ import { serveStatic } from "./static.ts";
 
 /**
  * Connections open at the same time, web pages and calls together. A connection costs memory
- * before it has shown an access code; past this many, new ones are dropped.
+ * before it has started a call; past this many, new ones are dropped.
  */
 const MAX_CONNECTIONS = 500;
 

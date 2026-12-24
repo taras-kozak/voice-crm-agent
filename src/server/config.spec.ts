@@ -49,16 +49,12 @@ describe("loadConfig", () => {
     expect(config.videoUrl).toBeUndefined();
   });
 
-  it.each(["127.0.0.1", "localhost", "::1"])("runs on loopback host %s without a code", (host) => {
-    expect(refused({ HOST: host })).toEqual([]);
-  });
+  it("opens to the network without an access code", () => {
+    const config = loadConfig({ HOST: "0.0.0.0" });
 
-  it.each(["0.0.0.0", "::", "[::1]", "192.168.1.10"])(
-    "refuses network host %s without an access code, naming the variable to set",
-    (host) => {
-      expect(refused({ HOST: host })).toEqual(["ACCESS_CODE"]);
-    },
-  );
+    expect(config.host).toBe("0.0.0.0");
+    expect(config.accessCode).toBeUndefined();
+  });
 
   it("refuses an access code shorter than 20 characters, on any host", () => {
     const short = "x".repeat(19);
