@@ -87,7 +87,7 @@ TRANSCRIBE_MODEL=google/gemini-transcribe-1  or "off": the browser's words are u
 GEMINI_API_KEY=  OPENAI_API_KEY=  ANTHROPIC_API_KEY=
 ```
 
-The server checks the names when it starts: an unknown company, or an old `GEMINI_MODEL`, stops the start with the fix in the message. A deploy with a typing error therefore fails its health check instead of failing every call.
+The server checks the names when it starts: an unknown company, or an old `GEMINI_MODEL`, stops the start with the fix in the message. A deploy with such a setting therefore stops before the running server is replaced. Whether the company has the model is not checked, neither at the start nor by the health check: with a mistyped model name the deploy succeeds and the agent cannot answer, so a change of the model ends with a test call.
 
 The second request after 2 seconds goes out at "none" and "minimal" only, as now: above that the silence is the model thinking.
 

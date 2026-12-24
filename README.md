@@ -12,7 +12,7 @@ One workflow, end to end: **create a contact**.
 
 ### The hosted demo
 
-The link comes with the submission. It is open to everyone: no code and no account. At most two
+**<https://132-145-43-232.sslip.io/>** is open to everyone: no code and no account. At most two
 calls run at once; when the page says the demo is busy, try again a few minutes later.
 
 1. Open the link in **Chrome or Edge**. Other browsers may have no speech recognition, or one this
