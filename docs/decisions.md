@@ -273,6 +273,9 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   similar contact" from the agent's own wording, so a changed sentence would have broken it without a trace.
   Rejected: a message type for each event, since the line and the change could then be sent one without the other.
   [Plan][message-fields]
+- **The save check is one class that follows the call.** It was spread over a function, a flag in the agent and a record
+  that the agent filled in from seven places. Rejected: splitting the class of the agent too, since its parts
+  share the phase of the call. [Plan][save-gate-class]
 - **Integration tests first.** A test drives the server and the page as their users do, and only what lies outside
   the process is faked. Rejected: a unit test for each module with its neighbours mocked; those break on every
   refactoring and pass while the modules disagree. [Testing][testing], [Plan][main]
@@ -376,6 +379,7 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [model-settings]: ../openspec/changes/archive/2026-12-24-switchable-model-settings/design.md
 [frozen-browser]: ../openspec/changes/archive/2026-12-24-replace-frozen-browser/proposal.md
 [keep-up]: ../openspec/changes/archive/2026-12-24-keep-the-demo-up/proposal.md
+[save-gate-class]: ../openspec/changes/archive/2026-12-24-one-save-gate/proposal.md
 [message-fields]: ../openspec/changes/archive/2026-12-24-say-what-changed/proposal.md
 [shared-folder]: ../openspec/changes/archive/2026-12-24-share-one-folder/proposal.md
 [one-call]: one-call.md

@@ -111,11 +111,13 @@ next.
    not read again. A user who has seen the form can also ask for the save without this.
 2. The user answers: [part 3](#3-the-user-speaks) and [part 4](#4-the-agent-asks-the-model). Whether the answer
    means yes is for the model to say.
-3. The model calls `save_contact`. `save` in `agent.ts` checks the facts before it clicks. `checkSave` in
-   [save-gate.ts](../src/server/agent/save-gate.ts) asks: did the user speak after they saw the form as it is
-   now, are these their latest words, and are they more than a piece of what the agent has just said? The last
-   question is skipped when the page knows they were no echo. `save` adds two rules of its own: one "yes" allows
-   one try, and after a save that was never confirmed there is no second try.
+3. The model calls `save_contact`. `save` in `agent.ts` asks `check` in
+   [save-gate.ts](../src/server/agent/save-gate.ts) before it clicks. `SaveGate` follows the whole call: the
+   agent tells it what was said and when the form changed. `check` then asks: did the user speak after they
+   saw the form as it is now, are these their latest words, are they more than a piece of what the agent has
+   just said, and were they not used for a try before, nor followed by an interruption? The question about the
+   agent's words is skipped when the page knows they were no echo. `save` adds one rule of its own: after a
+   save that was never confirmed there is no second try.
 4. `save` in `crm/driver.ts` clicks Save, reads the stored record back and compares it with the form.
 5. Only then does the agent say that the contact is saved. When the CRM already has a similar contact, nothing
    is saved yet: `askAboutSimilar` in `agent.ts` tells the user and asks what to do. That sentence is marked
@@ -125,10 +127,10 @@ next.
 
 It can happen in parts 4 to 7. The user speaks (`bargeIn` in `voice-input.ts` notices it), types, or presses
 Interrupt or Escape. While the agent speaks, `interrupt` in the page's `main.ts` stops the voice at once and
-tells the server how much of the sentence was heard. `interrupt` in `agent.ts` then drops the reply, or stops the
-action at its next safe point. While the agent is silent, the user's new words do the same when they arrive
-(`userText` in `agent.ts`). The next request to the model says what the user heard (`interruptionNote`). A save
-that was already clicked is not stopped.
+tells the server how much of the sentence was heard. `interrupt` in `agent.ts` then drops the reply, or stops
+the action at its next safe point. While the agent is silent, the user's new words do the same when they
+arrive (`userText` in `agent.ts`). The next request to the model says what the user heard (`interruptionNote`
+in `agent/notes.ts`). A save that was already clicked is not stopped.
 
 ## The connection breaks
 
@@ -153,6 +155,7 @@ opened, and frees its place for the next call.
 | What is the agent told to do?                                             | [src/server/agent/prompt.ts](../src/server/agent/prompt.ts)                                          |
 | Which actions can it take?                                                | [src/server/agent/tools.ts](../src/server/agent/tools.ts)                                            |
 | When may it save?                                                         | [save-gate.ts](../src/server/agent/save-gate.ts), `save` in [agent.ts](../src/server/agent/agent.ts) |
+| What else is the model told during a call?                                | [src/server/agent/notes.ts](../src/server/agent/notes.ts)                                            |
 | Why did it take the agent's voice for the user's, or the other way round? | [src/client/echo-guard.ts](../src/client/echo-guard.ts)                                              |
 | How does it find a field on the CRM's page?                               | [src/server/crm/driver.ts](../src/server/crm/driver.ts)                                              |
 | How many calls, how long, how much?                                       | [src/server/limits.ts](../src/server/limits.ts), [src/server/config.ts](../src/server/config.ts)     |
