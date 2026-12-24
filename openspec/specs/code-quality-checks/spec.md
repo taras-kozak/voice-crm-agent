@@ -86,5 +86,5 @@ What both the page and the server need SHALL be in `src/shared/`. `pnpm lint` SH
 
 #### Scenario: The page takes a value from the protocol
 
-- **WHEN** a file of the page has `import { MAX_USER_TEXT } from "../shared/protocol.ts"`
+- **WHEN** a file of the page has `import { MAX_FRAME_BYTES } from "../shared/protocol.ts"`
 - **THEN** `pnpm lint` fails, while `import type { ServerMessage }` from the same file passes

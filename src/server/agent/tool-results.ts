@@ -1,6 +1,7 @@
 // What the model is told after each action. The first line is written here and says what
 // happened; every value read from the CRM follows inside a data block.
-import { FILLED_ACTION, SAVE_QUESTION } from "../../shared/agent-wording.ts";
+import { SAVE_QUESTION } from "../../shared/agent-wording.ts";
+import type { FormState } from "../../shared/protocol.ts";
 import type {
   AccountOutcome,
   ActionFailure,
@@ -19,6 +20,8 @@ export interface ToolOutcome {
   isPartial?: boolean;
   /** A short line for the transcript, when the action changed something worth showing. */
   action?: string;
+  /** The form on the screen after that action, when the action tells. */
+  form?: FormState;
 }
 
 export const NOT_EXECUTED = "Not executed: the user interrupted.";
@@ -89,7 +92,8 @@ export function describeFill(outcome: Extract<FillResult, { ok: true }>): ToolOu
   parts.push("The form now holds:");
   return {
     text: withData(parts.join(" "), { form: filledOf(outcome.form), notFilled: outcome.notFilled }),
-    action: filled.length > 0 ? `${FILLED_ACTION} ${fieldNames(filled)}` : undefined,
+    action: filled.length > 0 ? `Filled ${fieldNames(filled)}` : undefined,
+    form: "open",
     isPartial: skipped.length > 0,
   };
 }
@@ -99,6 +103,7 @@ export function describeAccount(outcome: AccountOutcome): ToolOutcome {
     return {
       text: withData("Linked one account:", { linked: outcome.linked, accounts: outcome.accounts }),
       action: `Linked the account ${outcome.linked}`,
+      form: "open",
     };
   }
   // The driver leaves an account linked before in place, so the result names what is linked now.

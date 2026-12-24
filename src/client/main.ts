@@ -1,7 +1,6 @@
 // The call page: one screen with the CRM view, the transcript and the controls.
-import { isFormOpenAfter, isSimilarWarning, OPENED_FORM_ACTION } from "../shared/agent-wording.ts";
 import type { ClientMessage, EndReason, ServerMessage } from "../shared/protocol.ts";
-import { isWellFormedKey } from "../shared/start-call-limits.ts";
+import { isWellFormedKey } from "../shared/message-limits.ts";
 import { takeAccessCode } from "./access.ts";
 import { BrowserSpeaker } from "./browser-speaker.ts";
 import { CallConnection } from "./connection.ts";
@@ -374,16 +373,15 @@ function onServerMessage(message: ServerMessage): void {
       transcription?.answered(message.id, message.text);
       break;
     case "say":
-      if (isSimilarWarning(message.text)) {
-        voice.similarKnown(true);
+      if (message.about === "similar_contact") {
+        voice.warnedOfSimilar();
       }
       sayAloud(message.id, message.text);
       break;
     case "action":
       transcript.add("action", message.text);
-      voice.formOpen(isFormOpenAfter(message.text, voice.isFormOpen));
-      if (message.text === OPENED_FORM_ACTION) {
-        voice.similarKnown(false);
+      if (message.form !== undefined) {
+        voice.formIs(message.form);
       }
       break;
     case "call_ended":

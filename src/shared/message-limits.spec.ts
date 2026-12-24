@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isWellFormedKey } from "./start-call-limits.ts";
+import { isWellFormedKey } from "./message-limits.ts";
 
 describe("isWellFormedKey", () => {
   it.each([

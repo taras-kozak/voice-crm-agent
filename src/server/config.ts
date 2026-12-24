@@ -1,7 +1,7 @@
 // Reads and validates the environment. Every setting has a default that suits a local run.
 import { z } from "zod";
 
-import { MAX_ACCESS_CODE_LENGTH } from "../shared/start-call-limits.ts";
+import { MAX_ACCESS_CODE_LENGTH } from "../shared/message-limits.ts";
 import {
   isProviderId,
   PROVIDER_IDS,

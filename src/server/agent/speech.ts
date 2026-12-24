@@ -1,5 +1,6 @@
 // What the agent said and what the page reported back about it. The page speaks each sentence
 // and answers with `speech_done`: spoken to its end, or cut off with the part that was heard.
+import type { SentenceTopic } from "../../shared/protocol.ts";
 
 export interface SpeechEnd {
   complete: boolean;
@@ -21,14 +22,16 @@ export function heardNothingOf({ end }: Sentence): boolean {
 
 type WaitOutcome = "ended" | "timeout" | "stopped";
 
+type SendSentence = (id: string, text: string, about?: SentenceTopic) => void;
+
 export class SpeechTrack {
-  private readonly send: (id: string, text: string) => void;
+  private readonly send: SendSentence;
   private readonly sentences = new Map<string, Sentence>();
   private readonly waiters = new Map<string, Set<() => void>>();
   private last: Sentence | undefined;
   private count = 0;
 
-  constructor(send: (id: string, text: string) => void) {
+  constructor(send: SendSentence) {
     this.send = send;
   }
 
@@ -38,12 +41,12 @@ export class SpeechTrack {
   }
 
   /** Sends a sentence to the page for speech. */
-  say(text: string): Sentence {
+  say(text: string, about?: SentenceTopic): Sentence {
     this.count += 1;
     const sentence: Sentence = { id: `s${this.count}`, text, end: undefined };
     this.sentences.set(sentence.id, sentence);
     this.last = sentence;
-    this.send(sentence.id, text);
+    this.send(sentence.id, text, about);
     return sentence;
   }
 

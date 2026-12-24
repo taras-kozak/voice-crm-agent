@@ -94,6 +94,10 @@ The agent now waits for the user: back to [part 3](#3-the-user-speaks).
    Not when the last action left the user a question to answer (a read-back, or a similar contact): then their
    answer starts the next request.
 
+Each finished action also goes to the page as an `action` message: a line for the transcript, and in `form`
+whether a form is open now. The page needs this to know whether a save can follow the user's words (`formIs` in
+`voice-input.ts`).
+
 Meanwhile the page shows the CRM's screen: `startScreencast` in `screencast.ts` sends pictures of it, and `show`
 in `frame-view.ts` displays them. On a slow connection some pictures are skipped, and the newest one is sent
 next.
@@ -113,7 +117,8 @@ next.
    one try, and after a save that was never confirmed there is no second try.
 4. `save` in `crm/driver.ts` clicks Save, reads the stored record back and compares it with the form.
 5. Only then does the agent say that the contact is saved. When the CRM already has a similar contact, nothing
-   is saved yet: `askAboutSimilar` in `agent.ts` tells the user and asks what to do.
+   is saved yet: `askAboutSimilar` in `agent.ts` tells the user and asks what to do. That sentence is marked
+   `about: "similar_contact"`, so the page knows that "a new one" now means yes.
 
 ## The user interrupts
 

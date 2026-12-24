@@ -4,11 +4,10 @@
 // The page takes only types from here, so that the schemas and zod stay out of its bundle.
 import { z } from "zod";
 
-import { MAX_ACCESS_CODE_LENGTH, VISITOR_KEY_RULE } from "./start-call-limits.ts";
+import { MAX_ACCESS_CODE_LENGTH, MAX_USER_TEXT, VISITOR_KEY_RULE } from "./message-limits.ts";
 
 /** A WebSocket frame from the page may not be larger than this many bytes. */
 export const MAX_FRAME_BYTES = 16 * 1024;
-export const MAX_USER_TEXT = 1000;
 
 const spokenText = z.string().max(4000);
 
@@ -74,6 +73,15 @@ export type EndReason =
   | "crm_unreachable"
   | "error";
 
+/**
+ * The form on the screen after an action: `new` was just opened and is another contact's, `open` was
+ * changed, `closed` is gone. An action that tells nothing about it has no such field.
+ */
+export type FormState = "new" | "open" | "closed";
+
+/** What a sentence is about, when the page has to know. */
+export type SentenceTopic = "similar_contact";
+
 export type ServerMessage =
   /**
    * The call passed the checks; the CRM is still opening and nothing is routed yet. `resume` is the
@@ -104,9 +112,9 @@ export type ServerMessage =
   | { type: "key_rejected" }
   | { type: "budget_spent"; videoUrl?: string }
   /** A sentence to speak. The page answers with `speech_done` for the same id. */
-  | { type: "say"; id: string; text: string }
+  | { type: "say"; id: string; text: string; about?: SentenceTopic }
   /** A short line for the transcript about what the agent did on screen. */
-  | { type: "action"; text: string }
+  | { type: "action"; text: string; form?: FormState }
   /** The agent takes no more text or interrupts; it may still say goodbye before `call_ended`. */
   | { type: "call_ending" }
   | { type: "call_ended"; reason: EndReason }

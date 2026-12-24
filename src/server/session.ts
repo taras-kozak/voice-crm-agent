@@ -527,11 +527,11 @@ export class CallSession {
       key,
       onVisitorKey,
       port: {
-        say: (id, text) => {
-          this.send({ type: "say", id, text });
+        say: (id, text, about) => {
+          this.send({ type: "say", id, text, about });
         },
-        action: (text) => {
-          this.send({ type: "action", text });
+        action: (text, form) => {
+          this.send({ type: "action", text, form });
         },
       },
       requestEnd: (reason) => {
