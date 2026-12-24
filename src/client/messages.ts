@@ -1,5 +1,5 @@
 // What the page tells the user about the server's answers, in plain words.
-import type { EndReason, ServerMessage } from "../server/protocol.ts";
+import type { EndReason, ServerMessage } from "../shared/protocol.ts";
 
 type Refusal = Extract<
   ServerMessage["type"],

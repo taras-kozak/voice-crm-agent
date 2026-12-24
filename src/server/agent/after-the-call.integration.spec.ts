@@ -2,6 +2,7 @@
 // the page returned, and a save that was clicked before the call was over.
 import { afterEach, describe, expect, it } from "vitest";
 
+import { SAVE_QUESTION } from "../../shared/agent-wording.ts";
 import {
   hold,
   inTime,
@@ -11,7 +12,6 @@ import {
   type TestServerOptions,
 } from "../testing/harness.ts";
 import { calls, HeldReply, replies, ScriptedModel, toolUse } from "../testing/scripted-model.ts";
-import { SAVE_QUESTION } from "./read-back.ts";
 
 const SAY = "I'm doing that now.";
 const ANNA = { firstName: "Anna", lastName: "Testenko" };

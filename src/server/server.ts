@@ -4,9 +4,9 @@ import type { Duplex } from "node:stream";
 
 import { WebSocketServer } from "ws";
 
+import { MAX_FRAME_BYTES } from "../shared/protocol.ts";
 import { callerAddress } from "./address.ts";
 import { AddressConnections } from "./limits.ts";
-import { MAX_FRAME_BYTES } from "./protocol.ts";
 import { CallSession, type KeptCalls, type SessionDeps } from "./session.ts";
 import { serveStatic } from "./static.ts";
 

@@ -2,8 +2,9 @@ import type { Page } from "playwright";
 import { describe, expect, it } from "vitest";
 
 import { pageLocators as ids } from "../client/locators.ts";
-import { OPENED_FORM_ACTION, similarSentence } from "../server/agent/read-back.ts";
+import { similarSentence } from "../server/agent/read-back.ts";
 import { hold, until } from "../server/testing/harness.ts";
+import { OPENED_FORM_ACTION } from "../shared/agent-wording.ts";
 import {
   MISHEARD,
   RECORDED,

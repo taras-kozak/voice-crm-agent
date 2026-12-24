@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { MAX_FRAME_BYTES } from "../server/protocol.ts";
-import { MAX_SAMPLES_PER_MESSAGE, TRANSCRIPTION_TIMEOUT_MS } from "../server/speech-audio.ts";
+import { MAX_FRAME_BYTES } from "../shared/protocol.ts";
+import { MAX_SAMPLES_PER_MESSAGE, TRANSCRIPTION_TIMEOUT_MS } from "../shared/speech-audio.ts";
 import type { Recorder } from "./recorder.ts";
 import { canRecord } from "./recorder.ts";
 import { Transcription } from "./transcription.ts";

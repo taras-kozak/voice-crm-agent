@@ -1,7 +1,7 @@
 // Asks the server for the text of an utterance. Answers with nothing when there is no recording,
 // or when the server has none or takes too long: the browser's own text is used then.
-import type { ClientMessage } from "../server/protocol.ts";
-import { MAX_SAMPLES_PER_MESSAGE, TRANSCRIPTION_TIMEOUT_MS } from "../server/speech-audio.ts";
+import type { ClientMessage } from "../shared/protocol.ts";
+import { MAX_SAMPLES_PER_MESSAGE, TRANSCRIPTION_TIMEOUT_MS } from "../shared/speech-audio.ts";
 import type { Recorder } from "./recorder.ts";
 
 /** Longer than the server's own limit, so its answer has time to arrive. */

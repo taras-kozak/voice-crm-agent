@@ -3,7 +3,7 @@
 import { WebSocket } from "ws";
 
 import { messageText } from "../../src/server/message-text.ts";
-import type { ClientMessage, ServerMessage } from "../../src/server/protocol.ts";
+import type { ClientMessage, ServerMessage } from "../../src/shared/protocol.ts";
 
 const OPEN_TIMEOUT_MS = 90_000;
 const CLOSE_TIMEOUT_MS = 20_000;

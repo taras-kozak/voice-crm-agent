@@ -2,8 +2,7 @@
 // for the save with `save_contact`. This check looks at no meaning: it holds what the model cannot
 // know, or could get wrong without noticing. The user has seen the form as it is now, spoke after
 // that, and it was the user who spoke.
-
-import { SAVE_QUESTION } from "./read-back.ts";
+import { SAVE_QUESTION } from "../../shared/agent-wording.ts";
 
 export interface SaveGateState {
   /** Grows with every change to the form. */

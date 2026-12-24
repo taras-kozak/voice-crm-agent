@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ClientMessage } from "../server/protocol.ts";
+import type { ClientMessage } from "../shared/protocol.ts";
 import type { Speaker } from "./speaker.ts";
 import type { Transcript, TranscriptLine } from "./transcript.ts";
 import { VoiceInput } from "./voice-input.ts";

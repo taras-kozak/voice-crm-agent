@@ -1,5 +1,6 @@
 // The sentence the user hears before a save. It is built here from the values the driver read
 // from the form, so the user confirms what the form holds and not what the model remembers.
+import { SIMILAR_OPENING } from "../../shared/agent-wording.ts";
 import {
   CONTACT_FIELDS,
   type ContactField,
@@ -29,26 +30,6 @@ function spoken(value: string): string {
 /** One spoken item. A value that closes a sentence itself gets no second full stop. */
 function item(label: string, value: string): string {
   return `${label}: ${value}${/[.!?…]$/u.test(value) ? "" : "."}`;
-}
-
-/**
- * Asked by the server after every read-back, so a bare "yes" has one question to answer. The
- * microphone may return the end of it as the user's words, and the Save check knows it by its text.
- */
-export const SAVE_QUESTION = "Shall I create this contact?";
-
-/** The `action` that tells the page the contact is stored: a permission to save is used up then. */
-export const SAVED_ACTION = "Saved the contact";
-export const OPENED_FORM_ACTION = "Opened a new contact form";
-export const CLOSED_FORM_ACTION = "Closed the form without saving";
-export const FILLED_ACTION = "Filled";
-
-/** Whether the page shows a form that can be saved after this `action`. Most change nothing. */
-export function isFormOpenAfter(action: string, isOpen: boolean): boolean {
-  if (action === SAVED_ACTION || action === CLOSED_FORM_ACTION) {
-    return false;
-  }
-  return isOpen || action === OPENED_FORM_ACTION || action.startsWith(`${FILLED_ACTION} `);
 }
 
 export function isEmptyForm(form: ContactSnapshot): boolean {
@@ -87,20 +68,9 @@ export function changesSentence(form: ContactSnapshot, heard: ContactSnapshot): 
 /** The longest name or address of another contact that is said aloud: strangers write them. */
 const MAX_SPOKEN_LENGTH = 60;
 
-const SIMILAR_OPENING = "The CRM already has";
-
-/** Whether this sentence of the agent is the warning about similar contacts. */
-export function isSimilarWarning(sentence: string): boolean {
-  return ["a", "one more"].some((which) =>
-    ["similar contact", "contact named "].some((what) =>
-      sentence.startsWith(`${SIMILAR_OPENING} ${which} ${what}`),
-    ),
-  );
-}
-
 /**
- * The beginning of that sentence. `knowsOthers`: the user was told of another one before, often with
- * the same name.
+ * The beginning of the warning about similar contacts. `knowsOthers`: the user was told of another
+ * one before, often with the same name.
  */
 function similarName(existing: readonly ContactSummary[], knowsOthers: boolean): string {
   const name = cutText(spoken(existing[0]?.name ?? ""), MAX_SPOKEN_LENGTH);

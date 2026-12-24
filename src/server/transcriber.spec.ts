@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { MAX_UTTERANCE_MS, SAMPLE_RATE } from "../shared/speech-audio.ts";
 import { DailyBudget } from "./limits.ts";
 import { ModelApiError } from "./model-api.ts";
-import { MAX_UTTERANCE_MS, SAMPLE_RATE } from "./speech-audio.ts";
 import { Transcriber, type Transcribe } from "./transcriber.ts";
 
 const TEXT = "Create a contact.";

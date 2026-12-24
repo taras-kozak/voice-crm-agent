@@ -1,7 +1,7 @@
 // Opens the microphone with the computer's own sound taken out of it, and keeps the last seconds,
 // so an utterance can be cut out once the browser's recognizer has noticed it. Nothing leaves the
 // page from here.
-import { MAX_UTTERANCE_MS, SAMPLE_RATE } from "../server/speech-audio.ts";
+import { MAX_UTTERANCE_MS, SAMPLE_RATE } from "../shared/speech-audio.ts";
 
 const TAP_ADDRESS = "/build/audio-tap.js";
 

@@ -8,6 +8,8 @@ import path from "node:path";
 
 import { WebSocket, type ClientOptions as SocketOptions } from "ws";
 
+import type { ClientMessage, EndReason, ServerMessage } from "../../shared/protocol.ts";
+import { isCounted } from "../../shared/resume.ts";
 import { createContactAgent, type AgentTiming } from "../agent/agent.ts";
 import type { Model } from "../agent/model.ts";
 import type { AgentContext, CallAgent, CreateAgent } from "../call-agent.ts";
@@ -18,8 +20,6 @@ import { chosenModels } from "../llm/providers.ts";
 import type { Logger } from "../log.ts";
 import { messageText } from "../message-text.ts";
 import type { CheckKey, KeyCheck } from "../model-api.ts";
-import type { ClientMessage, EndReason, ServerMessage } from "../protocol.ts";
-import { isCounted } from "../resume.ts";
 import { FrameGate, type SendFrame } from "../screencast.ts";
 import { createCallServer } from "../server.ts";
 import type { Transcribe } from "../transcriber.ts";

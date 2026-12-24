@@ -1,6 +1,7 @@
 // Reads and validates the environment. Every setting has a default that suits a local run.
 import { z } from "zod";
 
+import { MAX_ACCESS_CODE_LENGTH } from "../shared/start-call-limits.ts";
 import {
   isProviderId,
   PROVIDER_IDS,
@@ -10,7 +11,6 @@ import {
   type ProviderId,
   type Reasoning,
 } from "./llm/providers.ts";
-import { MAX_ACCESS_CODE_LENGTH } from "./start-call-limits.ts";
 
 const MIN_ACCESS_CODE_LENGTH = 20;
 // The code travels in a link (`#code=<code>`), so it keeps to characters a link carries as is.

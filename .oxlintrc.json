@@ -30,6 +30,60 @@
       "rules": {
         "import/no-default-export": "off"
       }
+    },
+    {
+      "files": ["src/client/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/server/**"],
+                "message": "The page does not use the server's code. What both need is in src/shared/."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/server/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/client/**"],
+                "message": "Only the page uses the page's code. What both need is in src/shared/."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/shared/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/server/**", "**/client/**"],
+                "message": "The page and the server both use src/shared/, so it depends on neither."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/client/**/*.spec.ts"],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
     }
   ]
 }

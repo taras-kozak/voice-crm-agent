@@ -1,6 +1,7 @@
 // Every message that crosses the call's WebSocket, in both directions. Messages from the page
 // are parsed with these schemas before anything else looks at them. Binary messages are not
 // listed here: screen frames to the page, and the user's speech from it (`speech-audio.ts`).
+// The page takes only types from here, so that the schemas and zod stay out of its bundle.
 import { z } from "zod";
 
 import { MAX_ACCESS_CODE_LENGTH, VISITOR_KEY_RULE } from "./start-call-limits.ts";

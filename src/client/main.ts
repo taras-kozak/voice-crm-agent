@@ -1,11 +1,7 @@
 // The call page: one screen with the CRM view, the transcript and the controls.
-import {
-  isFormOpenAfter,
-  isSimilarWarning,
-  OPENED_FORM_ACTION,
-} from "../server/agent/read-back.ts";
-import type { ClientMessage, EndReason, ServerMessage } from "../server/protocol.ts";
-import { isWellFormedKey } from "../server/start-call-limits.ts";
+import { isFormOpenAfter, isSimilarWarning, OPENED_FORM_ACTION } from "../shared/agent-wording.ts";
+import type { ClientMessage, EndReason, ServerMessage } from "../shared/protocol.ts";
+import { isWellFormedKey } from "../shared/start-call-limits.ts";
 import { takeAccessCode } from "./access.ts";
 import { BrowserSpeaker } from "./browser-speaker.ts";
 import { CallConnection } from "./connection.ts";

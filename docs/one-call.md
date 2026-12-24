@@ -8,10 +8,10 @@ The CRM is EspoCRM, a customer database with a web page. The server opens that p
 (Chromium), and the user watches pictures of it. "Echo" is the agent's own voice, picked up by the user's
 microphone.
 
-Two programs talk over one WebSocket: the page (`src/client/`) and the server (`src/server/`). All text
-messages between them are listed in [protocol.ts](../src/server/protocol.ts): read it first to see what each
-side can say. Pictures of the screen and the recording of the user's speech travel over the same WebSocket as
-binary data.
+Two programs talk over one WebSocket: the page (`src/client/`) and the server (`src/server/`). What both need
+is in `src/shared/`. All text messages between them are listed in [protocol.ts](../src/shared/protocol.ts):
+read it first to see what each side can say. Pictures of the screen and the recording of the user's speech
+travel over the same WebSocket as binary data.
 
 ```
 page                              server                              outside
@@ -101,9 +101,9 @@ next.
 ## 7. The contact is saved
 
 1. The model calls `read_back`. `readBack` in `agent.ts` reads the form in the CRM, says its values and asks
-   "Shall I create this contact?" (`agent/read-back.ts` holds the sentences). After a correction it says only what
-   changed, and a form the user already knows is not read again. A user who has seen the form can also ask for
-   the save without this.
+   "Shall I create this contact?" (the question is in `src/shared/agent-wording.ts`, the other sentences in
+   `agent/read-back.ts`). After a correction it says only what changed, and a form the user already knows is
+   not read again. A user who has seen the form can also ask for the save without this.
 2. The user answers: [part 3](#3-the-user-speaks) and [part 4](#4-the-agent-asks-the-model). Whether the answer
    means yes is for the model to say.
 3. The model calls `save_contact`. `save` in `agent.ts` checks the facts before it clicks. `checkSave` in
@@ -129,7 +129,7 @@ that was already clicked is not stopped.
 `tryToReturn` in `connection.ts` opens a new one and asks for the same call. The server keeps the call for 30
 seconds (`onClose` in `session.ts`). The new connection first gets a session of its own; `handOver` passes the
 connection to the old session, and `resume` goes on with the call. What both sides have to agree on is in
-[resume.ts](../src/server/resume.ts).
+[resume.ts](../src/shared/resume.ts).
 
 ## The call ends
 
@@ -143,7 +143,7 @@ opened, and frees its place for the next call.
 
 | Question                                                                  | File                                                                                                 |
 | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Which messages are there?                                                 | [src/server/protocol.ts](../src/server/protocol.ts)                                                  |
+| Which messages are there?                                                 | [src/shared/protocol.ts](../src/shared/protocol.ts)                                                  |
 | What is the agent told to do?                                             | [src/server/agent/prompt.ts](../src/server/agent/prompt.ts)                                          |
 | Which actions can it take?                                                | [src/server/agent/tools.ts](../src/server/agent/tools.ts)                                            |
 | When may it save?                                                         | [save-gate.ts](../src/server/agent/save-gate.ts), `save` in [agent.ts](../src/server/agent/agent.ts) |

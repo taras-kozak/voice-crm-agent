@@ -5,6 +5,13 @@
 // note in the next user message says what they heard instead.
 import { setTimeout as sleep } from "node:timers/promises";
 
+import {
+  CLOSED_FORM_ACTION,
+  OPENED_FORM_ACTION,
+  SAVE_QUESTION,
+  SAVED_ACTION,
+} from "../../shared/agent-wording.ts";
+import type { EndReason } from "../../shared/protocol.ts";
 import type { AgentContext, CallAgent, CreateAgent } from "../call-agent.ts";
 import type { Config } from "../config.ts";
 import type { ContactSnapshot, ContactSummary, SaveOutcome } from "../crm/types.ts";
@@ -12,7 +19,6 @@ import type { DailyBudget } from "../limits.ts";
 import type { Logger } from "../log.ts";
 import { PROVIDERS } from "../llm/providers.ts";
 import { describeApiError, ModelApiError } from "../model-api.ts";
-import type { EndReason } from "../protocol.ts";
 import { crmDataBlock } from "./crm-text.ts";
 import { unheardDetails } from "./heard-details.ts";
 import type {
@@ -25,13 +31,9 @@ import type {
 } from "./model.ts";
 import {
   changesSentence,
-  CLOSED_FORM_ACTION,
   contactName,
   isEmptyForm,
-  OPENED_FORM_ACTION,
   readBackSentence,
-  SAVE_QUESTION,
-  SAVED_ACTION,
   savedRecordSentence,
   similarHeardEnough,
   similarSentence,

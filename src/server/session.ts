@@ -6,6 +6,13 @@ import { randomBytes, randomUUID } from "node:crypto";
 
 import { WebSocket, type RawData } from "ws";
 
+import {
+  parseClientMessage,
+  type ClientMessage,
+  type EndReason,
+  type ServerMessage,
+} from "../shared/protocol.ts";
+import { CUT_CODE, isCounted, RESUME_MS, RETURNING_CODE } from "../shared/resume.ts";
 import type { CallAgent, CreateAgent } from "./call-agent.ts";
 import type { Config } from "./config.ts";
 import type { CrmCall, OpenCrm } from "./crm/call.ts";
@@ -19,13 +26,6 @@ import {
 import type { Logger } from "./log.ts";
 import { messageBytes, messageText } from "./message-text.ts";
 import type { CheckKey } from "./model-api.ts";
-import {
-  parseClientMessage,
-  type ClientMessage,
-  type EndReason,
-  type ServerMessage,
-} from "./protocol.ts";
-import { CUT_CODE, isCounted, RESUME_MS, RETURNING_CODE } from "./resume.ts";
 import type { ScreenStream } from "./screencast.ts";
 import { Transcriber, type Transcribe } from "./transcriber.ts";
 

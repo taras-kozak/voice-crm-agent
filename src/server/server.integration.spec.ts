@@ -4,9 +4,9 @@ import { connect as connectTcp, type Socket } from "node:net";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { MAX_FRAME_BYTES, MAX_USER_TEXT, type ClientMessage } from "../shared/protocol.ts";
 import type { CreateAgent } from "./call-agent.ts";
 import { AddressCalls } from "./limits.ts";
-import { MAX_FRAME_BYTES, MAX_USER_TEXT, type ClientMessage } from "./protocol.ts";
 import {
   SERVER_KEY,
   GOODBYE_ID,

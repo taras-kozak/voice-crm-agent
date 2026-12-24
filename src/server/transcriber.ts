@@ -1,10 +1,10 @@
 // The user's speech on its way to the transcription model. The page streams an utterance as
 // binary messages and then asks for its text; the page keeps the browser's own version, so
 // whatever goes wrong here is answered without a text and the call goes on.
+import { MAX_UTTERANCE_MS, SAMPLE_RATE, TRANSCRIPTION_TIMEOUT_MS } from "../shared/speech-audio.ts";
 import type { DailyBudget } from "./limits.ts";
 import type { Logger } from "./log.ts";
 import { describeApiError, ModelApiError } from "./model-api.ts";
-import { MAX_UTTERANCE_MS, SAMPLE_RATE, TRANSCRIPTION_TIMEOUT_MS } from "./speech-audio.ts";
 
 const BYTES_PER_SECOND = SAMPLE_RATE * 2;
 /** A piece of slack: the page cuts at whole pieces. A longer utterance is dropped. */
