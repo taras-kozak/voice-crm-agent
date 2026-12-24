@@ -16,17 +16,12 @@ A `commit-msg` hook SHALL check every commit message with commitlint and `@commi
 
 ### Requirement: Pre-push runs the local checks
 
-A `pre-push` hook SHALL run, in order: `pnpm format:check`, `pnpm lint`, `pnpm deps:check`, `pnpm typecheck`, `pnpm test`, then `pnpm audit --audit-level high`. Any check except the audit SHALL block the push when it fails; the audit SHALL only report.
+A `pre-push` hook SHALL run, in order: `pnpm format:check`, `pnpm lint`, `pnpm deps:check`, `pnpm typecheck`, then `pnpm test`. Any of them SHALL block the push when it fails.
 
 #### Scenario: A type error blocks the push
 
 - **WHEN** a contributor pushes a branch with a type error
 - **THEN** the push is aborted and the typecheck output is shown
-
-#### Scenario: An audit finding does not block the push
-
-- **WHEN** `pnpm audit` reports a high advisory and every other check passes
-- **THEN** the advisory is printed and the push goes through
 
 ### Requirement: Hooks install only for local development
 

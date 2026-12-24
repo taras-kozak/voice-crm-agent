@@ -6,9 +6,9 @@ Groups 1 and 2 (supply-chain policy and code quality checks) are done and archiv
 
 - [ ] 3.1 Add husky 9.1.7 and `.husky/install.mjs`, wired through the `prepare` script, skipped when `CI=true` or `NODE_ENV=production`
 - [ ] 3.2 Add `@commitlint/cli` and `@commitlint/config-conventional` 20.5.3, `commitlint.config.js` and the `commit-msg` hook
-- [ ] 3.3 Add the `pre-push` hook: format check, lint, deps check, typecheck, test, then informational `pnpm audit --audit-level high`
+- [ ] 3.3 Add the `pre-push` hook: format check, lint, deps check, typecheck, test
 - [ ] 3.4 Confirm a bad commit message is rejected and a type error blocks a push
-- [ ] 3.5 Confirm a push goes through when only the audit reports an advisory, and that `NODE_ENV=production pnpm install` does not run husky
+- [ ] 3.5 Confirm that `NODE_ENV=production pnpm install` does not run husky
 
 ## 4. Continuous integration
 

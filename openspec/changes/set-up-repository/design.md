@@ -26,12 +26,12 @@ Done and archived as `2026-12-21-set-up-repository-dependencies-and-checks`: oxf
 
 Versions still to add: husky 9.1.7, `@commitlint/cli` and `@commitlint/config-conventional` 20.5.3. They pass the release-age rule.
 
-### husky hooks, audit informational
+### husky hooks
 
 Purpose: husky installs the Git hooks from `.husky/` on `pnpm install`.
 Alternatives: lefthook or simple-git-hooks. Rejected: no gain over husky for a few hooks. A pre-commit hook with lint-staged is left out to keep commits fast; pre-push and CI cover it.
 
-The commit-msg hook runs commitlint; pre-push runs format check, lint, dependency check, typecheck, tests, then `pnpm audit --audit-level high || true`. The audit only reports: a new advisory can appear without any change in the branch, and the policy forbids silencing it with overrides, so blocking would stall unrelated work. Advisories are fixed in their own pull request.
+The commit-msg hook runs commitlint; pre-push runs format check, lint, dependency check, typecheck and tests. The audit moved to CI in `2026-12-24-audit-dependencies`.
 
 ### commitlint with config-conventional
 
