@@ -11,4 +11,4 @@ Tried on 2026-12-24 with the demo's key and `gemini-3.5-flash-lite`: `streamGene
 ## Risks / Trade-offs
 
 - A visitor with a paid key pays more for those second requests. The README says so.
-- No key with priority was at hand, so whether it is faster is not known.
+- No key with priority was at hand. That it is faster is what Google documents, and we rely on that; the log shows the tier and the time as soon as such a key is used.

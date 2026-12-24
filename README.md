@@ -203,8 +203,8 @@ The reasoning behind each, with the alternatives that were rejected, is in
   Gemini model, stayed under about a second, so the likely cause is load on the model. To see
   whether a pause was Gemini's, look at `ms` in the `model_request` lines of the server's log. The
   second request asks for priority, but on this demo's key Google answered every such request on its
-  standard tier (tried on 2026-12-24), so here it changes nothing. Whether it is faster on a paid key was
-  not tried. Sending the second request to another model was tried and dropped: that model made
+  standard tier (tried on 2026-12-24), so here it changes nothing. That it is faster on a paid key is what
+  [Google documents](https://aistudio.google.com/docs/priority-inference), and we rely on it. Sending the second request to another model was tried and dropped: that model made
   things up. An ordinary paid key lifts the quota, but Google promises no faster replies for it.
 - **Response time is not measured yet.** The target is a first spoken sentence within 2 seconds
   of the user's last word; `pnpm check:agent` measures only the server's part of that, from
