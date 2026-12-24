@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CallSlots, codeMatches, DailyBudget } from "./limits.ts";
+import { AddressCalls, CallSlots, codeMatches, DailyBudget } from "./limits.ts";
 
 describe("codeMatches", () => {
   const code = "0123456789abcdefghij";
@@ -35,6 +35,51 @@ describe("CallSlots", () => {
 
     expect(slots.acquire()).toBeDefined();
     expect(slots.acquire()).toBeUndefined();
+  });
+});
+
+describe("AddressCalls", () => {
+  const address = "198.51.100.7";
+  const minute = 60_000;
+  const hour = 60 * minute;
+
+  it("gives an address half an hour of calls within any hour", () => {
+    let now = 0;
+    const calls = new AddressCalls(undefined, () => now);
+    const startAt = (time: number) => {
+      now = time;
+      return calls.start(address);
+    };
+    const end = startAt(0);
+    now = 30 * minute;
+    if (typeof end === "function") {
+      end();
+    }
+
+    expect(startAt(30 * minute)).toBe("address_time");
+    expect(startAt(hour)).toBe("address_time");
+    expect(startAt(hour + 1)).toBeTypeOf("function");
+  });
+
+  it("counts a short call for more than it took, and forgets it an hour later", () => {
+    let now = 0;
+    const calls = new AddressCalls(undefined, () => now);
+    const shortCall = () => {
+      const end = calls.start(address);
+      if (typeof end === "string") {
+        return end;
+      }
+      end();
+      return "allowed";
+    };
+
+    const first = Array.from({ length: 180 }, shortCall);
+    const oneMore = shortCall();
+    now = hour;
+
+    expect(new Set(first)).toEqual(new Set(["allowed"]));
+    expect(oneMore).toBe("address_time");
+    expect(shortCall()).toBe("allowed");
   });
 });
 

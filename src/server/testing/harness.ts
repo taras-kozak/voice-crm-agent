@@ -212,6 +212,8 @@ export interface TestServerOptions {
   /** The screen stream starts only once this settles. */
   screenStart?: Promise<void>;
   budgetSpent?: boolean;
+  /** The limits per address, for a test that sets their time or their clock. */
+  addressCalls?: AddressCalls;
   startCallTimeoutMs?: number;
   heartbeatMs?: number;
   goodbyeTimeoutMs?: number;
@@ -444,7 +446,7 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     publicDir,
     budget,
     slots: new CallSlots(config.maxConcurrentCalls),
-    addressCalls: new AddressCalls(),
+    addressCalls: options.addressCalls ?? new AddressCalls(),
     startCallTimeoutMs: options.startCallTimeoutMs,
     heartbeatMs: options.heartbeatMs,
     goodbyeTimeoutMs: options.goodbyeTimeoutMs,
