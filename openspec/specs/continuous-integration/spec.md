@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The GitHub Actions workflow that runs the check scripts on every pull request, and its security settings.
+The GitHub Actions workflow that runs the check scripts on every pull request and before every deploy, and its security settings.
 
 ## Requirements
 
@@ -35,6 +35,11 @@ A GitHub Actions workflow SHALL run on every pull request that is not a draft, w
 - **WHEN** a pull request is still a draft
 - **THEN** every job is skipped until it is marked ready for review
 
+#### Scenario: A draft is marked ready
+
+- **WHEN** a draft is marked ready for review and its checks still run
+- **THEN** no skipped check named `checks` stands on its commit, so it cannot be merged yet
+
 ### Requirement: Toolchain in CI matches local development
 
 The workflow SHALL read the Node version from `.nvmrc` and the pnpm version from the `packageManager` field of `package.json`, the same pins used locally, so the supply-chain policy and engine checks behave the same as locally. The workflow SHALL NOT repeat either version.
@@ -51,11 +56,11 @@ The workflow SHALL read the Node version from `.nvmrc` and the pnpm version from
 
 ### Requirement: The workflow runs with least privilege and pinned actions
 
-The workflow SHALL declare `permissions: contents: read` only, SHALL pin every third-party action to a full commit SHA with the version in a comment, SHALL set a job timeout (`timeout-minutes`), and SHALL cancel an older run of the same pull request when a new commit arrives (`cancel-in-progress: true`).
+The workflow SHALL declare `permissions: contents: read` only, SHALL pin every third-party action to a full commit SHA with the version in a comment, SHALL set a job timeout (`timeout-minutes`), and SHALL cancel an older run of the same pull request when a new commit arrives (`cancel-in-progress`). The checks of a deploy SHALL NOT be cancelled by another run.
 
 #### Scenario: The workflow file is inspected
 
-- **WHEN** `.github/workflows/checks.yml` is read
+- **WHEN** `.github/workflows/checks.yml` and the action it uses, `.github/actions/setup/action.yml`, are read
 - **THEN** every `uses:` of a third-party action is a 40-character commit SHA followed by a comment with its version
 
 #### Scenario: A new commit arrives while the checks run

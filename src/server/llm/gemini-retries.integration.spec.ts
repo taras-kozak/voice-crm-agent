@@ -94,7 +94,6 @@ describe("Given an API that refuses a request", () => {
 
   describe("when it stays overloaded for three tries", () => {
     it("then the fourth gets the reply", async () => {
-      const overloaded = { status: 503, type: "UNAVAILABLE" };
       const { url, requests } = await givenApi(overloaded, overloaded, overloaded, {
         chunks: [piece([{ text: "Hi" }], "STOP")],
       });

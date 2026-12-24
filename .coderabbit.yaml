@@ -126,7 +126,7 @@ reviews:
         - REJECT: `overrides` added only to silence an audit finding.
         - FLAG (one PR-level note): a dependency change mixed with feature work. Policy changes, audit fixes and version bumps go in separate PRs.
 
-    - path: ".github/workflows/**"
+    - path: ".github/{workflows,actions}/**"
       instructions: |
         ## CI Review
 

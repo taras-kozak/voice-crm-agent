@@ -30,12 +30,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  checks:
+  # Not named `checks`: skipped on another branch, it would count there as the check a merge needs.
+  verify:
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/checks.yml
 
   deploy:
-    needs: checks
+    needs: verify
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment: demo

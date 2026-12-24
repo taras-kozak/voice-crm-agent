@@ -102,8 +102,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The one check that a merge into `main` waits for, so its name must not change.
+  # The one check that a merge into `main` waits for, so its name must not change. On a draft it has
+  # another name: GitHub counts a skipped check as passed, and this job appears only when the others
+  # end, so a draft marked ready could be merged on the skipped one before its checks have run.
   checks:
+    name: ${{ github.event.pull_request.draft && 'checks (draft)' || 'checks' }}
     needs: [static, test]
     # Also after a failed or cancelled job: a job that is skipped counts as passed.
     if: ${{ always() && !github.event.pull_request.draft }}
