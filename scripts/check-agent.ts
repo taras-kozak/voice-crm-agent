@@ -3,11 +3,10 @@
 // twice, and an account named like an instruction. Prints every turn's timings against the
 // 2-second target and the tokens used. Costs tokens, so it runs by hand only.
 // Usage: pnpm check:agent [--keep]
-import { geminiModel } from "../src/server/agent/gemini-model.ts";
 import { ConfigError, loadConfig } from "../src/server/config.ts";
 import { crmOpener } from "../src/server/crm/call.ts";
 import { EspoDriver } from "../src/server/crm/driver.ts";
-import { geminiKeyCheck } from "../src/server/gemini.ts";
+import { chosenModels } from "../src/server/llm/providers.ts";
 import { runAgentCheck } from "./agent-check/run.ts";
 
 /**
@@ -35,24 +34,28 @@ function stopOnSignal(): AbortSignal {
 
 async function main(): Promise<number> {
   const config = loadConfig(process.env);
-  const key = config.geminiKey;
+  const { agentModel, agentReasoning } = config;
+  const { provider, modelFor } = chosenModels(config);
+  const key = config.modelKeys[agentModel.provider];
   if (key === undefined) {
-    console.error("No Gemini key found. Put GEMINI_API_KEY in .env and run the check again.");
+    console.error(
+      `No ${provider.name} key found. Put ${provider.keyVariable} in .env and run the check again.`,
+    );
     return 1;
   }
-  const checkKey = geminiKeyCheck(() => undefined);
+  const checkKey = provider.checkKey(() => undefined);
   const answer = await checkKey(key, new AbortController().signal);
   if (answer !== "ok") {
     console.error(
       answer === "rejected"
-        ? "Google refused the key in GEMINI_API_KEY. Set a working one and run the check again."
-        : "The Gemini API could not be reached, so the key was not checked. Run the check again " +
+        ? `${provider.name} refused the key in ${provider.keyVariable}. Set a working one and run the check again.`
+        : `${provider.name} could not be reached, so the key was not checked. Run the check again ` +
             "when the network is back.",
     );
     return 1;
   }
   console.log(
-    `Model ${config.geminiModel}, thinking ${config.geminiThinkingLevel}. CRM: ${config.espoUrl}`,
+    `Model ${agentModel.provider}/${agentModel.model}, reasoning ${agentReasoning}. CRM: ${config.espoUrl}`,
   );
   // The browser outlives a signal: the clean-up needs it.
   const crm = crmOpener(config, { closeOnSignals: false });
@@ -71,7 +74,7 @@ async function main(): Promise<number> {
       checkKey,
       openCrm: crm.open,
       inspected: login.call.driver,
-      modelFor: (callKey) => geminiModel(callKey, config),
+      modelFor,
       keep: process.argv.includes("--keep"),
       signal,
       print: (line) => {

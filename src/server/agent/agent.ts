@@ -10,7 +10,8 @@ import type { Config } from "../config.ts";
 import type { ContactSnapshot, ContactSummary, SaveOutcome } from "../crm/types.ts";
 import type { DailyBudget } from "../limits.ts";
 import type { Logger } from "../log.ts";
-import { describeApiError } from "../model-api.ts";
+import { PROVIDERS } from "../llm/providers.ts";
+import { describeApiError, ModelApiError } from "../model-api.ts";
 import type { EndReason } from "../protocol.ts";
 import { crmDataBlock } from "./crm-text.ts";
 import { unheardDetails } from "./heard-details.ts";
@@ -103,8 +104,9 @@ const CANNOT_ANSWER = "Sorry, I can't answer right now. Please try again in a mo
 const QUOTA_SPENT =
   "Sorry, I can't answer: this API key has reached its usage limit. Please try again later, or call with another key.";
 /** The API turned the visitor's key or account down: no credit, a spend limit, a region. */
-const KEY_REFUSED =
-  "Sorry, I can't answer: Google refused the request made with your API key. Please check the key's account, credit and limits, or call with another key.";
+function keyRefused(company: string): string {
+  return `Sorry, I can't answer: ${company} refused the request made with your API key. Please check the key's account, credit and limits, or call with another key.`;
+}
 const COULD_NOT_FINISH = "Sorry, I could not finish that step. Could you say that again?";
 /** For a reply without text: the actions before it may all have worked. */
 const WHAT_NEXT = "What would you like to do next?";
@@ -157,10 +159,6 @@ const LIMIT_SENTENCES: Partial<Record<EndReason, string>> = {
   turns: "This call has reached its limit of steps, so I'm ending it.",
   budget: "Today's budget for this demo is used up, so I'm ending the call.",
 };
-
-const KEY_REFUSED_STATUSES: ReadonlySet<number> = new Set([400, 401, 402, 403]);
-/** Gemini's name for a request it cannot read: our fault, whatever key it came with. */
-const REQUEST_MALFORMED = "INVALID_ARGUMENT";
 
 type Phase = "idle" | "requesting" | "tools" | "speaking" | "ended";
 
@@ -746,22 +744,23 @@ class ContactAgent implements CallAgent {
 
   /** The API failed. The user hears a short sentence; the details stay in the log. */
   private failTurn(error: unknown): void {
-    const described = describeApiError(error);
-    this.deps.log("model_error", { session: this.context.sessionId, ...described });
+    this.deps.log("model_error", { session: this.context.sessionId, ...describeApiError(error) });
     this.phase = "idle";
-    this.say(this.failureSentence(described));
+    this.say(this.failureSentence(error));
     this.logTurn();
   }
 
   /** Trying again in a moment helps with a fault of the API, not with one of the visitor's key. */
-  private failureSentence({ errorType, status }: { errorType: string; status: number }): string {
-    if (!this.context.onVisitorKey || errorType === REQUEST_MALFORMED) {
+  private failureSentence(error: unknown): string {
+    if (!this.context.onVisitorKey || !(error instanceof ModelApiError)) {
       return CANNOT_ANSWER;
     }
-    if (status === 429) {
+    if (error.kind === "quota") {
       return QUOTA_SPENT;
     }
-    return KEY_REFUSED_STATUSES.has(status) ? KEY_REFUSED : CANNOT_ANSWER;
+    return error.kind === "key"
+      ? keyRefused(PROVIDERS[this.deps.config.agentModel.provider].name)
+      : CANNOT_ANSWER;
   }
 
   private async handleReply(reply: ModelReply): Promise<void> {
