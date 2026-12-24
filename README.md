@@ -141,6 +141,9 @@ Browser page ──WebSocket──► Node server ──Playwright──► Chro
   and what its errors mean. The rest of the server does not know which company answers. Google is
   the only entry so far.
 
+To follow one call through the code, file by file and in the order in which it happens, read
+[docs/one-call.md](docs/one-call.md).
+
 ## Decisions
 
 - **The voice narrates the screen.** Every tool that changes the screen carries a `say` sentence.

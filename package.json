@@ -11,7 +11,6 @@
     "lint": "oxlint --type-aware --deny-warnings",
     "deps:check": "node scripts/check-dependency-specifiers.ts; specifiers=$?; knip --treat-config-hints-as-errors && exit $specifiers",
     "test": "vitest run --passWithNoTests",
-    "spike:voice": "node scripts/voice-spike/serve.ts",
     "check:image": "node --env-file-if-exists=.env scripts/check-image.ts",
     "check:live": "node --env-file-if-exists=.env scripts/check-live.ts",
     "check:agent": "node --env-file-if-exists=.env scripts/check-agent.ts",

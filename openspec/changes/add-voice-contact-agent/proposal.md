@@ -12,7 +12,7 @@ People will try it in three ways, and each one shapes the design:
 
 ## What Changes
 
-- A voice spike first: a throwaway page that measures echo, speech progress events and recognition restarts in Chrome, so the choice of browser speech is checked before the rest is built on it.
+- A voice spike first: a throwaway page that measures echo, speech progress events and recognition restarts in Chrome, so the choice of browser speech is checked before the rest is built on it. (Built, never run, and removed in `2026-12-24-describe-one-call`.)
 - A web page with three areas: the live CRM view on the left, the conversation transcript on the right, and the call controls at the bottom (microphone, text input, Interrupt, End call).
 - A server that opens a real Chromium per call with Playwright, logs into the EspoCRM demo, and streams the browser screen to the page while the agent works.
 - A browser driver for the "create a contact" workflow: open Contacts, start a new contact, fill name, account, email, phone, address and description, pick an existing account from the autocomplete, save, read the stored record back through EspoCRM's REST API and compare it with the form. Filling a field replaces its value, so a correction works on a filled form. A visible cursor and highlight show where it acts.
@@ -40,7 +40,7 @@ None. The capabilities from `set-up-repository` (supply chain, checks, hooks, CI
 
 ## Impact
 
-- New code in `src/server/` (`crm/`, `agent/`, session and streaming), `src/client/` (page, voice) and `scripts/` (voice spike, live check, agent check).
+- New code in `src/server/` (`crm/`, `agent/`, session and streaming), `src/client/` (page, voice) and `scripts/` (live check, agent check).
 - Dependencies: `playwright`, `ws`, `zod`, and for development `esbuild` and `vitest`. The Anthropic SDK was removed with `2026-12-23-gemini-only`. Chromium is downloaded with `playwright install chromium`, outside `pnpm install`.
 - New environment variables in `.env.example`: the model, its key and how much it reasons, the EspoCRM URL, host, port, allowed origins, access code, video address, and the limits on sessions and daily tokens.
 - External systems: the Gemini API and the shared public EspoCRM demo, which other people use, read and write, and which may reset its data; and a free Oracle Cloud machine for the reviewers' link, with Caddy in front for HTTPS and deploys from GitHub Actions on every push to `main`.

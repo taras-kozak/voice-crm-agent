@@ -313,6 +313,10 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   2026-12-24: each was fine alone, and did not fit what had been merged meanwhile.
 - **Trials are written down, also those that changed nothing.** Otherwise somebody repeats them. [Plan][trials]
 - **Decisions are written down with their reasons.** This file. [Plan][record-decisions]
+- **One call is described step by step, in a document.** The code is split by part, and a call goes through all of them, so
+  a new reader does not see what follows what. Rejected: comments in the code, spread over the files that the map is
+  meant to connect; and a test that every function named there exists, since it would test a document and not
+  what a user gets. [One call][one-call], [Plan][one-call-plan]
 
 ## No reason on record
 
@@ -365,6 +369,8 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [model-settings]: ../openspec/changes/archive/2026-12-24-switchable-model-settings/design.md
 [frozen-browser]: ../openspec/changes/archive/2026-12-24-replace-frozen-browser/proposal.md
 [keep-up]: ../openspec/changes/archive/2026-12-24-keep-the-demo-up/proposal.md
+[one-call]: one-call.md
+[one-call-plan]: ../openspec/changes/archive/2026-12-24-describe-one-call/proposal.md
 [resume]: ../openspec/changes/archive/2026-12-24-resume-call/design.md
 [priority]: ../openspec/changes/archive/2026-12-24-priority-copy/design.md
 [readme-limits]: ../README.md#limits

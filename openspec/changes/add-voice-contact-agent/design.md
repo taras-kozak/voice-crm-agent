@@ -126,7 +126,7 @@ Done and archived as `2026-12-21-add-voice-contact-agent-agent-check`: the loop 
 
 ### The voice spike comes first
 
-Browser speech was the least known part: echo on laptop speakers, boundary events, recognition that stops by itself. Task group 1 made a throwaway page that speaks, listens and reports these. The page was built, but real calls answered the main question before it was run: the browser misheard names and addresses, so Gemini writes the speech down (`2026-12-22-add-gemini-transcription`), and the browser's recognition stays for noticing at once that the user speaks.
+Browser speech was the least known part: echo on laptop speakers, boundary events, recognition that stops by itself. Task group 1 made a throwaway page that speaks, listens and reports these. The page was built but never run, and is removed by now. Real calls had answered the main question first: the browser misheard names and addresses. So Gemini writes the speech down (`2026-12-22-add-gemini-transcription`), and the browser's recognition stays for noticing at once that the user speaks.
 
 ### Client: plain TypeScript bundled by esbuild
 

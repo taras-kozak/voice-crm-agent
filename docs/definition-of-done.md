@@ -35,6 +35,7 @@ What a pull request needs before it is merged. CodeRabbit applies this file to e
 ## Documents
 
 - The README, `docs/` and `openspec/specs/` describe what the code does after the change.
+- A step of a call that moved, or got another name, is corrected in [one-call.md](one-call.md).
 - The result of a trial against a real service (a model, the CRM, a browser) is in
   [what-we-tried.md](what-we-tried.md), with its date, also when it led to no change.
 - A decision that had an alternative is in [decisions.md](decisions.md) with its reason and what was turned
