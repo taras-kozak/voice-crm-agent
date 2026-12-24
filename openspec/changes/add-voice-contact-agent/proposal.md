@@ -40,7 +40,7 @@ None. The capabilities from `set-up-repository` (supply chain, checks, hooks, CI
 
 ## Impact
 
-- New code in `src/server/` (`crm/`, `agent/`, session and streaming), `src/client/` (page, voice) and `scripts/` (voice spike, live check, agent check).
+- New code in `src/server/` (`crm/`, `agent/`, session and streaming), `src/client/` (page, voice) and `scripts/` (live check, agent check).
 - Dependencies: `playwright`, `ws`, `zod`, and for development `esbuild` and `vitest`. The Anthropic SDK was removed with `2026-12-23-gemini-only`. Chromium is downloaded with `playwright install chromium`, outside `pnpm install`.
 - New environment variables in `.env.example`: the model, its key and how much it reasons, the EspoCRM URL, host, port, allowed origins, access code, video address, and the limits on sessions and daily tokens.
 - External systems: the Gemini API and the shared public EspoCRM demo, which other people use, read and write, and which may reset its data; and a free Oracle Cloud machine for the reviewers' link, with Caddy in front for HTTPS and deploys from GitHub Actions on every push to `main`.

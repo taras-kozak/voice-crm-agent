@@ -14,7 +14,7 @@ Each PR archives the requirements its group completes, so the specs in `main` gr
 
 - [x] 1.1 Add a throwaway page under `scripts/voice-spike/`: it speaks a sentence, listens at the same time, and shows interim and final results, boundary events, the voice in use (`localService` or not) and every recognition `end` and `error`
 
-Tasks 1.2 to 1.4 (measure echo, boundary events and restarts on the page, then choose the speech service) are closed without a run of the page: real calls answered the main question first.
+Tasks 1.2 to 1.4 (measure echo, boundary events and restarts on the page, then choose the speech service) are closed without a run of the page, which is removed by now (`2026-12-24-describe-one-call`): real calls answered the main question first.
 
 - Browser recognition misheard names and addresses, so Gemini writes the speech down on the call's key: `2026-12-22-add-gemini-transcription`. Deepgram was not needed.
 - On loudspeakers the agent heard itself. The echo guard was changed after those calls: `2026-12-22-fix-voice-echo` and `2026-12-23-hear-only-the-user`.
