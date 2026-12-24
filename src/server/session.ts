@@ -68,6 +68,9 @@ type Refusal = Extract<
   "denied" | "busy" | "key_required" | "key_rejected" | "budget_spent" | "error"
 >;
 
+/** The page sends none, so whoever sends this many is not the page. Each one is a line in the log. */
+const MAX_INVALID_MESSAGES = 20;
+
 type StartCall = Extract<ClientMessage, { type: "start_call" }>;
 
 /** The messages an open call passes to its agent. */
@@ -94,6 +97,7 @@ export class CallSession {
   private screen: ScreenStream | undefined;
   /** The page confirmed a frame before the stream that sent it was handed to the session. */
   private frameAckedEarly = false;
+  private invalidMessages = 0;
   private agent: CallAgent | undefined;
   private transcriber: Transcriber | undefined;
   private startTimer: NodeJS.Timeout | undefined;
@@ -149,8 +153,11 @@ export class CallSession {
     if (this.socket.readyState !== this.socket.OPEN) {
       return;
     }
-    if (isBinary && this.state === "open") {
-      this.transcriber?.audio(messageBytes(data));
+    if (isBinary && this.state !== "waiting") {
+      // Speech from before the call listens, or from during the goodbye, goes nowhere.
+      if (this.state === "open") {
+        this.transcriber?.audio(messageBytes(data));
+      }
       return;
     }
     const parsed = isBinary
@@ -161,10 +168,18 @@ export class CallSession {
       return;
     }
     if (!parsed.ok) {
-      this.deps.log("message_ignored", { session: this.id, type: parsed.type });
+      this.onInvalidMessage(parsed.type);
       return;
     }
     this.dispatch(parsed.message);
+  }
+
+  private onInvalidMessage(type: string): void {
+    this.deps.log("message_ignored", { session: this.id, type });
+    this.invalidMessages += 1;
+    if (this.invalidMessages >= MAX_INVALID_MESSAGES) {
+      this.closeSocket(POLICY_VIOLATION, "too many invalid messages");
+    }
   }
 
   /** Only `start_call` may come first: anything else closes the connection. */

@@ -115,7 +115,7 @@ The server SHALL send `call_started` once a call passed the checks, and `call_op
 
 ### Requirement: Validated messages
 
-The server SHALL parse every message from the page with a schema and, once `start_call` was accepted, SHALL ignore a message that does not match, logging its type. Binary messages are taken as the user's speech in an open call, and ignored otherwise. A first message that does not match closes the connection, as any first message other than `start_call` does. It MUST refuse a WebSocket frame larger than 16 KB and a `user_text` longer than 1000 characters.
+The server SHALL parse every message from the page with a schema and, once `start_call` was accepted, SHALL ignore a message that does not match, logging its type; the 20th such message in a call SHALL end the connection. Binary messages are taken as the user's speech in an open call, and ignored otherwise. A first message that does not match closes the connection, as any first message other than `start_call` does. It MUST refuse a WebSocket frame larger than 16 KB and a `user_text` longer than 1000 characters.
 
 #### Scenario: Malformed message
 
@@ -126,6 +126,16 @@ The server SHALL parse every message from the page with a schema and, once `star
 
 - **WHEN** a client sends a 1 MB frame
 - **THEN** the connection is closed, and nothing reaches the agent
+
+#### Scenario: Malformed messages without end
+
+- **WHEN** a client sends messages that do not match the schema one after another during a call
+- **THEN** the connection is closed at the 20th, and the log holds no more than one line for each of those
+
+#### Scenario: Speech while nobody listens
+
+- **WHEN** the page sends speech before the call listens or during the goodbye
+- **THEN** it is ignored without a line in the log, and the connection stays open
 
 ### Requirement: Connections come from the page
 
@@ -190,7 +200,7 @@ The access code is optional, and the deploy of the hosted demo SHALL NOT set one
 
 ### Requirement: Limits on sessions and cost
 
-The server SHALL cap concurrent calls, end a call after an idle period and after a maximum duration, cap the number of agent turns per call, and stop starting agent turns on the server's credential once the day's token budget is spent. When a limit ends a call, the agent SHALL say so and say whether the contact was saved, after waiting up to 5 seconds for a save that was already clicked; a save still running after that wait is told as one whose outcome could not be confirmed. The budget SHALL count every request made with the server's credential: one stopped by an interruption or failed counts with the tokens it used before it stopped. The server SHALL keep passing the page's speech reports and frame confirmations while the goodbye is spoken, and SHALL close the session once the goodbye was spoken or after 12 seconds.
+The server SHALL cap concurrent calls, end a call after an idle period and after a maximum duration, cap the number of agent turns per call, and stop starting agent turns on the server's credential once the day's token budget is spent. When a limit ends a call, the agent SHALL say so and say whether the contact was saved, after waiting up to 5 seconds for a save that was already clicked; a save still running after that wait is told as one whose outcome could not be confirmed. The budget SHALL count every request made with the server's credential: one stopped by an interruption or failed counts with the tokens the API reported before it stopped, or with an estimate of the tokens it sent when the API may have taken it and reported none. The server SHALL keep passing the page's speech reports and frame confirmations while the goodbye is spoken, and SHALL close the session once the goodbye was spoken or after 12 seconds.
 
 #### Scenario: Capacity reached
 
@@ -256,6 +266,11 @@ The server SHALL cap concurrent calls, end a call after an idle period and after
 
 - **WHEN** the user interrupts a request made with the server's credential while it streams
 - **THEN** the tokens it used before it stopped count against the day's budget
+
+#### Scenario: Request interrupted before the first piece of its reply
+
+- **WHEN** the user interrupts a request made with the server's credential before the API reported any tokens
+- **THEN** an estimate from the length of what was sent counts against the day's budget
 
 ### Requirement: Static files stay inside the public folder
 

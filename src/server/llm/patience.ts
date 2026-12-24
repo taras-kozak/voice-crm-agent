@@ -37,6 +37,11 @@ export interface Patience {
    * API is silent meanwhile.
    */
   isSilenceOdd: boolean;
+  /**
+   * About how many tokens the request itself holds. A try stopped before the API reported any
+   * counts for these, since it may be billed.
+   */
+  inputTokens: number;
   timeoutMs?: number;
 }
 
@@ -52,8 +57,18 @@ interface Attempt {
   retries(): number;
 }
 
-/** Sends one request, again after a failure that may pass. A copy that fails is not tried again. */
-function startAttempt(askOnce: AskOnce, callSignal: AbortSignal, isCopy = false): Attempt {
+interface AttemptOptions {
+  inputTokens: number;
+  /** A copy that fails is not tried again. */
+  isCopy: boolean;
+}
+
+/** Sends one request, again after a failure that may pass. */
+function startAttempt(
+  askOnce: AskOnce,
+  callSignal: AbortSignal,
+  { inputTokens, isCopy }: AttemptOptions,
+): Attempt {
   const stop = new AbortController();
   const signal = AbortSignal.any([callSignal, stop.signal]);
   let tokens = 0;
@@ -62,9 +77,12 @@ function startAttempt(askOnce: AskOnce, callSignal: AbortSignal, isCopy = false)
   let silent = true;
   let running = true;
   let accepted = false;
+  /** Whether the API may bill the last try, though it reported no tokens. */
+  let maybeBilled = false;
   const watch: TryWatch = {
     onRefused: () => {
       silent = false;
+      maybeBilled = false;
     },
     onAccepted: () => {
       accepted = true;
@@ -78,12 +96,25 @@ function startAttempt(askOnce: AskOnce, callSignal: AbortSignal, isCopy = false)
     },
   };
 
+  async function ask(): Promise<ModelReply> {
+    maybeBilled = true;
+    try {
+      return await askOnce(signal, watch);
+    } catch (error) {
+      if (!accepted && !signal.aborted) {
+        // Refused, or it never reached the API.
+        maybeBilled = false;
+      }
+      throw error;
+    }
+  }
+
   /** Tries again while the API is overloaded, and once when the connection failed before an answer. */
   async function askPatiently(): Promise<ModelReply> {
     let lostConnection = false;
     for (const pause of RETRY_PAUSES_MS) {
       try {
-        return await askOnce(signal, watch);
+        return await ask();
       } catch (error) {
         const answered = error instanceof ModelApiError;
         const passing = answered ? RETRIED.has(error.status) : !lostConnection && !signal.aborted;
@@ -96,11 +127,11 @@ function startAttempt(askOnce: AskOnce, callSignal: AbortSignal, isCopy = false)
       await sleep(pause, undefined, { signal });
       retries += 1;
     }
-    return askOnce(signal, watch);
+    return ask();
   }
 
   return {
-    reply: (isCopy ? askOnce(signal, watch) : askPatiently()).finally(() => {
+    reply: (isCopy ? ask() : askPatiently()).finally(() => {
       running = false;
     }),
     abort: () => {
@@ -108,7 +139,7 @@ function startAttempt(askOnce: AskOnce, callSignal: AbortSignal, isCopy = false)
     },
     isSilent: () => silent,
     isRunning: () => running,
-    tokens: () => tokens,
+    tokens: () => (tokens === 0 && maybeBilled ? inputTokens : tokens),
     thinkingTokens: () => thinkingTokens,
     retries: () => retries,
   };
@@ -151,11 +182,11 @@ async function isLate(reply: Promise<unknown>, afterMs: number): Promise<boolean
 /** One request of the agent, sent as often as it takes within its time. */
 export function askWithPatience(
   askOnce: AskOnce,
-  { isSilenceOdd, timeoutMs = REQUEST_TIMEOUT_MS }: Patience,
+  { isSilenceOdd, inputTokens, timeoutMs = REQUEST_TIMEOUT_MS }: Patience,
 ): ModelRequest {
   const stop = new AbortController();
   const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(timeoutMs)]);
-  const first = startAttempt(askOnce, signal);
+  const first = startAttempt(askOnce, signal, { inputTokens, isCopy: false });
   let copy: Attempt | undefined;
   let answering = first;
 
@@ -167,7 +198,7 @@ export function askWithPatience(
     if (!(await isLate(first.reply, SILENT_AFTER_MS)) || !first.isSilent()) {
       return first.reply;
     }
-    const second = startAttempt(askOnce, signal, true);
+    const second = startAttempt(askOnce, signal, { inputTokens, isCopy: true });
     copy = second;
     try {
       const [reply, winner] = await Promise.any(

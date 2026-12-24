@@ -24,8 +24,9 @@ export interface ModelRequest {
   /** Stops the request; `reply` then rejects. */
   abort(): void;
   /**
-   * The tokens the API reported for this request so far. A request that was stopped or
-   * failed after it started is billed for them, though it never returns a reply.
+   * What this request counts for so far: the tokens the API reported or, when it was stopped before
+   * any report, an estimate of what it sent. Such a request may be billed, though it never returns
+   * a reply.
    */
   tokensSoFar(): number;
   /**

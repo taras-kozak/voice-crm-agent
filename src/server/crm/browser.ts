@@ -101,7 +101,15 @@ function forwardingPage(target: string): string {
 
 function isMainFrameNavigation(route: Route): boolean {
   const request = route.request();
-  return request.isNavigationRequest() && request.frame().parentFrame() === null;
+  if (!request.isNavigationRequest()) {
+    return false;
+  }
+  try {
+    return request.frame().parentFrame() === null;
+  } catch {
+    // Playwright does not know the frame of a window that is just opening. It is a main frame.
+    return true;
+  }
 }
 
 /**
@@ -147,21 +155,22 @@ export async function openContext(browser: Browser, config: Config): Promise<Crm
     context.setDefaultTimeout(config.actionTimeoutMs);
     await context.addInitScript(OVERLAY_SCRIPT);
     let forwards = 0;
-    await context.route("**/*", async (route) => {
+    const answer = async (route: Route): Promise<void> => {
       if (!isMainFrameNavigation(route)) {
         await route.continue();
       } else if (isInsideCrm(route.request().url(), config.espoUrl)) {
-        // A failed fetch must not escape the handler: it would end the process.
-        const forwarded = await openInsideCrm(route, config.espoUrl, forwards).catch(() =>
-          route.abort("failed").then(
-            () => false,
-            () => false,
-          ),
-        );
+        const forwarded = await openInsideCrm(route, config.espoUrl, forwards);
         forwards = forwarded ? forwards + 1 : 0;
       } else {
         await route.abort("blockedbyclient");
       }
+    };
+    await context.route("**/*", async (route) => {
+      // Nothing may escape the handler: it would end the process, and every call with it.
+      await answer(route).catch(async () => {
+        forwards = 0;
+        await route.abort("failed").catch(() => undefined);
+      });
     });
     return { context, page: await context.newPage() };
   } catch (error) {

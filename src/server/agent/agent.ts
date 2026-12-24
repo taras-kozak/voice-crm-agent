@@ -77,6 +77,11 @@ export interface AgentTiming {
   goodbyeMs: number;
   /** How long the closing sentence waits for a save that was already clicked. */
   saveWaitMs: number;
+  /**
+   * How much longer the next request waits for each one in a row that was stopped before its
+   * reply. The first one costs no wait: a user who adds a word is answered at once.
+   */
+  stoppedPauseMs: number;
 }
 
 const DEFAULT_TIMING: AgentTiming = {
@@ -87,7 +92,13 @@ const DEFAULT_TIMING: AgentTiming = {
   actionReportMs: 5000,
   goodbyeMs: 10_000,
   saveWaitMs: 5000,
+  stoppedPauseMs: 1000,
 };
+
+/** So many requests stopped in a row cost no wait. */
+const FREE_STOPS = 1;
+/** The wait does not grow after this many more. */
+const MAX_PAUSED_STOPS = 3;
 
 export interface AgentDeps {
   config: Config;
@@ -274,6 +285,9 @@ class ContactAgent implements CallAgent {
   private request: ModelRequest | undefined;
   /** Grows whenever the request in flight stops being the one whose reply counts. */
   private requestSerial = 0;
+  /** Requests in a row that were stopped before their reply. */
+  private stopsInARow = 0;
+  private lastRequestAt = -Infinity;
   private requests = 0;
   private toolAbort: AbortController | undefined;
   private interruption: Interruption | undefined;
@@ -605,7 +619,10 @@ class ContactAgent implements CallAgent {
 
   private abortRequest(): void {
     this.requestSerial += 1;
-    this.request?.abort();
+    if (this.request !== undefined) {
+      this.request.abort();
+      this.stopsInARow += 1;
+    }
     this.request = undefined;
   }
 
@@ -681,6 +698,14 @@ class ContactAgent implements CallAgent {
     this.requests += 1;
     this.requestSerial += 1;
     const serial = this.requestSerial;
+    const pauseMs = this.pauseAfterStops();
+    if (pauseMs > 0) {
+      await sleep(pauseMs);
+      if (serial !== this.requestSerial) {
+        return;
+      }
+    }
+    this.lastRequestAt = performance.now();
     const requestedAt = Date.now();
     if (this.turn !== undefined) {
       this.turn.requestAt ??= requestedAt;
@@ -705,12 +730,26 @@ class ContactAgent implements CallAgent {
     if (serial !== this.requestSerial) {
       return;
     }
+    // Answered: words that drop the reply from here on stop no request.
+    this.request = undefined;
+    this.stopsInARow = 0;
     await this.userDone(() => serial === this.requestSerial);
     if (serial !== this.requestSerial) {
       return;
     }
-    this.request = undefined;
     await this.handleReply(reply);
+  }
+
+  /**
+   * Requests that are stopped one after another are billed and answer nobody, so they get further
+   * apart. The wait counts from the last request: words that come later than that wait for nothing.
+   */
+  private pauseAfterStops(): number {
+    const paused = Math.min(this.stopsInARow - FREE_STOPS, MAX_PAUSED_STOPS);
+    if (paused <= 0) {
+      return 0;
+    }
+    return this.lastRequestAt + paused * this.timing.stoppedPauseMs - performance.now();
   }
 
   /**
