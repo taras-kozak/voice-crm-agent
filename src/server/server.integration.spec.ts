@@ -347,6 +347,26 @@ describe("Given a local server without an access code", () => {
     });
   });
 
+  describe("when a page is cut off for its invalid messages without answering the close", () => {
+    it("then the call ends at once instead of waiting for it, and a return is refused", async () => {
+      const { connect, returnTo, agents, logs } = await given({ closeTimeoutMs: 50 });
+      const page = await connect();
+      page.send({ type: "start_call" });
+      await until(() => agents[0]?.started === true);
+
+      // It reads nothing more, so the connection ends like one that a dropped network cut.
+      page.pause();
+      for (let sent = 0; sent < 20; sent += 1) {
+        page.sendRaw("{nope");
+      }
+
+      await until(() => logs.some((line) => line.event === "call_closed"));
+      expect(logs.map((line) => line.event)).not.toContain("call_kept");
+      const returned = await returnTo(page);
+      expect(await returned.next("call_gone")).toBeDefined();
+    });
+  });
+
   describe("when the page sends speech before the call listens and during the goodbye", () => {
     it("then nothing is logged for it, and the call ends as usual", async () => {
       const login = hold();
@@ -981,6 +1001,7 @@ describe("Given a local server without an access code", () => {
 
       await until(() => logs.some((line) => line.event === "call_closed"));
       expect(logs.some((line) => line.event === "page_too_slow")).toBe(true);
+      expect(logs.map((line) => line.event)).not.toContain("call_kept");
       expect(crmCalls[0]?.closed).toBe(true);
     });
   });
@@ -1086,8 +1107,8 @@ describe("Given a server behind a proxy that names the visitor", () => {
       },
     },
     {
-      title: "the page vanished",
-      options: { heartbeatMs: 100 },
+      title: "the page vanished and did not return in time",
+      options: { heartbeatMs: 100, resumeMs: 50 },
       autoPong: false,
       over: async (page) => {
         await page.next("call_started");
@@ -1123,6 +1144,62 @@ describe("Given a server behind a proxy that names the visitor", () => {
       });
     },
   );
+
+  describe("when a visitor's connection is cut and the page returns to the call", () => {
+    it("then the call keeps its one place and its address until it ends", async () => {
+      const { connect, returnTo, logs, crmCalls } = await given({
+        environment: { MAX_CONCURRENT_CALLS: "2" },
+      });
+      const answerToStart = async (visitor: string, answer: "address_open" | "call_started") => {
+        const page = await connect(undefined, from(visitor));
+        page.send({ type: "start_call" });
+        expect(await page.next(answer)).toBeDefined();
+      };
+      const first = await connect(undefined, from(VISITOR));
+      first.send({ type: "start_call" });
+      await first.next("call_open");
+
+      first.cut();
+      await until(() => logs.some((line) => line.event === "call_kept"));
+      await answerToStart(VISITOR, "address_open");
+      const returned = await returnTo(first, { socketOptions: from(VISITOR) });
+
+      await returned.next("call_resumed");
+      await answerToStart(VISITOR, "address_open");
+      // The second place of two: the call that returned took no other.
+      await answerToStart(OTHER_VISITOR, "call_started");
+      expect(crmCalls).toHaveLength(2);
+      returned.send({ type: "end_call" });
+      // The refused calls log their end too, so this waits for the end of this one.
+      const kept = logs.find((line) => line.event === "call_kept")?.fields["session"];
+      await until(() =>
+        logs.some((line) => line.event === "call_closed" && line.fields["session"] === kept),
+      );
+      await answerToStart(VISITOR, "call_started");
+    });
+  });
+
+  describe("when a page returns more often than its address may hold connections", () => {
+    it("then every return succeeds, and only the last connection counts", async () => {
+      const { connect, returnTo } = await given();
+      let page = await connect(undefined, from(VISITOR));
+      page.send({ type: "start_call" });
+      await page.next("call_open");
+
+      for (let count = 0; count <= MAX_OPEN; count += 1) {
+        // The server still trusts the old connection: the return is what ends it.
+        const returned = await returnTo(page, { socketOptions: from(VISITOR) });
+        await returned.next("call_resumed");
+        await page.closed;
+        page = returned;
+      }
+
+      await Promise.all(
+        Array.from({ length: MAX_OPEN - 1 }, () => connect(undefined, from(VISITOR))),
+      );
+      await expect(connect(undefined, from(VISITOR))).rejects.toThrow("429");
+    });
+  });
 
   describe("when a visitor calls again after a call of half an hour", () => {
     it("then it is refused even with a key of its own, until that call is an hour old", async () => {
