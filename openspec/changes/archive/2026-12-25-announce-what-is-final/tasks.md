@@ -6,5 +6,5 @@
 
 ## 2. Tests
 
-- [ ] 2.1 Final words come as one added line, and guesses are left out
-- [ ] 2.2 The transcript is reached with Tab and scrolls from the keyboard
+- [x] 2.1 Final words come as one added line, and guesses are left out
+- [x] 2.2 The transcript is reached with Tab and scrolls from the keyboard

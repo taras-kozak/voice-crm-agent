@@ -265,7 +265,7 @@ describe("Given the page opened from a link without the code", () => {
   describe("when the user presses Start call", () => {
     it("then the page says why the call cannot start and opens no field for a key", async () => {
       const { page, server: started } = await open({ environment: { ACCESS_CODE } });
-      const beforeCall = await page.getByRole("status").textContent();
+      const beforeCall = await $(page, ids.callStatus).textContent();
 
       await $(page, ids.startCall).click();
 
@@ -720,7 +720,7 @@ describe("Given a call in progress", () => {
       started.agents[0]?.context.port.say("s1", sentence);
 
       await $(page, ids.transcript).getByText(sentence).waitFor();
-      expect(await $(page, ids.transcript).getAttribute("aria-live")).toBe("polite");
+      expect(await page.getByRole("log").getByText(sentence).count()).toBe(1);
       await until(() => started.agents[0]?.received.includes("speech_done:s1:true") === true);
     });
   });
@@ -757,7 +757,7 @@ describe("Given a call in progress", () => {
           const panel = document.getElementById(${JSON.stringify(ids.transcript)});
           const endCall = document.getElementById(${JSON.stringify(ids.endCall)});
           return {
-            newest: panel.lastElementChild.getBoundingClientRect().bottom,
+            newest: panel.querySelector("li:last-child").getBoundingClientRect().bottom,
             panel: panel.getBoundingClientRect().bottom,
             endCallTop: endCall.getBoundingClientRect().top,
           };
