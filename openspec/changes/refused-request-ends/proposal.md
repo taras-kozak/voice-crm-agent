@@ -7,10 +7,13 @@ So the model does not misread the question. It goes back to the request that was
 ## What Changes
 
 - A request to save that the server refused is used up. Only a new message that itself agrees, or asks for the save, allows one.
-- With each `save_contact` the model says what the user's latest message does, taken by itself: it agrees to the save or asks for it, or it does something else. The server refuses the save in the second case, and tells the model to deal with that message.
+- With each `save_contact` the model says what the user's latest message does, taken by itself: it agrees to the save or asks for it, it only asks a question, or it does something else. The server refuses the save unless it is the first, and tells the model to deal with that message.
+- The result of the read-back that asked "Shall I create this contact?" says what the next message must do to allow a save.
 - The results of a refused save, and of a reading that was cut off, say that what the user said before no longer counts.
 
 The meaning is still the model's to judge. It now has to judge the one message that counts, and to say so before it saves.
+
+At first the model had only two answers, "agrees" and "something else". Measured after that (2026-12-25): the question that cut the reading off no longer saved, in six calls, but "Why did you not save it right away?" after the reading still did in three of five. The third answer and the sentence with the question are for that case.
 
 Rejected:
 

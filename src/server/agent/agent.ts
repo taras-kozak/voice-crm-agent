@@ -204,6 +204,10 @@ function definedOnly(fields: FieldValues): Record<string, string> {
   return named;
 }
 
+/** Goes with the save question, so the model reads it right before the user's answer. */
+const WHAT_ALLOWS_A_SAVE =
+  "Save only if their next message itself agrees or asks for the save. If it only asks why the contact is not saved yet, answer that instead.";
+
 type SaveInput = Extract<ToolCall, { name: "save_contact" }>["input"];
 
 class ContactAgent implements CallAgent {
@@ -1242,7 +1246,7 @@ class ContactAgent implements CallAgent {
     if (!wholeAgain && this.hasBeenRead()) {
       this.askAgain();
       return describeForm(
-        `The user already knows this form, so they were only asked "${SAVE_QUESTION}" again. The form holds:`,
+        `The user already knows this form, so they were only asked "${SAVE_QUESTION}" again. ${WHAT_ALLOWS_A_SAVE} The form holds:`,
         form,
       );
     }
@@ -1267,7 +1271,7 @@ class ContactAgent implements CallAgent {
     }
     this.askToSave();
     return describeForm(
-      `${changes === undefined ? "The form was" : "What changed in the form was"} read aloud to the user, and then they were asked "${SAVE_QUESTION}". The form holds:`,
+      `${changes === undefined ? "The form was" : "What changed in the form was"} read aloud to the user, and then they were asked "${SAVE_QUESTION}". ${WHAT_ALLOWS_A_SAVE} The form holds:`,
       form,
     );
   }

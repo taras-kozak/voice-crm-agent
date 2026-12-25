@@ -19,7 +19,7 @@ export function toolUse(name: string, input: unknown): ContentBlock {
 
 interface SaveOptions {
   /** What the model says of the user's latest message, taken by itself. */
-  latest?: "agrees_or_asks_to_save" | "does_something_else";
+  latest?: "agrees_or_asks_to_save" | "only_asks_a_question" | "does_something_else";
   say?: string;
 }
 

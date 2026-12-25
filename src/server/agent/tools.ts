@@ -89,9 +89,9 @@ const toolSchemas = {
   save_contact: z.strictObject({
     // First, so the model judges the message before it writes that it is saving.
     latest_message: z
-      .enum(["agrees_or_asks_to_save", "does_something_else"])
+      .enum(["agrees_or_asks_to_save", "only_asks_a_question", "does_something_else"])
       .describe(
-        "What the user's latest message does, taken by itself and apart from what they said before. Only when a note says that they went on before you answered, judge it together with the message it continues, unless a save on that one was already refused. A message that only asks about the save, such as why the contact is not saved yet, does something else. One that also asks for it, such as \"Why didn't you save it? I told you to create it\", asks for the save.",
+        "What the user's latest message does, taken by itself and apart from what they said before. Only when a note says that they went on before you answered, judge it together with the message it continues, unless a save on that one was already refused. A message that asks whether or why the contact is not saved, and no more, only asks a question, also when it comes right after you asked whether to save. One that also asks for it, such as \"Why didn't you save it? I told you to create it\", asks for the save.",
       ),
     say,
     user_confirmation: z
