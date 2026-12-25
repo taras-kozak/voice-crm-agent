@@ -15,6 +15,7 @@ export const pageLocators = {
   keyNotice: "key-notice",
   geminiNotice: "gemini-notice",
   transcript: "transcript",
+  transcriptLines: "transcript-lines",
   microphone: "microphone",
   microphoneReason: "microphone-reason",
   textForm: "text-form",

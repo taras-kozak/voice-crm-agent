@@ -27,6 +27,7 @@ try, at the lowest cost to keep.
   back and what it did to the CRM.
   The page is driven in Chromium (`src/page-tests/`): the tests build it as `build:client` does,
   open it against the same server, and click, type and press keys as a person would.
+  `axe-core` also checks the page there against WCAG 2.2 A and AA.
 - **Shape:** Given / When / Then, with the keyword starting each block, so the statements can be
   scanned:
 

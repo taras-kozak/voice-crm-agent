@@ -87,13 +87,19 @@
       </section>
 
       <section class="conversation" aria-label="Conversation">
-        <h2>Transcript</h2>
-        <ol
+        <h2 id="transcript-heading">Transcript</h2>
+        <!-- The list stands inside the log: an <ol> with another role is no list any more. -->
+        <div
           id="transcript"
           class="transcript"
+          role="log"
           aria-live="polite"
-          aria-relevant="additions text"
-        ></ol>
+          aria-relevant="additions"
+          aria-labelledby="transcript-heading"
+          tabindex="0"
+        >
+          <ol id="transcript-lines"></ol>
+        </div>
       </section>
     </main>
 
@@ -107,7 +113,7 @@
       >
         Microphone
       </button>
-      <span id="microphone-reason" class="hint"></span>
+      <span id="microphone-reason" class="hint" role="status"></span>
       <form id="text-form" class="text-form">
         <label class="visually-hidden" for="text-input">Type what you would say</label>
         <input
