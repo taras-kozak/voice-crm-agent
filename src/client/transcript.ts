@@ -14,6 +14,11 @@ export interface TranscriptLine {
   setPending(pending: boolean): void;
   /** Lets a screen reader read the line now, unless it was announced when it was added. */
   announce(): void;
+  /**
+   * The same for the user's lines and the actions below it. The agent's lines are left out: each
+   * is announced when its own voice fails.
+   */
+  announceLater(): void;
   remove(): void;
 }
 
@@ -33,11 +38,18 @@ function lineElements(role: LineRole, text: string): { item: HTMLElement; words:
   return { item, words };
 }
 
+interface Entry {
+  role: LineRole;
+  isPending: boolean;
+  announce: () => void;
+}
+
 export class Transcript {
   /** What scrolls, and the log a screen reader may read new lines from. */
   private readonly panel: HTMLElement;
   private readonly list: HTMLElement;
   private announces = true;
+  private entries: Entry[] = [];
 
   constructor(panel: HTMLElement, list: HTMLElement) {
     this.panel = panel;
@@ -56,6 +68,7 @@ export class Transcript {
   /** A new call starts with an empty transcript. */
   clear(): void {
     this.list.replaceChildren();
+    this.entries = [];
   }
 
   add(role: LineRole, text: string): TranscriptLine {
@@ -68,6 +81,16 @@ export class Transcript {
       ({ item, words } = again);
       wasAnnounced = this.announces;
     };
+    const entry: Entry = {
+      role,
+      isPending: false,
+      announce: () => {
+        if (!wasAnnounced) {
+          addAgain();
+        }
+      },
+    };
+    this.entries.push(entry);
     this.list.append(item);
     this.panel.scrollTop = this.panel.scrollHeight;
     return {
@@ -79,6 +102,7 @@ export class Transcript {
         item.classList.add("interrupted");
       },
       setPending: (pending) => {
+        entry.isPending = pending;
         if (pending) {
           item.classList.add("hearing");
           item.setAttribute("aria-live", "off");
@@ -86,12 +110,17 @@ export class Transcript {
         }
         addAgain();
       },
-      announce: () => {
-        if (!wasAnnounced) {
-          addAgain();
+      announce: entry.announce,
+      announceLater: () => {
+        for (const later of this.entries.slice(this.entries.indexOf(entry) + 1)) {
+          // Words still being recognized are announced once they are final.
+          if (later.role !== "agent" && !later.isPending) {
+            later.announce();
+          }
         }
       },
       remove: () => {
+        this.entries = this.entries.filter((other) => other !== entry);
         item.remove();
       },
     };

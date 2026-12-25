@@ -106,7 +106,7 @@ reviews:
 
         **Accessibility:**
         - VERIFY: Controls are buttons with names; interrupting and ending the call work from the keyboard.
-        - VERIFY: The transcript updates in an `aria-live` region.
+        - VERIFY: The transcript is a log whose new lines are announced only while no voice speaks the agent's sentences.
 
         **Security:**
         - SECURITY: No secrets in client code. No `innerHTML` with transcript or model text; use `textContent`.

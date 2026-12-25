@@ -288,8 +288,9 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 - **A screen reader hears a line of the transcript once, when its words are final.** The recognizer changes its guess several times in a
   sentence. Rejected: `role="log"` on the list itself, which is then no list any more. [Plan][final-lines]
 - **While the agent has a voice, a screen reader does not read the transcript's new lines.** In the first call with VoiceOver both said the same
-  at once. Rejected: silence for the agent's lines only, because the other lines would still cover its voice. A page cannot know whether
-  there is a screen reader. [Plan][one-voice]
+  at once. A sentence the voice failed on is read, and so is a goodbye the end of the call cut off. Rejected: silence for the
+  agent's lines only, because the other lines would still cover its voice. A page cannot know whether there is a screen reader.
+  [Plan][one-voice]
 - **No coverage threshold, Sonar or Snyk.** Out of proportion for a demo of this size. [Plan][setup]
 - **Node runs the TypeScript files directly.** So `tsx` and `dotenv` were removed. [Plan][driver]
 - **oxfmt, oxlint and knip.** Most of this code is asynchronous, and the type-aware rules catch a promise that nobody

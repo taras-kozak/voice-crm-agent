@@ -162,6 +162,14 @@ async function announced(page: Page): Promise<string[]> {
   return JSON.parse(await page.evaluate("JSON.stringify(window.announced)")) as string[];
 }
 
+/** The browser takes a sentence and never starts it. The test's clock runs the page from here. */
+async function sentenceHangs(page: Page, server: TestServer): Promise<void> {
+  await page.clock.install();
+  await page.evaluate('window.speechStandIn.loseVoice("hangs")');
+  server.agents[0]?.context.port.say("s1", QUESTION);
+  await pageUntil(page, "window.speechStandIn.speaking() !== null");
+}
+
 /** A call whose transcript holds a line of every kind a running call can show. */
 async function callWithEveryLine(): Promise<{ page: Page; server: TestServer }> {
   const { page, server } = await openPage();
@@ -354,6 +362,127 @@ describe("Given a screen reader in a browser that speaks the agent's sentences",
         expect.stringContaining(NEXT_SENTENCE),
       ]);
       expect(await lineTexts(page)).toEqual([SENTENCE, QUESTION, NEXT_SENTENCE]);
+    });
+  });
+
+  describe("when the voice breaks off in the middle of a sentence", () => {
+    it("then the sentence and the next line are read", async () => {
+      const { page, server } = await openPage();
+      await listenToTranscript(page);
+      await agentSpeaks(page, server, "s1", SENTENCE);
+      await page.evaluate(`window.speechStandIn.boundary(${SENTENCE.indexOf("Anna")})`);
+
+      await page.evaluate("window.speechStandIn.fail()");
+      server.agents[0]?.context.port.action(STEP);
+      await lines(page, "action").waitFor();
+
+      expect(await announced(page)).toEqual([expect.stringContaining(SENTENCE), STEP]);
+    });
+  });
+
+  describe("when the voice hangs and the page gives up on it", () => {
+    it("then the sentence is read, and the action that came during the silence", async () => {
+      const { page, server } = await openPage();
+      await listenToTranscript(page);
+      await sentenceHangs(page, server);
+      server.agents[0]?.context.port.action(STEP);
+      await lines(page, "action").waitFor();
+
+      // Longer than the page waits for a sentence of this length.
+      await page.clock.fastForward(20_000);
+      await until(() => server.agents[0]?.received.includes("speech_done:s1:true") === true);
+
+      expect(await announced(page)).toEqual([expect.stringContaining(QUESTION), STEP]);
+    });
+  });
+
+  describe("when the voice hangs and the user types into the silence", () => {
+    it("then what came meanwhile and what follows is read, without the sentence they stopped", async () => {
+      const { page, server } = await openPage();
+      await listenToTranscript(page);
+      await sentenceHangs(page, server);
+      server.agents[0]?.context.port.action(STEP);
+      await lines(page, "action").waitFor();
+      // Longer than a slow voice takes to start, shorter than the page's own limit.
+      await page.clock.fastForward(5000);
+
+      await page.locator(`#${ids.textInput}`).fill(USER_WORDS);
+      await page.locator(`#${ids.textInput}`).press("Enter");
+      await until(() => userTexts(server).includes(USER_WORDS));
+      server.agents[0]?.context.port.say("s2", NEXT_SENTENCE);
+      await lines(page, "agent").nth(1).waitFor();
+
+      expect(await announced(page)).toEqual([
+        STEP,
+        expect.stringContaining(USER_WORDS),
+        expect.stringContaining(NEXT_SENTENCE),
+      ]);
+    });
+  });
+
+  describe("when the user interrupts a sentence the voice is only about to start", () => {
+    it("then the voice is not taken for a failed one", async () => {
+      const { page, server } = await openPage();
+      await listenToTranscript(page);
+      await sentenceHangs(page, server);
+
+      await page.locator(`#${ids.interrupt}`).click();
+      await lines(page, "interrupted").waitFor();
+      server.agents[0]?.context.port.action(STEP);
+      await lines(page, "action").waitFor();
+
+      expect(await announced(page)).toEqual([]);
+    });
+  });
+
+  describe.each([
+    { title: "is still being spoken", prepare: "window.speechStandIn.hold()" },
+    { title: "never starts", prepare: 'window.speechStandIn.loseVoice("hangs")' },
+  ])("when the server closes the call over a goodbye that $title", ({ prepare }) => {
+    it("then the goodbye is read whole, and the sentence it replaced is not", async () => {
+      const { page, server } = await openPage(RECOGNITION_STAND_IN, true, true, 500);
+      await listenToTranscript(page);
+      await agentSpeaks(page, server, "s1", SENTENCE);
+      await page.evaluate(prepare);
+
+      server.agents[0]?.context.requestEnd("idle");
+      await lines(page, "system").waitFor();
+
+      const [, goodbye] = await lineTexts(page);
+      const read = await announced(page);
+      expect(read).toContainEqual(expect.stringContaining(String(goodbye)));
+      expect(read).not.toContainEqual(expect.stringContaining(SENTENCE));
+    });
+  });
+
+  describe("when the user ends the call while a sentence is being spoken", () => {
+    it("then nothing of it is read", async () => {
+      const { page, server } = await openPage();
+      await listenToTranscript(page);
+      await agentSpeaks(page, server, "s1", SENTENCE);
+
+      await page.locator(`#${ids.endCall}`).click();
+      await lines(page, "system").waitFor();
+
+      expect(await announced(page)).toEqual([]);
+    });
+  });
+
+  describe("when a call follows one that ended with a failed voice", () => {
+    it("then its lines are not read over the voice", async () => {
+      const { page, server } = await openPage();
+      await page.evaluate('window.speechStandIn.loseVoice("fails")');
+      await agentSaid(server, "s1", QUESTION);
+      await page.locator(`#${ids.endCall}`).click();
+      await page.evaluate("window.speechStandIn.loseVoice(null)");
+      await listenToTranscript(page);
+
+      await page.locator(`#${ids.startCall}`).click();
+      await page.locator(`#${ids.interrupt}:enabled`).waitFor();
+      server.agents[1]?.context.port.say("s1", SENTENCE);
+      await lines(page, "agent").filter({ hasText: SENTENCE }).waitFor();
+
+      expect(await announced(page)).toEqual([]);
     });
   });
 

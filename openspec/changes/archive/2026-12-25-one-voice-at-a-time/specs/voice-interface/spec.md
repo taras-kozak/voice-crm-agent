@@ -26,8 +26,18 @@ The transcript SHALL show the user's lines, the agent's spoken sentences and sho
 
 #### Scenario: The voice fails
 
-- **WHEN** the browser could not speak a sentence of the agent
-- **THEN** that sentence and the lines after it are announced, until a sentence is spoken again
+- **WHEN** the browser could not speak a sentence of the agent, or broke off in the middle of it
+- **THEN** that sentence and the lines after it are announced, until a sentence is spoken again or a new call starts
+
+#### Scenario: The voice hangs and the user goes on
+
+- **WHEN** the voice has not started a sentence for more than three seconds, and the user interrupts it
+- **THEN** the lines after that sentence are announced, as after a failed voice
+
+#### Scenario: The end of the call cuts the goodbye off
+
+- **WHEN** the server or a lost connection closes the call before the goodbye was spoken to its end
+- **THEN** the whole goodbye is announced, and a sentence that the goodbye replaced is not
 
 #### Scenario: The call ends
 

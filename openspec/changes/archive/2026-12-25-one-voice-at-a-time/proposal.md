@@ -6,6 +6,7 @@ In the first call with a screen reader (VoiceOver in Chrome, 2026-12-25) the use
 
 - While the browser speaks the agent's sentences, new lines of the transcript are not announced. A screen reader can still go to the transcript and read them.
 - Without a voice the lines are announced as before. If the voice fails in the middle of a call, the failed sentence and the lines after it are announced.
+- A goodbye that the end of the call cuts off is announced whole: it may be the only word on whether the contact was saved.
 - The end of the call is still announced, by the call status.
 
 The user's own lines and the action lines are silent too while there is a voice. They appear when the agent speaks, so they would cover it, and the agent says itself what it does and reads the details back.
@@ -30,4 +31,4 @@ None.
 
 ## Impact
 
-`src/client/main.ts` and `src/client/transcript.ts`. The page looks the same.
+`src/client/main.ts`, `src/client/transcript.ts` and the speakers, which now report a failed voice. The page looks the same.

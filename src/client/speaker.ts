@@ -14,9 +14,11 @@ export interface SpeechResult {
 
 /**
  * `aloud` tells whether a voice spoke any of the sentence: without one, the microphone had nothing
- * to hear. It stays on the page, since the server treats a sentence that was only shown as spoken.
+ * to hear. `failed` tells whether the voice gave up on it, before its first word or after, or kept
+ * silent too long. Both stay on the page, since the server treats a sentence that was only shown
+ * as spoken.
  */
-export type SpeechDone = (result: SpeechResult, aloud: boolean) => void;
+export type SpeechDone = (result: SpeechResult, aloud: boolean, failed: boolean) => void;
 
 export interface Speaker {
   /** Queues a sentence. `done` is called exactly once, when it ended or was cut off. */
@@ -40,7 +42,7 @@ export class SilentSpeaker implements Speaker {
 
   say(text: string, done: SpeechDone): void {
     queueMicrotask(() => {
-      done({ complete: true, spoken: text, approximate: false }, false);
+      done({ complete: true, spoken: text, approximate: false }, false, true);
     });
   }
 
