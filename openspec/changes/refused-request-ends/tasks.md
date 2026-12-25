@@ -5,6 +5,6 @@
 
 ## 2. Tests and documents
 
-- [ ] 2.1 A question after a refused request does not save; an agreement after it does, also over the reading
+- [x] 2.1 A question after a refused request does not save; an agreement after it does, also over the reading
 - [x] 2.2 The decisions, the README and the description of one call say what the check holds
 - [ ] 2.3 Repeat the fifteen typed calls on the hosted demo and write the result into `docs/what-we-tried.md`

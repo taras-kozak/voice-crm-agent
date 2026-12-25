@@ -11,6 +11,7 @@ import {
   calls,
   HeldReply,
   replies,
+  saveUse,
   ScriptedModel,
   toolUse,
 } from "../../src/server/testing/scripted-model.ts";
@@ -26,7 +27,7 @@ const LAST_WORDS_OF_THE_CHECK = "There are three accounts.";
 const CUT_OFF_TOKENS = 7;
 
 function save(quote: string): ModelReply {
-  return calls(toolUse("save_contact", { say: "Saving it.", user_confirmation: quote }));
+  return calls(saveUse(quote, { say: "Saving it." }));
 }
 
 /** The replies of a model that does everything right, by the line of the user they answer. */

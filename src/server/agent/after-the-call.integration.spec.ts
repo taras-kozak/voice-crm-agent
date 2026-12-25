@@ -11,7 +11,14 @@ import {
   type TestServer,
   type TestServerOptions,
 } from "../testing/harness.ts";
-import { calls, HeldReply, replies, ScriptedModel, toolUse } from "../testing/scripted-model.ts";
+import {
+  calls,
+  HeldReply,
+  replies,
+  saveUse,
+  ScriptedModel,
+  toolUse,
+} from "../testing/scripted-model.ts";
 
 const SAY = "I'm doing that now.";
 const ANNA = { firstName: "Anna", lastName: "Testenko" };
@@ -25,7 +32,7 @@ type Crm = TestServer["crmCalls"][number]["driver"];
 
 let server: TestServer | undefined;
 
-const saves = () => calls(toolUse("save_contact", { say: SAY, user_confirmation: YES }));
+const saves = () => calls(saveUse(YES));
 
 /** Opens a call on the real agent and waits for the greeting, which the page has spoken. */
 async function openCall(model: ScriptedModel, options: TestServerOptions = {}) {
