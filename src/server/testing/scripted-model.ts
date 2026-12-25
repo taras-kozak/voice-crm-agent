@@ -17,6 +17,25 @@ export function toolUse(name: string, input: unknown): ContentBlock {
   return { type: "tool_use", id: `call_${toolUseCount}`, name, input };
 }
 
+interface SaveOptions {
+  /** What the model says of the user's latest message, taken by itself. */
+  latest?: "agrees_or_asks_to_save" | "does_something_else";
+  say?: string;
+}
+
+/** The input of a `save_contact` that quotes the user, by default as an agreement. */
+export function saveInput(
+  quote: string,
+  { latest = "agrees_or_asks_to_save", say = "I'm doing that now." }: SaveOptions = {},
+): Record<string, string> {
+  return { latest_message: latest, say, user_confirmation: quote };
+}
+
+/** A `save_contact` block of a reply. */
+export function saveUse(quote: string, options?: SaveOptions): ContentBlock {
+  return toolUse("save_contact", saveInput(quote, options));
+}
+
 /** A reply that asks for these tools. It opens with a block the loop does not read, as real replies do. */
 export function calls(...uses: ContentBlock[]): ModelReply {
   const thinking = { type: "thinking", thinking: "", signature: `signature-${toolUseCount}` };

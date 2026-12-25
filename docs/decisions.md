@@ -124,6 +124,11 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   every call and still refused eight clear requests in one, all of which the model had understood. The code now
   checks what needs no meaning: the form has not changed since, the message is the latest and unused, and it is not
   the agent's own voice. [Plan][consent]
+- **A refused request to save is used up.** "Save it right now, do not ask me", said together with the contact, was refused, and
+  then carried out at the user's next message, even when that only asked why nothing was saved: in nine of ten calls.
+  With each save the model now says what the latest message does by itself, and the server refuses all but an
+  agreement or a request. Rejected: a list of questions, only one more rule in the prompt, and a save only after the
+  question was asked, since a clear request over the reading counts. [Plan][refused-request]
 - **One agreement allows one try.** After a save that nothing confirmed, that form is never saved again: the
   contact may already exist, and the agent cannot delete a duplicate. [Plan][agent-loop]
 - **The server writes the sentence that reads the form back.** It is built from what the form holds, so a value that
@@ -392,6 +397,7 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [one-voice]: ../openspec/changes/archive/2026-12-25-one-voice-at-a-time/proposal.md
 [final-lines]: ../openspec/changes/archive/2026-12-25-announce-what-is-final/proposal.md
 [visible]: ../openspec/changes/archive/2026-12-25-keep-the-page-visible/proposal.md
+[refused-request]: ../openspec/changes/refused-request-ends/proposal.md
 [save-gate-class]: ../openspec/changes/archive/2026-12-24-one-save-gate/proposal.md
 [message-fields]: ../openspec/changes/archive/2026-12-24-say-what-changed/proposal.md
 [shared-folder]: ../openspec/changes/archive/2026-12-24-share-one-folder/proposal.md

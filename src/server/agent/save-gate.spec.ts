@@ -45,8 +45,8 @@ function afterTry(): SaveGate {
   return gate;
 }
 
-function reasonFor(gate: SaveGate, quote: string): string {
-  const decision = gate.check(quote);
+function reasonFor(gate: SaveGate, quote: string, agrees = true): string {
+  const decision = gate.check({ quote, agrees });
   return decision.allowed ? "allowed" : decision.reason;
 }
 
@@ -95,6 +95,42 @@ describe("SaveGate", () => {
       expect(reasonFor(gate, quote)).toBe("not_latest");
     },
   );
+
+  describe("when the model says that the latest message does not agree", () => {
+    const QUESTION = "Why did you not save it?";
+
+    it("refuses, also a message that would allow the save otherwise", () => {
+      expect(reasonFor(afterReading([QUESTION]), QUESTION, false)).toBe("no_agreement");
+      expect(reasonFor(afterReading([QUESTION]), QUESTION, true)).toBe("allowed");
+    });
+
+    it("names first that the words are older than the form", () => {
+      expect(reasonFor(afterReading([]), "Create a contact", false)).toBe("said_before");
+    });
+
+    it("names first that the quote is from another message", () => {
+      const gate = afterReading(["Yes, create the contact", QUESTION]);
+
+      expect(reasonFor(gate, "Yes, create the contact", false)).toBe("not_latest");
+    });
+
+    // A wrong first judgement does not cost the user a second request.
+    it("lets the model correct itself on the same message", () => {
+      const gate = afterReading(["Why not? I told you to create it"]);
+      expect(reasonFor(gate, "I told you to create it", false)).toBe("no_agreement");
+
+      expect(reasonFor(gate, "I told you to create it")).toBe("allowed");
+    });
+
+    it("allows the next message that agrees", () => {
+      const gate = afterReading([QUESTION]);
+      expect(reasonFor(gate, QUESTION, false)).toBe("no_agreement");
+
+      gate.userSaid("Yes, go ahead", HEARD);
+
+      expect(reasonFor(gate, "Yes, go ahead")).toBe("allowed");
+    });
+  });
 
   describe("when the user's words may be the agent's own voice", () => {
     it.each([
@@ -215,7 +251,7 @@ describe("SaveGate", () => {
     ["the words may be the agent's own", afterReading(["Yes"], ["Description: Yes."])],
     ["the consent was used", afterTry()],
   ])("when %s, tells the model to ask, and not for certain words", (_case, gate) => {
-    const decision = gate.check("Yes");
+    const decision = gate.check({ quote: "Yes", agrees: true });
 
     const message = decision.allowed ? "" : decision.message;
     expect(message).toContain("read_back");
