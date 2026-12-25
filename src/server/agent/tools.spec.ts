@@ -60,7 +60,7 @@ describe("parseToolCall", () => {
 
   it.each([
     ["is missing", {}],
-    ["is not one of the two", { latest_message: "yes" }],
+    ["is not one of the answers", { latest_message: "yes" }],
   ])("refuses a save when what the latest message does %s, naming the field", (_case, given) => {
     const { latest_message: _omitted, ...rest } = saveInput("Yes, save it");
 

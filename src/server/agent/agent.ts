@@ -70,6 +70,7 @@ import {
   failed,
   NOT_EXECUTED,
   type ToolOutcome,
+  WHAT_ALLOWS_A_SAVE,
 } from "./tool-results.ts";
 import {
   ASKING_TOOLS,
@@ -203,10 +204,6 @@ function definedOnly(fields: FieldValues): Record<string, string> {
   }
   return named;
 }
-
-/** Goes with the save question, so the model reads it right before the user's answer. */
-const WHAT_ALLOWS_A_SAVE =
-  "Save only if their next message itself agrees or asks for the save. If it only asks why the contact is not saved yet, answer that instead.";
 
 type SaveInput = Extract<ToolCall, { name: "save_contact" }>["input"];
 

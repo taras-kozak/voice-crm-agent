@@ -24,6 +24,10 @@ export interface ToolOutcome {
   form?: FormState;
 }
 
+/** Goes with the save question, so the model reads it right before the user's answer. */
+export const WHAT_ALLOWS_A_SAVE =
+  "Save only if their next message itself agrees or asks for the save. If it only asks why the contact is not saved yet, answer that instead.";
+
 export const NOT_EXECUTED = "Not executed: the user interrupted.";
 
 const FIELD_NAMES: Record<string, string> = {
