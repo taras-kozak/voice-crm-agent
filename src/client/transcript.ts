@@ -32,13 +32,21 @@ function lineElements(role: LineRole, text: string): { item: HTMLElement; words:
 }
 
 export class Transcript {
-  /** What scrolls. Screen readers read aloud each line that is added inside it. */
+  /** What scrolls, and the log a screen reader may read new lines from. */
   private readonly panel: HTMLElement;
   private readonly list: HTMLElement;
 
   constructor(panel: HTMLElement, list: HTMLElement) {
     this.panel = panel;
     this.list = list;
+  }
+
+  /**
+   * Whether a screen reader reads each new line aloud. While the agent speaks its sentences, that
+   * would be a second voice saying the same.
+   */
+  announceLines(isOn: boolean): void {
+    this.panel.setAttribute("aria-live", isOn ? "polite" : "off");
   }
 
   /** A new call starts with an empty transcript. */

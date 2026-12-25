@@ -59,10 +59,11 @@ let accessCode = takeAccessCode(window.location, window.history);
 const transcript = new Transcript(ui.transcript, ui.transcriptLines);
 const frames = new FrameView(ui.frame);
 // A browser without speech synthesis shows the sentences only.
-const speaker: Speaker =
-  "speechSynthesis" in window && "SpeechSynthesisUtterance" in window
-    ? new BrowserSpeaker(window.speechSynthesis)
-    : new SilentSpeaker();
+const hasVoice = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+const speaker: Speaker = hasVoice
+  ? new BrowserSpeaker(window.speechSynthesis)
+  : new SilentSpeaker();
+transcript.announceLines(!hasVoice);
 
 let connection: CallConnection | undefined;
 let inCall = false;
@@ -302,8 +303,11 @@ function sayAloud(id: string, text: string): void {
   speaker.say(text, (result, aloud) => {
     if (aloud) {
       voice.sentenceEnded(result.spoken, text);
+      transcript.announceLines(false);
     } else if (result.complete) {
       voice.sentenceShown();
+      // The voice failed: from here on a screen reader reads what the agent says.
+      transcript.announceLines(true);
     }
     // Only an interruption shortens the line. A sentence the end of the call cut off stays whole:
     // a goodbye may be the only word on whether the contact was saved.
