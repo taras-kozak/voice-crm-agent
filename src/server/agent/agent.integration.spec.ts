@@ -2618,7 +2618,7 @@ describe("Given a form that was read back to the user", () => {
       expect(crm.saved).toHaveLength(2);
     });
 
-    it("then the model learns that the user was asked", async () => {
+    it("then the model learns that the user was asked, and what allows a save now", async () => {
       const { model, say, requestNumber } = await givenTold(replies("Take your time."));
 
       say("Let me think");
@@ -2626,6 +2626,7 @@ describe("Given a form that was read back to the user", () => {
 
       const [result] = resultsOf(lastMessage(model.requests[2]));
       expect(String(result?.["content"])).toContain(SAVE_QUESTION);
+      expect(result?.["content"]).toContain(WHAT_ALLOWS_A_SAVE);
     });
 
     it.each(["Yes", "Create a new one", "Create it"])(
