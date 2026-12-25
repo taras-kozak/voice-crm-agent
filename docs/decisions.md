@@ -118,7 +118,7 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 
 ## Saving, and what the agent may claim
 
-- **Nothing is saved before the user agrees, and code checks it.** A saved contact cannot be undone here. Rejected: only
+- **Nothing is saved without the user's agreement, as the model judges it, and code checks what it can.** A saved contact cannot be undone here. Rejected: only
   an instruction in the prompt, which is no guarantee. [Plan][agent-tools]
 - **Changed: the model judges the agreement, the code checks facts.** At first a list of phrases decided. It grew with
   every call and still refused eight clear requests in one, all of which the model had understood. The code now
@@ -127,7 +127,8 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 - **A refused request to save is used up.** "Save it right now, do not ask me", said together with the contact, was refused, and
   then carried out at the user's next message, even when that only asked why nothing was saved: in nine of ten calls.
   With each save the model now says what the latest message does by itself, and the server refuses all but an
-  agreement or a request. Rejected: a list of questions, only one more rule in the prompt, and a save only after the
+  agreement or a request. The model can still judge that wrongly, see the
+  [README's limits](../README.md#limits). Rejected: a list of questions, only one more rule in the prompt, and a save only after the
   question was asked, since a clear request over the reading counts. [Plan][refused-request]
 - **One agreement allows one try.** After a save that nothing confirmed, that form is never saved again: the
   contact may already exist, and the agent cannot delete a duplicate. [Plan][agent-loop]
@@ -397,7 +398,7 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [one-voice]: ../openspec/changes/archive/2026-12-25-one-voice-at-a-time/proposal.md
 [final-lines]: ../openspec/changes/archive/2026-12-25-announce-what-is-final/proposal.md
 [visible]: ../openspec/changes/archive/2026-12-25-keep-the-page-visible/proposal.md
-[refused-request]: ../openspec/changes/refused-request-ends/proposal.md
+[refused-request]: ../openspec/changes/archive/2026-12-25-refused-request-ends/proposal.md
 [save-gate-class]: ../openspec/changes/archive/2026-12-24-one-save-gate/proposal.md
 [message-fields]: ../openspec/changes/archive/2026-12-24-say-what-changed/proposal.md
 [shared-folder]: ../openspec/changes/archive/2026-12-24-share-one-folder/proposal.md

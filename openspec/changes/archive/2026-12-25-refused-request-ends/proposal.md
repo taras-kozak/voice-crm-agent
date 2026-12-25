@@ -23,6 +23,8 @@ Rejected:
 - Allowing a save only after the question "Shall I create this contact?" was asked. A clear request over the reading counts, because users cut the reading off and expect the save.
 - A second request to the model that judges the message alone. It costs time and tokens at every save.
 
+Result, measured on the hosted demo: a third answer and the reminder made no difference we could see. After a request to save that was refused, a mere question still saved in eight of fourteen calls. Every real agreement saved at once, in ten calls over both rounds.
+
 Not solved: the model can still judge that one message wrongly. After a refusal it can also call the save again on the same message and now say that it agrees. The server lets that through, so that a wrong first judgement does not cost the user a second request.
 
 ## Capabilities
