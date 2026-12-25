@@ -87,6 +87,12 @@ const toolSchemas = {
       .describe("True only when the user asks to hear the details once more."),
   }),
   save_contact: z.strictObject({
+    // First, so the model judges the message before it writes that it is saving.
+    latest_message: z
+      .enum(["agrees_or_asks_to_save", "does_something_else"])
+      .describe(
+        "What the user's latest message does, taken by itself and apart from what they said before. A question about the save, such as why the contact is not saved yet, does something else.",
+      ),
     say,
     user_confirmation: z
       .string()
@@ -127,7 +133,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   read_back:
     "Read the form's current values aloud to the user. The server builds the sentence from the form, then asks the user whether to save, so add nothing after it. Call it when the user has nothing more to add, has not asked for the save yet and has no question that you did not answer. When they already heard the form as it is now, only the question is asked.",
   save_contact:
-    "Save the new contact. Call it as soon as the user's latest message, in any words, agrees to the contact on the form or asks for it. Not when that message refuses, corrects, asks or answers something else. When the CRM has a similar contact, the first call tells the user and asks them whether to create this one; the next call creates it. The result holds the stored record.",
+    "Save the new contact. Call it as soon as the user's latest message, in any words, agrees to the contact on the form or asks for it. Not when that message refuses, corrects, asks or answers something else, whatever they asked for before. When the CRM has a similar contact, the first call tells the user and asks them whether to create this one; the next call creates it. The result holds the stored record.",
   cancel_form: "Leave the new contact form without saving.",
   find_contacts: "Search the Contacts list by name.",
   open_record: "Open a saved contact's page by its id.",

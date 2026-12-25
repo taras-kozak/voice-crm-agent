@@ -164,8 +164,9 @@ To follow one call through the code, file by file and in the order in which it h
 - **The model hears the consent, the code checks the facts.** Whether "come on, just create it"
   is a yes is the model's to say, so no list of phrases stands between the user and the save. What
   a model can get wrong without noticing is checked in code: `save_contact` runs only if the user
-  spoke after the form got its current values, the message is their latest one, and it is not the
-  agent's own voice. One agreement allows one try. A form the user already knows is not read again
+  spoke after the form got its current values, the message is their latest one, the model says that this
+  message itself agrees or asks for the save, and it is not the agent's own voice. A request that was refused is
+  used up, so it cannot come back with the next message. One agreement allows one try. A form the user already knows is not read again
   unless they ask, and after a correction only the changed values are read. After a save the CRM
   did not confirm, that form is never saved again: the contact may already exist.
 - **Say it all at once.** The browser cuts speech at every pause. The page waits 1.5 seconds of

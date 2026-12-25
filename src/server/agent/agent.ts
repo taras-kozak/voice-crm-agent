@@ -204,6 +204,8 @@ function definedOnly(fields: FieldValues): Record<string, string> {
   return named;
 }
 
+type SaveInput = Extract<ToolCall, { name: "save_contact" }>["input"];
+
 class ContactAgent implements CallAgent {
   private readonly deps: AgentDeps;
   private readonly context: AgentContext;
@@ -1006,7 +1008,7 @@ class ContactAgent implements CallAgent {
       return this.readBack(call.input.whole_form_again === true, signal);
     }
     if (call.name === "save_contact") {
-      return this.save(call.input.say, call.input.user_confirmation, signal);
+      return this.save(call.input, signal);
     }
     // Before the sentence, which would tell the user that another contact is being created.
     if (call.name === "start_new_contact" && (await this.holdsUnsaved())) {
@@ -1259,7 +1261,7 @@ class ContactAgent implements CallAgent {
     this.reading = undefined;
     if (signal.aborted) {
       return describeForm(
-        "The user interrupted while the form was being read aloud, and was not asked whether to save. If their words agree to the contact or ask for it, however they put it, call save_contact now with those words. Otherwise deal with what they said first. The form holds:",
+        "The user interrupted while the form was being read aloud, and was not asked whether to save. If those words themselves agree to the contact or ask for it, however they put it, call save_contact now with them. Otherwise deal with what they said first: what they asked for before no longer counts. The form holds:",
         form,
       );
     }
@@ -1297,17 +1299,20 @@ class ContactAgent implements CallAgent {
     this.askToSave();
   }
 
-  private async save(sentence: string, quote: string, signal: AbortSignal): Promise<ToolOutcome> {
+  private async save(input: SaveInput, signal: AbortSignal): Promise<ToolOutcome> {
     if (this.saveUnconfirmed) {
       this.deps.log("save_refused", { session: this.context.sessionId, reason: "unconfirmed" });
       return { text: MAY_BE_STORED, isError: true };
     }
-    const decision = this.gate.check(quote);
+    const decision = this.gate.check({
+      quote: input.user_confirmation,
+      agrees: input.latest_message === "agrees_or_asks_to_save",
+    });
     if (!decision.allowed) {
       this.deps.log("save_refused", { session: this.context.sessionId, reason: decision.reason });
       return { text: decision.message, isError: true };
     }
-    if (!(await this.narrate(sentence, signal))) {
+    if (!(await this.narrate(input.say, signal))) {
       return { text: "Not saved: the user interrupted." };
     }
     this.gate.consentUsed();
