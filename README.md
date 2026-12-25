@@ -226,7 +226,9 @@ of it, is in [docs/what-we-tried.md](docs/what-we-tried.md).
   Safari has a recognition of its own, which was not tried.
 - **Headphones.** On speakers the browser takes the agent's voice out of the microphone. Where it
   cannot (a phone, an older browser, a Mac that refused the permission), only the echo guard does
-  the work, tuned on the phrases of a few calls by one person.
+  the work, tuned on the phrases of a few calls by one person. Talking over the agent can also cost the first sound of
+  a sentence: in one measured call "Email is" was written down as "mail is" (see
+  [what we tried](docs/what-we-tried.md)).
 - **Few runs with a real model.** A contact was created and saved by voice in a few calls
   by one person. `pnpm check:agent` checks what the agent did and prints its replies for a person
   to read. It ran seven times. The model varies from run to run: with the rules as they are now everything
@@ -238,10 +240,10 @@ of it, is in [docs/what-we-tried.md](docs/what-we-tried.md).
 - **English only**, for recognition and speech.
 - **Few calls with a screen reader.** The page tests check the page with `axe-core` against WCAG 2.2 A and AA,
   before a call and during one. They also check that Tab reaches the controls, that the focus ring and the edge of the
-  fields stand out, and which changes the page announces. One person saved contacts by voice with VoiceOver on. At first
-  VoiceOver read each sentence over the agent's voice; since that was corrected they heard one voice. In one
-  call in between the agent did not seem to hear them, and the cause was not found. NVDA was not tried. A screen reader
-  still names the controls and reads the status lines while the agent speaks.
+  fields stand out, and which changes the page announces. One person saved contacts by voice with VoiceOver on. In the
+  first call VoiceOver read each sentence over the agent's voice. After the page was changed, they heard one voice in
+  one call. In a call shortly before that one the agent did not seem to hear them, and the cause was not found. NVDA was
+  not tried. A screen reader still names the controls and reads the status lines, also while the agent speaks.
 - **Gemini can be slow, and this server cannot change that.** On free keys the same kind of request
   took from 0.6 to 9 seconds, and in one test call six of seven took longer than two. The user then
   waits in silence. None of those requests was refused for a spent quota, and writing down speech,
