@@ -242,12 +242,11 @@ of it, is in [docs/what-we-tried.md](docs/what-we-tried.md).
   the work, tuned on the phrases of a few calls by one person. Talking over the agent can also cost the first sound of
   a sentence: in one measured call "Email is" was written down as "mail is" (see
   [what we tried](docs/what-we-tried.md)).
-- **A request to save outlives its refusal.** When you name a contact and add "save it right now, do not ask me", the
-  server refuses, since the form was still empty when you said that, and the agent reads the form back. But then it
-  saved at the user's next message in nine of ten typed calls, although that message was only a question such as "Did
-  you save it?". The server lets that through: the question came after the form was filled in, and the server does not
-  look at what words mean. When nobody had asked for a save, the same question led to none, in four calls (see
-  [what we tried](docs/what-we-tried.md)).
+- **The model can still take a question for a yes.** When you name a contact and add "save it right now, do not ask me",
+  the server refuses, since the form was still empty when you said that, and the agent reads the form back. After that,
+  "Why did you not save it right away?" made it save in three of five typed calls. "Did you save it? If not, why
+  not?", asked while it was reading, did so in none of six. When nobody had asked for a save, a question led to none,
+  in four calls (see [what we tried](docs/what-we-tried.md)).
 - **Few runs with a real model.** A contact was created and saved by voice in a few calls
   by one person. `pnpm check:agent` checks what the agent did and prints its replies for a person
   to read. It ran seven times. The model varies from run to run: with the rules as they are now everything

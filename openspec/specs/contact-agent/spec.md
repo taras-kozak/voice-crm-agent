@@ -148,7 +148,9 @@ After a change to a form the user has heard to its end, `read_back` SHALL read o
 
 ### Requirement: Save only after the user's confirmation
 
-The model SHALL decide whether the user agreed to the contact or asked for it. It SHALL go by what they mean in their latest message, in any words and any language, also when the recognizer garbled them or when they are annoyed; no list of phrases SHALL stand between the user and the save. The system prompt SHALL tell the model to call `save_contact` as soon as the user agrees or asks, whether or not the form was read aloud, and not to call it when their latest message refuses or puts the save off, asks a question, corrects or adds a detail, or answers something else the agent asked.
+The model SHALL decide whether the user agreed to the contact or asked for it. It SHALL go by what they mean in their latest message, in any words and any language, also when the recognizer garbled them or when they are annoyed; no list of phrases SHALL stand between the user and the save. The system prompt SHALL tell the model to call `save_contact` as soon as the user agrees or asks, whether or not the form was read aloud, and not to call it when their latest message refuses or puts the save off, asks a question, corrects or adds a detail, or answers something else the agent asked. A request the server refused SHALL be used up: the system prompt SHALL tell the model that only a new message that itself agrees, or asks for the save, allows one, and so SHALL the result of a save refused because the user did not know the form when they spoke, or because their latest message does not agree. A save refused only because the quote is not from the latest message MAY be called again with words from that message.
+
+With each `save_contact` the model SHALL say what the user's latest message does, taken by itself and apart from what they said before: it agrees to the save or asks for it, or it does something else. A message that asks a question and also asks for the save SHALL count as asking for it. A message the user went on with before the agent answered SHALL be judged together with the one it continues, unless a save on that one was already refused.
 
 The server SHALL decide in code what does not depend on meaning. `save_contact` SHALL run only when all of these hold; otherwise the `tool_result` SHALL name the failed condition and tell the model what to do:
 
@@ -158,6 +160,7 @@ The server SHALL decide in code what does not depend on meaning. `save_contact` 
 4. The message is not the agent's own voice ("The agent's own words are no confirmation").
 5. No save was tried since that message, and no interruption came after it: one confirmation allows one try.
 6. The user did not begin to say it before the page had everything sent up to its last return to the call (`call-session`, "A call outlives a cut connection").
+7. The model says that the latest message agrees to the save or asks for it.
 
 #### Scenario: Confirmed
 
@@ -218,6 +221,16 @@ The server SHALL decide in code what does not depend on meaning. `save_contact` 
 
 - **WHEN** the user says "Create a contact for Olha Testenko and save it", and the model fills the form and calls `save_contact`
 - **THEN** the save does not run, because the user has not seen the filled form
+
+#### Scenario: A question after a refused request
+
+- **WHEN** the user named the contact together with "save it right now, do not ask me", that save was refused, the form was read back, the user then asks "Why did you not save it?", and the model calls `save_contact` and says that this message does something else
+- **THEN** the save does not run, and the `tool_result` tells the model to deal with the question and that the earlier request no longer counts
+
+#### Scenario: Agreement after a refused request
+
+- **WHEN** the same save was refused, and the user says "Yes, go ahead" while the form is read back or after it, and the model calls `save_contact` and says that this message agrees
+- **THEN** the driver saves the contact
 
 ### Requirement: A similar contact is created when the user wants it
 

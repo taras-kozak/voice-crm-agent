@@ -397,7 +397,7 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [one-voice]: ../openspec/changes/archive/2026-12-25-one-voice-at-a-time/proposal.md
 [final-lines]: ../openspec/changes/archive/2026-12-25-announce-what-is-final/proposal.md
 [visible]: ../openspec/changes/archive/2026-12-25-keep-the-page-visible/proposal.md
-[refused-request]: ../openspec/changes/refused-request-ends/proposal.md
+[refused-request]: ../openspec/changes/archive/2026-12-25-refused-request-ends/proposal.md
 [save-gate-class]: ../openspec/changes/archive/2026-12-24-one-save-gate/proposal.md
 [message-fields]: ../openspec/changes/archive/2026-12-24-say-what-changed/proposal.md
 [shared-folder]: ../openspec/changes/archive/2026-12-24-share-one-folder/proposal.md
