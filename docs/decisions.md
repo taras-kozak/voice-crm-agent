@@ -281,6 +281,10 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   refactoring and pass while the modules disagree. [Testing][testing], [Plan][main]
 - **The real model is tried by hand.** `pnpm check:agent` costs tokens, so it is not in CI. The script checks what the CRM
   holds and prints the wording for a person to read. [Plan][agent-check]
+- **The page's contrast is checked by `axe-core` in the page tests.** Three colours were too faint and nobody had noticed. It is one package
+  without dependencies. What it does not measure, the focus ring and the edge of a field, a test of our own does. Rejected:
+  `@axe-core/playwright`, a second package around the same check, and a scan of the hosted demo, which finds a fault
+  only after the deploy. [Plan][visible]
 - **No coverage threshold, Sonar or Snyk.** Out of proportion for a demo of this size. [Plan][setup]
 - **Node runs the TypeScript files directly.** So `tsx` and `dotenv` were removed. [Plan][driver]
 - **oxfmt, oxlint and knip.** Most of this code is asynchronous, and the type-aware rules catch a promise that nobody
@@ -379,6 +383,7 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [model-settings]: ../openspec/changes/archive/2026-12-24-switchable-model-settings/design.md
 [frozen-browser]: ../openspec/changes/archive/2026-12-24-replace-frozen-browser/proposal.md
 [keep-up]: ../openspec/changes/archive/2026-12-24-keep-the-demo-up/proposal.md
+[visible]: ../openspec/changes/archive/2026-12-25-keep-the-page-visible/proposal.md
 [save-gate-class]: ../openspec/changes/archive/2026-12-24-one-save-gate/proposal.md
 [message-fields]: ../openspec/changes/archive/2026-12-24-say-what-changed/proposal.md
 [shared-folder]: ../openspec/changes/archive/2026-12-24-share-one-folder/proposal.md

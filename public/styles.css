@@ -3,6 +3,8 @@
   --ink: #1c2330;
   --muted: #5d6778;
   --line: #d9dee7;
+  /* The edge of what can be pressed or typed into: at least 3 to 1 with the page behind it. */
+  --edge: #7c8698;
   --panel: #f6f7fa;
   --accent: #1f5fd1;
   --danger: #b3261e;
@@ -178,7 +180,7 @@ h2 {
 }
 
 .transcript .hearing {
-  opacity: 0.6;
+  color: var(--muted);
   font-style: italic;
 }
 
@@ -205,7 +207,7 @@ button,
 input {
   font: inherit;
   padding: 7px 12px;
-  border: 1px solid #b8c0cc;
+  border: 1px solid var(--edge);
   border-radius: 6px;
   background: #fff;
   color: var(--ink);
@@ -225,8 +227,9 @@ input:disabled {
 button:focus-visible,
 input:focus-visible,
 a:focus-visible {
-  outline: 3px solid #8ab0f5;
-  outline-offset: 1px;
+  outline: 3px solid var(--accent);
+  /* The gap keeps the ring apart from a button of the same colour. */
+  outline-offset: 2px;
 }
 
 button.primary {
