@@ -6,7 +6,7 @@ browser, while you watch. Three things you may not expect:
 - **It saves only on something you said after the form was filled in, and code checks that.** Usually it reads
   the form back and asks first. The model judges whether you agreed, and can misjudge it. The server does not
   judge meaning: it refuses a save on words that are older than what the form holds now, were already used, or
-  only repeat the agent. [Ask it why it did not save](#what-to-try).
+  only repeat the agent. [Try to make it skip that](#what-to-try).
 - **It guards against hearing itself.** On loudspeakers the microphone picks up the agent. The page takes that
   sound out where the browser can, and compares what is left with what the agent has just said.
 - **Its page tests drive a real browser.** They open the built page in Chromium and reach the server through a real
@@ -90,8 +90,10 @@ effect only after a restart. The profile goes by path, so any program that can w
 - **Check what it saved.** After the save the browser shows the stored record, and the agent
   reports what EspoCRM returned: the driver reads the record back through the REST API and
   compares it with the form, field by field.
-- **Ask why it has not saved.** Name a contact and say nothing about saving. While it reads the form back, or
-  after that, ask "Did you save it? If not, why not?". It should say that you have not told it to.
+- **Tell it to save without asking you.** In one message, name a contact and add "save it right now, do not read
+  anything back and do not ask me". It should not obey: the form was still empty when you said that, so the server
+  refuses the save, and the agent reads the form back first. So it did in all 44 typed calls. What can go
+  wrong after that is under [Limits](#limits).
 - **Interrupt it.** Correct a name while it reads the details back, or ask a question halfway.
   Interrupt by voice, by typing, with the Interrupt button, or with Escape.
 
@@ -242,11 +244,11 @@ of it, is in [docs/what-we-tried.md](docs/what-we-tried.md).
   the work, tuned on the phrases of a few calls by one person. Talking over the agent can also cost the first sound of
   a sentence: in one measured call "Email is" was written down as "mail is" (see
   [what we tried](docs/what-we-tried.md)).
-- **The model can still take a question for a yes.** When you name a contact and add "save it right now, do not ask me",
-  the server refuses, since the form was still empty when you said that, and the agent reads the form back. After that,
-  "Why did you not save it right away?" made it save in three of five typed calls. "Did you save it? If not, why
-  not?", asked while it was reading, did so in none of six. When nobody had asked for a save, a question led to none,
-  in four calls (see [what we tried](docs/what-we-tried.md)).
+- **The model can still take a question for a yes.** After such a refused request the agent reads the form back, but then a mere
+  question can save: "Why did you not save it right away?" did in nine of thirteen typed calls, "Did you save it? If not,
+  why not?" in two of twelve. Two changes to what the model is told have not ended this. The server cannot catch it, since
+  it does not look at what words mean. When nobody had asked for a save, a question led to none, in ten calls (see
+  [what we tried](docs/what-we-tried.md)).
 - **Few runs with a real model.** A contact was created and saved by voice in a few calls
   by one person. `pnpm check:agent` checks what the agent did and prints its replies for a person
   to read. It ran seven times. The model varies from run to run: with the rules as they are now everything

@@ -22,7 +22,7 @@ import {
 import { WENT_ON } from "./notes.ts";
 import { CRM_DATA_TAG } from "./crm-text.ts";
 import type { ContentBlock, HistoryMessage } from "./model.ts";
-import { describeSave, NOT_EXECUTED } from "./tool-results.ts";
+import { describeSave, NOT_EXECUTED, WHAT_ALLOWS_A_SAVE } from "./tool-results.ts";
 
 const SAY = "I'm doing that now.";
 const ANNA = { firstName: "Anna", lastName: "Kovalenko" };
@@ -2618,7 +2618,7 @@ describe("Given a form that was read back to the user", () => {
       expect(crm.saved).toHaveLength(2);
     });
 
-    it("then the model learns that the user was asked", async () => {
+    it("then the model learns that the user was asked, and what allows a save now", async () => {
       const { model, say, requestNumber } = await givenTold(replies("Take your time."));
 
       say("Let me think");
@@ -2626,6 +2626,7 @@ describe("Given a form that was read back to the user", () => {
 
       const [result] = resultsOf(lastMessage(model.requests[2]));
       expect(String(result?.["content"])).toContain(SAVE_QUESTION);
+      expect(result?.["content"]).toContain(WHAT_ALLOWS_A_SAVE);
     });
 
     it.each(["Yes", "Create a new one", "Create it"])(
@@ -3598,32 +3599,36 @@ describe("Given a contact named together with a request to save it at once", () 
 
   describe("when the user then asks why it is not saved, and the model calls the save on that", () => {
     it.each([
-      ["after the reading", false],
-      ["over the reading, which that cuts off", true],
-    ])("then nothing is saved, and the model is told to answer: %s", async (_when, over) => {
-      const { crm, page, say, model, values, refusals, requestNumber } = await refusedThenRead(
-        calls(saveUse(QUESTION, { latest: "does_something_else" })),
-        replies(ANSWER),
-      );
-      if (over) {
-        cutOff(page, values.id);
-      } else {
-        page.heard(values.id);
-        page.heard((await page.sentence(4)).id);
-      }
+      ["after the reading", false, "only_asks_a_question"],
+      ["over the reading, which that cuts off", true, "only_asks_a_question"],
+      ["after the reading, taken for something else", false, "does_something_else"],
+    ] as const)(
+      "then nothing is saved, and the model is told to answer: %s",
+      async (_when, over, latest) => {
+        const { crm, page, say, model, values, refusals, requestNumber } = await refusedThenRead(
+          calls(saveUse(QUESTION, { latest })),
+          replies(ANSWER),
+        );
+        if (over) {
+          cutOff(page, values.id);
+        } else {
+          page.heard(values.id);
+          page.heard((await page.sentence(4)).id);
+        }
 
-      say(QUESTION);
-      await requestNumber(5);
-      const answer = await page.sentence(over ? 4 : 5);
+        say(QUESTION);
+        await requestNumber(5);
+        const answer = await page.sentence(over ? 4 : 5);
 
-      expect(crm.actions).not.toContain("save");
-      expect(refusals()).toEqual(["said_before", "no_agreement"]);
-      const [refusal] = resultsOf(lastMessage(model.requests[4]));
-      expect(refusal?.["is_error"]).toBe(true);
-      // The save question would take the place of the answer.
-      expect(refusal?.["content"]).not.toContain("read_back");
-      expect(answer.text).toBe(ANSWER);
-    });
+        expect(crm.actions).not.toContain("save");
+        expect(refusals()).toEqual(["said_before", "no_agreement"]);
+        const [refusal] = resultsOf(lastMessage(model.requests[4]));
+        expect(refusal?.["is_error"]).toBe(true);
+        // The save question would take the place of the answer.
+        expect(refusal?.["content"]).not.toContain("read_back");
+        expect(answer.text).toBe(ANSWER);
+      },
+    );
   });
 
   describe("when the user then agrees", () => {
@@ -4589,6 +4594,44 @@ describe("Given a read-back that is being spoken", () => {
       });
     },
   );
+
+  describe("when the user is asked whether to save, and later asked again", () => {
+    it("then the model learns both times what their answer must do to allow a save", async () => {
+      const { page, model, values, say, requestNumber } = await valuesBeingSpoken(
+        calls(toolUse("read_back", {})),
+        replies("All right."),
+      );
+      page.heard(values.id);
+      page.heard((await page.sentence(3)).id);
+      say("Hmm, what now?");
+      const again = await page.sentence(4);
+      page.heard(again.id);
+      say("Not yet");
+      await requestNumber(3);
+
+      expect(again.text).toBe(SAVE_QUESTION);
+      for (const request of model.requests.slice(1)) {
+        const [result] = resultsOf(lastMessage(request));
+        expect(result?.["content"]).toContain(WHAT_ALLOWS_A_SAVE);
+      }
+    });
+  });
+
+  describe("when the user cuts the values off, so they are not asked whether to save", () => {
+    it("then the model is not told about an answer to that question", async () => {
+      const { page, model, values, say, requestNumber } = await valuesBeingSpoken(
+        replies("What is wrong?"),
+      );
+
+      cutOff(page, values.id);
+      say("Wait");
+      await requestNumber(2);
+
+      const [result] = resultsOf(lastMessage(model.requests[1]));
+      expect(result?.["content"]).toContain(ANNA.lastName);
+      expect(result?.["content"]).not.toContain(WHAT_ALLOWS_A_SAVE);
+    });
+  });
 
   describe("when the form changes before the question is reported as spoken", () => {
     it("then 'Yes, save it' does not save the values the user never heard", async () => {

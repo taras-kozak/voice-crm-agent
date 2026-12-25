@@ -70,6 +70,7 @@ import {
   failed,
   NOT_EXECUTED,
   type ToolOutcome,
+  WHAT_ALLOWS_A_SAVE,
 } from "./tool-results.ts";
 import {
   ASKING_TOOLS,
@@ -1242,7 +1243,7 @@ class ContactAgent implements CallAgent {
     if (!wholeAgain && this.hasBeenRead()) {
       this.askAgain();
       return describeForm(
-        `The user already knows this form, so they were only asked "${SAVE_QUESTION}" again. The form holds:`,
+        `The user already knows this form, so they were only asked "${SAVE_QUESTION}" again. ${WHAT_ALLOWS_A_SAVE} The form holds:`,
         form,
       );
     }
@@ -1267,7 +1268,7 @@ class ContactAgent implements CallAgent {
     }
     this.askToSave();
     return describeForm(
-      `${changes === undefined ? "The form was" : "What changed in the form was"} read aloud to the user, and then they were asked "${SAVE_QUESTION}". The form holds:`,
+      `${changes === undefined ? "The form was" : "What changed in the form was"} read aloud to the user, and then they were asked "${SAVE_QUESTION}". ${WHAT_ALLOWS_A_SAVE} The form holds:`,
       form,
     );
   }
