@@ -91,7 +91,7 @@ const toolSchemas = {
     latest_message: z
       .enum(["agrees_or_asks_to_save", "only_asks_a_question", "does_something_else"])
       .describe(
-        'What the user\'s latest message does, taken by itself and apart from what they said before. Only when a note says that they went on before you answered, judge it together with the message it continues, unless a save on that one was already refused. A message that asks whether or why the contact is not saved, and no more, only asks a question, also when it comes right after you asked whether to save. A "Why not?" that accepts what you just asked agrees. A request put as a question, such as "Can you save it?", asks for the save. One that also asks for it, such as "Why didn\'t you save it? I told you to create it", asks for the save.',
+        'What the user\'s latest message does, taken by itself and apart from what they said before. Only when a note says that they went on before you answered, judge it together with the message it continues, unless a save on that one was already refused. A message that asks whether or why the contact is not saved, and no more, only asks a question, also when it comes right after you asked whether to save. A "Why not?" that accepts your question whether to save agrees. A request put as a question, such as "Can you save it?", asks for the save. One that also asks for it, such as "Why didn\'t you save it? I told you to create it", asks for the save.',
       ),
     say,
     user_confirmation: z
