@@ -1,6 +1,7 @@
 // Whether a save may run. The model understands the user, in whatever words they agree, and asks
-// for the save with `save_contact`. This check looks at no meaning: it holds what the model cannot
-// know, or could get wrong without noticing. The user has seen the form as it is now, spoke after
+// for the save with `save_contact`, saying what the latest message does. This check looks at no
+// meaning itself: it takes the model's word for that, and holds what the model cannot know, or could
+// get wrong without noticing. The user has seen the form as it is now, spoke after
 // that, and it was the user who spoke.
 import { SAVE_QUESTION } from "../../shared/agent-wording.ts";
 
