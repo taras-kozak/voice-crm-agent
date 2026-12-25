@@ -24,6 +24,10 @@ export interface ToolOutcome {
   form?: FormState;
 }
 
+/** Goes with the save question, so the model reads it right before the user's answer. */
+export const WHAT_ALLOWS_A_SAVE =
+  "Save only on a message that itself agrees or asks for the save. If they only ask why the contact is not saved yet, answer that instead.";
+
 export const NOT_EXECUTED = "Not executed: the user interrupted.";
 
 const FIELD_NAMES: Record<string, string> = {
@@ -188,7 +192,7 @@ export function describeSave(
     return {
       text: withData(
         told
-          ? `Not saved yet: the CRM warns that a similar contact exists. The user was told so and asked "${SAVE_QUESTION}". When they agree, call save_contact with their words: it then creates the contact beside the existing one. When they want the existing one, open it with open_record. The existing contacts:`
+          ? `Not saved yet: the CRM warns that a similar contact exists. The user was told so and asked "${SAVE_QUESTION}". When they agree, call save_contact with their words: it then creates the contact beside the existing one. When they want the existing one, open it with open_record. ${WHAT_ALLOWS_A_SAVE} The existing contacts:`
           : "Not saved: the CRM warns that a similar contact may already exist. The user may not have heard that. Deal with what they said first; if they still want the contact saved, call save_contact again. The existing contacts:",
         { existing: outcome.existing ?? [] },
       ),
