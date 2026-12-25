@@ -286,7 +286,11 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   `@axe-core/playwright`, a second package around the same check, and a scan of the hosted demo, which finds a fault
   only after the deploy. [Plan][visible]
 - **A screen reader hears a line of the transcript once, when its words are final.** The recognizer changes its guess several times in a
-  sentence. Rejected: `role="log"` on the list itself, which is then no list any more. Not tried with a real screen reader yet. [Plan][final-lines]
+  sentence. Rejected: `role="log"` on the list itself, which is then no list any more. [Plan][final-lines]
+- **While the agent has a voice, a screen reader does not read the transcript's new lines.** In the first call with VoiceOver both said the same
+  at once. A sentence the voice failed on is read, and so is a goodbye the end of the call cut off. Rejected: silence for the
+  agent's lines only, because the other lines would still cover its voice. A page cannot know whether there is a screen reader.
+  [Plan][one-voice]
 - **No coverage threshold, Sonar or Snyk.** Out of proportion for a demo of this size. [Plan][setup]
 - **Node runs the TypeScript files directly.** So `tsx` and `dotenv` were removed. [Plan][driver]
 - **oxfmt, oxlint and knip.** Most of this code is asynchronous, and the type-aware rules catch a promise that nobody
@@ -385,6 +389,7 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [model-settings]: ../openspec/changes/archive/2026-12-24-switchable-model-settings/design.md
 [frozen-browser]: ../openspec/changes/archive/2026-12-24-replace-frozen-browser/proposal.md
 [keep-up]: ../openspec/changes/archive/2026-12-24-keep-the-demo-up/proposal.md
+[one-voice]: ../openspec/changes/archive/2026-12-25-one-voice-at-a-time/proposal.md
 [final-lines]: ../openspec/changes/archive/2026-12-25-announce-what-is-final/proposal.md
 [visible]: ../openspec/changes/archive/2026-12-25-keep-the-page-visible/proposal.md
 [save-gate-class]: ../openspec/changes/archive/2026-12-24-one-save-gate/proposal.md

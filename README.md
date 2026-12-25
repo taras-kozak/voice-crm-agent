@@ -236,10 +236,12 @@ of it, is in [docs/what-we-tried.md](docs/what-we-tried.md).
 - **One workflow.** The agent creates a contact. It cannot edit one after Save: it says what was
   saved and that it cannot change it.
 - **English only**, for recognition and speech.
-- **Not tried with a screen reader.** The page tests check it with `axe-core` against WCAG 2.2 A and AA,
+- **One short trial with a screen reader.** The page tests check the page with `axe-core` against WCAG 2.2 A and AA,
   before a call and during one. They also check that Tab reaches the controls, that the focus ring and the edge of the
-  fields stand out, and which changes the page announces. How that sounds in NVDA or VoiceOver nobody
-  has heard yet: the screen reader may read the agent's lines aloud while the agent speaks them.
+  fields stand out, and which changes the page announces. A contact was saved by voice with VoiceOver on, in one call.
+  VoiceOver then read each sentence over the agent's voice; the page no longer asks for that, but the correction
+  has not been heard yet. NVDA was not tried. A screen reader still names the controls
+  and reads the status lines while the agent speaks.
 - **Gemini can be slow, and this server cannot change that.** On free keys the same kind of request
   took from 0.6 to 9 seconds, and in one test call six of seven took longer than two. The user then
   waits in silence. None of those requests was refused for a spent quota, and writing down speech,

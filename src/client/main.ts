@@ -59,15 +59,18 @@ let accessCode = takeAccessCode(window.location, window.history);
 const transcript = new Transcript(ui.transcript, ui.transcriptLines);
 const frames = new FrameView(ui.frame);
 // A browser without speech synthesis shows the sentences only.
-const speaker: Speaker =
-  "speechSynthesis" in window && "SpeechSynthesisUtterance" in window
-    ? new BrowserSpeaker(window.speechSynthesis)
-    : new SilentSpeaker();
+const hasVoice = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+const speaker: Speaker = hasVoice
+  ? new BrowserSpeaker(window.speechSynthesis)
+  : new SilentSpeaker();
+transcript.announceLines(!hasVoice);
 
 let connection: CallConnection | undefined;
 let inCall = false;
 /** The server routes the page's text and interrupts: from `call_open` until `call_ending`. */
 let listening = false;
+/** The server or a lost connection ended the call, not the user. */
+let endedByServer = false;
 let keyPanelOpen = false;
 /** When speech recognition gave up. The user did not turn it off since. */
 let recognitionFailedAt: number | undefined;
@@ -244,6 +247,7 @@ function startListening(): void {
 function leaveCall(note: string | undefined, by: "user" | "server" = "server"): void {
   const wasInCall = inCall;
   inCall = false;
+  endedByServer = by === "server";
   listening = false;
   recognitionFailedAt = undefined;
   speaker.cancel();
@@ -299,11 +303,24 @@ function refuse(type: keyof typeof REFUSALS, videoUrl?: string): void {
 
 function sayAloud(id: string, text: string): void {
   const line = transcript.add("agent", text);
-  speaker.say(text, (result, aloud) => {
+  speaker.say(text, (result, aloud, failed) => {
     if (aloud) {
       voice.sentenceEnded(result.spoken, text);
     } else if (result.complete) {
       voice.sentenceShown();
+    }
+    // The end of the call cut it off. A goodbye may be the only word on whether the contact was
+    // saved, so a screen reader reads what the voice could not finish.
+    const cutByTheEnd = !result.complete && !inCall && endedByServer;
+    if (failed || cutByTheEnd) {
+      transcript.announceLines(true);
+      // One the user stopped is not read: they went on without it.
+      if (result.complete || cutByTheEnd) {
+        line.announce();
+      }
+      line.announceLater();
+    } else if (aloud) {
+      transcript.announceLines(false);
     }
     // Only an interruption shortens the line. A sentence the end of the call cut off stays whole:
     // a goodbye may be the only word on whether the contact was saved.
@@ -323,6 +340,8 @@ function onServerMessage(message: ServerMessage): void {
     case "call_started":
       inCall = true;
       transcript.clear();
+      // A voice that failed in the last call may work in this one.
+      transcript.announceLines(!hasVoice);
       ui.startPanel.hidden = true;
       // The server holds the key for this call now: the page needs it no longer.
       showKeyPanel(false);

@@ -46,10 +46,12 @@ export async function openPage(
   recognition = RECOGNITION_STAND_IN,
   start = true,
   saysGoodbye = false,
+  goodbyeTimeoutMs?: number,
 ): Promise<{ page: Page; server: TestServer }> {
   const started = await startTestServer({
     publicDir: built.publicDir,
     agentSaysGoodbye: saysGoodbye,
+    ...(goodbyeTimeoutMs === undefined ? {} : { goodbyeTimeoutMs }),
   });
   server = started;
   context = await built.browser.newContext({ viewport: { width: 1440, height: 900 } });

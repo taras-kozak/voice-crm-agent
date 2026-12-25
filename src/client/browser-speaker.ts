@@ -6,6 +6,7 @@ import { estimateSpoken, pickVoice, spokenBefore } from "./speech-progress.ts";
 interface Sentence {
   text: string;
   done: SpeechDone;
+  askedAt: number;
   /** When the voice was first heard of: its start event, or a boundary from one that sends none. */
   startedAt: number | undefined;
   /** The position of the last boundary event, when the voice sends them. */
@@ -20,6 +21,9 @@ interface Sentence {
 function longestSpeechMs(text: string): number {
   return 4000 + text.length * 200;
 }
+
+/** A voice that has not started after this long is taken for a failed one. A network voice is slow. */
+const LATEST_START_MS = 3000;
 
 export class BrowserSpeaker implements Speaker {
   private readonly synthesis: SpeechSynthesis;
@@ -58,9 +62,11 @@ export class BrowserSpeaker implements Speaker {
     this.synthesis.cancel();
     const heard = heardOf(current);
     stopped?.(heard);
-    current.done(heard, voiceStarted(current));
+    const aloud = voiceStarted(current);
+    const failed = !aloud && performance.now() - current.askedAt > LATEST_START_MS;
+    current.done(heard, aloud, failed);
     for (const sentence of waiting) {
-      sentence.done({ complete: false, spoken: "", approximate: false }, false);
+      sentence.done({ complete: false, spoken: "", approximate: false }, false, false);
     }
   }
 
@@ -74,6 +80,7 @@ export class BrowserSpeaker implements Speaker {
     }
     const sentence: Sentence = {
       ...next,
+      askedAt: performance.now(),
       startedAt: undefined,
       boundary: undefined,
       watchdog: undefined,
@@ -96,16 +103,17 @@ export class BrowserSpeaker implements Speaker {
       }
     };
     utterance.onend = () => {
-      this.finish(sentence, true);
+      this.finish(sentence, true, false);
     };
     // A sentence the browser could not speak still stands in the transcript: the call goes on.
     utterance.onerror = () => {
-      this.finish(sentence, voiceStarted(sentence));
+      this.finish(sentence, voiceStarted(sentence), true);
     };
     sentence.watchdog = setTimeout(() => {
       // The browser may still hold this sentence: the next one would wait behind it, and with
       // none left the user could not stop it any more.
-      this.finish(sentence, voiceStarted(sentence), () => {
+      const aloud = voiceStarted(sentence);
+      this.finish(sentence, aloud, !aloud, () => {
         this.synthesis.cancel();
       });
     }, longestSpeechMs(next.text));
@@ -113,7 +121,7 @@ export class BrowserSpeaker implements Speaker {
   }
 
   /** Reports a sentence as spoken and starts the next one, after `release` freed the browser. */
-  private finish(sentence: Sentence, aloud: boolean, release?: () => void): void {
+  private finish(sentence: Sentence, aloud: boolean, failed: boolean, release?: () => void): void {
     if (this.sentence !== sentence) {
       return;
     }
@@ -122,7 +130,7 @@ export class BrowserSpeaker implements Speaker {
     // forgets the utterance it holds, which must not be the next one yet.
     this.sentence = undefined;
     release?.();
-    sentence.done({ complete: true, spoken: sentence.text, approximate: false }, aloud);
+    sentence.done({ complete: true, spoken: sentence.text, approximate: false }, aloud, failed);
     this.speakNext();
   }
 }
