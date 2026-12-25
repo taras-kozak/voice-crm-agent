@@ -323,8 +323,8 @@ describe("Given a screen reader in a browser that speaks the agent's sentences",
       server.agents[0]?.context.port.action(afterwards);
       await lines(page, "action").nth(1).waitFor();
 
-      expect(readWhileFailed).toEqual([whileFailed]);
-      expect(readUntilBack).toEqual([whileFailed, expect.stringContaining(whenBack)]);
+      expect(readWhileFailed).toEqual([expect.stringContaining(QUESTION), whileFailed]);
+      expect(readUntilBack).toEqual([...readWhileFailed, expect.stringContaining(whenBack)]);
       expect(await announced(page)).toEqual(readUntilBack);
       expect(await lineTexts(page)).toEqual([
         SENTENCE,
@@ -333,6 +333,27 @@ describe("Given a screen reader in a browser that speaks the agent's sentences",
         whenBack,
         afterwards,
       ]);
+    });
+  });
+
+  describe("when the voice fails while another sentence waits behind the spoken one", () => {
+    it("then each sentence nobody heard is read once", async () => {
+      const { page, server } = await openPage();
+      await listenToTranscript(page);
+      await agentSpeaks(page, server, "s1", SENTENCE);
+      server.agents[0]?.context.port.say("s2", QUESTION);
+      server.agents[0]?.context.port.say("s3", NEXT_SENTENCE);
+      await lines(page, "agent").nth(2).waitFor();
+
+      await page.evaluate('window.speechStandIn.loseVoice("fails")');
+      await page.evaluate("window.speechStandIn.finish()");
+      await until(() => server.agents[0]?.received.includes("speech_done:s3:true") === true);
+
+      expect(await announced(page)).toEqual([
+        expect.stringContaining(QUESTION),
+        expect.stringContaining(NEXT_SENTENCE),
+      ]);
+      expect(await lineTexts(page)).toEqual([SENTENCE, QUESTION, NEXT_SENTENCE]);
     });
   });
 

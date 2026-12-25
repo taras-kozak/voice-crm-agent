@@ -306,8 +306,9 @@ function sayAloud(id: string, text: string): void {
       transcript.announceLines(false);
     } else if (result.complete) {
       voice.sentenceShown();
-      // The voice failed: from here on a screen reader reads what the agent says.
+      // The voice failed: a screen reader reads this sentence and what comes after it.
       transcript.announceLines(true);
+      line.announce();
     }
     // Only an interruption shortens the line. A sentence the end of the call cut off stays whole:
     // a goodbye may be the only word on whether the contact was saved.

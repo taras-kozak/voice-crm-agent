@@ -4,5 +4,5 @@
 
 ## 2. Tests and documents
 
-- [x] 2.1 With a voice nothing is announced, without one each line is, and after a failed sentence the next lines are
+- [x] 2.1 With a voice nothing is announced, without one each line is, and from a failed sentence on the lines are
 - [x] 2.2 Record the call with VoiceOver, and correct the README and the decisions

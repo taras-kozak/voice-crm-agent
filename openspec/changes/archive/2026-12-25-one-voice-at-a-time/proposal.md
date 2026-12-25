@@ -5,7 +5,7 @@ In the first call with a screen reader (VoiceOver in Chrome, 2026-12-25) the use
 ## What Changes
 
 - While the browser speaks the agent's sentences, new lines of the transcript are not announced. A screen reader can still go to the transcript and read them.
-- Without a voice the lines are announced as before. If the voice fails in the middle of a call, the lines after the failed sentence are announced.
+- Without a voice the lines are announced as before. If the voice fails in the middle of a call, the failed sentence and the lines after it are announced.
 - The end of the call is still announced, by the call status.
 
 The user's own lines and the action lines are silent too while there is a voice. They appear when the agent speaks, so they would cover it, and the agent says itself what it does and reads the details back.

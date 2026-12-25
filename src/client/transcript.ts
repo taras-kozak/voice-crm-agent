@@ -12,6 +12,8 @@ export interface TranscriptLine {
   cutOff(spoken: string): void;
   /** While words are still being recognized, the line changes and a screen reader leaves it out. */
   setPending(pending: boolean): void;
+  /** Lets a screen reader read the line now, unless it was announced when it was added. */
+  announce(): void;
   remove(): void;
 }
 
@@ -35,6 +37,7 @@ export class Transcript {
   /** What scrolls, and the log a screen reader may read new lines from. */
   private readonly panel: HTMLElement;
   private readonly list: HTMLElement;
+  private announces = true;
 
   constructor(panel: HTMLElement, list: HTMLElement) {
     this.panel = panel;
@@ -46,6 +49,7 @@ export class Transcript {
    * would be a second voice saying the same.
    */
   announceLines(isOn: boolean): void {
+    this.announces = isOn;
     this.panel.setAttribute("aria-live", isOn ? "polite" : "off");
   }
 
@@ -56,6 +60,14 @@ export class Transcript {
 
   add(role: LineRole, text: string): TranscriptLine {
     let { item, words } = lineElements(role, text);
+    let wasAnnounced = this.announces;
+    // Only an added line is read aloud, so the words come as a new one in its place.
+    const addAgain = () => {
+      const again = lineElements(role, words.textContent);
+      item.replaceWith(again.item);
+      ({ item, words } = again);
+      wasAnnounced = this.announces;
+    };
     this.list.append(item);
     this.panel.scrollTop = this.panel.scrollHeight;
     return {
@@ -72,10 +84,12 @@ export class Transcript {
           item.setAttribute("aria-live", "off");
           return;
         }
-        // Only an added line is read aloud, so the final words come as a new one in its place.
-        const final = lineElements(role, words.textContent);
-        item.replaceWith(final.item);
-        ({ item, words } = final);
+        addAgain();
+      },
+      announce: () => {
+        if (!wasAnnounced) {
+          addAgain();
+        }
       },
       remove: () => {
         item.remove();

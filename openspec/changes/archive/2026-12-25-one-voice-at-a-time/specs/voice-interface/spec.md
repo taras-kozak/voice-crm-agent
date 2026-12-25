@@ -27,7 +27,7 @@ The transcript SHALL show the user's lines, the agent's spoken sentences and sho
 #### Scenario: The voice fails
 
 - **WHEN** the browser could not speak a sentence of the agent
-- **THEN** the lines after it are announced, until a sentence is spoken again
+- **THEN** that sentence and the lines after it are announced, until a sentence is spoken again
 
 #### Scenario: The call ends
 
