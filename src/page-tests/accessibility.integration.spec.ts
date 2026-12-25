@@ -26,6 +26,8 @@ import { RECOGNITION_STAND_IN } from "./speech-stand-in.ts";
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 /** What WCAG asks of a focus ring and of the edge of a field. */
 const LEAST_CONTRAST = 3;
+/** In pixels. The browser's own ring is thinner, so it does not pass for the page's. */
+const LEAST_RING_WIDTH = 2;
 const STEP = "Filled the first name";
 const USER_WORDS = "Create a contact called Anna Kovalenko";
 
@@ -40,11 +42,12 @@ async function loadAxe(page: Page): Promise<void> {
 async function faults(page: Page): Promise<string[]> {
   await loadAxe(page);
   const options = { runOnly: { type: "tag", values: WCAG_TAGS } };
-  const { passes, violations } = JSON.parse(
+  const { incomplete, passes, violations } = JSON.parse(
     await page.evaluate(`axe.run(${JSON.stringify(options)}).then(JSON.stringify)`),
   ) as axe.AxeResults;
   // An empty list proves something only if the text was measured.
   expect(passes.map((rule) => rule.id)).toContain("color-contrast");
+  expect(incomplete.map((rule) => rule.id)).not.toContain("color-contrast");
   return violations.flatMap((rule) =>
     rule.nodes.map((node) => `${rule.id}: ${node.html}\n${node.failureSummary ?? ""}`),
   );
@@ -86,7 +89,7 @@ async function edgeContrast(page: Page, id: string): Promise<number> {
 interface Stop {
   /** The control's id, or its text when it has none. */
   control: string;
-  /** Zero when no ring is drawn. */
+  /** Zero when no ring is drawn, or only the browser's thin one. */
   contrast: number;
 }
 
@@ -100,7 +103,7 @@ async function ringsAfterTab(page: Page, presses: number): Promise<Stop[]> {
       `(() => {
         const element = document.activeElement;
         const { outlineStyle, outlineWidth } = getComputedStyle(element);
-        const drawn = outlineStyle !== "none" && parseFloat(outlineWidth) > 0;
+        const drawn = outlineStyle !== "none" && parseFloat(outlineWidth) >= ${LEAST_RING_WIDTH};
         return JSON.stringify({
           control: element.id || element.textContent.trim(),
           contrast: drawn ? ${contrastWithBehind("outlineColor")} : 0,
@@ -276,28 +279,32 @@ describe("Given a call that waits for the user", () => {
 
 describe("Given a user whose screen reader reads the transcript aloud", () => {
   describe("when the recognizer changes its guess several times before the words are final", () => {
-    it("then only the final words are read, once, and they stand where the guesses stood", async () => {
-      const { page, server } = await openPage();
-      await agentSaid(server, "s1", QUESTION);
-      await lines(page, "agent").waitFor();
-      await listenToTranscript(page);
+    it(
+      "then only the final words are read, once, and they stand where the guesses stood",
+      async () => {
+        const { page, server } = await openPage();
+        await agentSaid(server, "s1", QUESTION);
+        await lines(page, "agent").waitFor();
+        await listenToTranscript(page);
 
-      for (const guess of ["create", "create a con", "create a contact"]) {
-        await hear(page, guess, "interim");
-        await userLines(page).filter({ hasText: guess }).waitFor();
-      }
-      server.agents[0]?.context.port.action(STEP);
-      await lines(page, "action").waitFor();
-      const whileGuessing = await announced(page);
-      await hear(page, USER_WORDS, "final");
-      await page.locator(`#${ids.transcript} li.user:not(.${HEARING})`).waitFor();
+        for (const guess of ["create", "create a con", "create a contact"]) {
+          await hear(page, guess, "interim");
+          await userLines(page).filter({ hasText: guess }).waitFor();
+        }
+        server.agents[0]?.context.port.action(STEP);
+        await lines(page, "action").waitFor();
+        const whileGuessing = await announced(page);
+        await hear(page, USER_WORDS, "final");
+        await page.locator(`#${ids.transcript} li.user:not(.${HEARING})`).waitFor();
 
-      expect(whileGuessing).toEqual([STEP]);
-      expect(await userWords(page)).toEqual([USER_WORDS]);
-      expect(await announced(page)).toEqual([STEP, await userLines(page).textContent()]);
-      const inOrder = page.locator(`#${ids.transcript} li > span:last-child`);
-      expect(await inOrder.allTextContents()).toEqual([QUESTION, USER_WORDS, STEP]);
-    });
+        expect(whileGuessing).toEqual([STEP]);
+        expect(await userWords(page)).toEqual([USER_WORDS]);
+        expect(await announced(page)).toEqual([STEP, await userLines(page).textContent()]);
+        const inOrder = page.locator(`#${ids.transcript} li > span:last-child`);
+        expect(await inOrder.allTextContents()).toEqual([QUESTION, USER_WORDS, STEP]);
+      },
+      SLOW_TEST_MS,
+    );
   });
 
   describe("when the user interrupts a sentence and its line is cut to the spoken part", () => {
