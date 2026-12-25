@@ -53,7 +53,7 @@ reviews:
 
         **Verification:**
         - REJECT: A tool result or agent reply that reports success before the CRM state was checked (saved record read back through the EspoCRM API, field value read from the form).
-        - VERIFY: The model judges whether the user agreed to the save, in any words. Code gates the save on facts only: the user knows the form as it is now, the quoted message is their latest and unused, and it is not the agent's own voice.
+        - VERIFY: The model judges whether the user agreed to the save, in any words. With each save the model says whether the latest message agrees, and code refuses when it says no. Beyond that, code gates the save on facts only: the user knows the form as it is now, the quoted message is their latest and unused, and it is not the agent's own voice.
         - REJECT: A list of phrases that decides in the server whether a message is consent.
 
     - path: "src/server/crm/**/*.ts"

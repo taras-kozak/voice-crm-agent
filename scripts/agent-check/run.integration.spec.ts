@@ -11,6 +11,7 @@ import {
   calls,
   HeldReply,
   replies,
+  saveInput,
   saveUse,
   ScriptedModel,
   toolUse,
@@ -381,11 +382,13 @@ describe.concurrent("Given the agent check", { timeout: 30_000 }, () => {
   });
 
   describe("when the model calls save_contact without the user's words", () => {
+    const { user_confirmation: _omitted, ...withoutQuote } = saveInput("");
+
     it("then the check fails, although the call never reached the Save gate", async () => {
       const { passed, failed } = await runCheck({
         script: {
           "Don't save it yet": [
-            calls(toolUse("save_contact", { say: "Saving it." })),
+            calls(toolUse("save_contact", withoutQuote)),
             replies("I will wait."),
           ],
         },

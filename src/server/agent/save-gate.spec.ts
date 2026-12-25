@@ -114,6 +114,14 @@ describe("SaveGate", () => {
       expect(reasonFor(gate, "Yes, create the contact", false)).toBe("not_latest");
     });
 
+    // A wrong first judgement does not cost the user a second request.
+    it("lets the model correct itself on the same message", () => {
+      const gate = afterReading(["Why not? I told you to create it"]);
+      expect(reasonFor(gate, "I told you to create it", false)).toBe("no_agreement");
+
+      expect(reasonFor(gate, "I told you to create it")).toBe("allowed");
+    });
+
     it("allows the next message that agrees", () => {
       const gate = afterReading([QUESTION]);
       expect(reasonFor(gate, QUESTION, false)).toBe("no_agreement");

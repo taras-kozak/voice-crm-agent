@@ -3597,17 +3597,24 @@ describe("Given a contact named together with a request to save it at once", () 
   }
 
   describe("when the user then asks why it is not saved, and the model calls the save on that", () => {
-    it("then nothing is saved, and the model is told to answer and not to ask again", async () => {
+    it.each([
+      ["after the reading", false],
+      ["over the reading, which that cuts off", true],
+    ])("then nothing is saved, and the model is told to answer: %s", async (_when, over) => {
       const { crm, page, say, model, values, refusals, requestNumber } = await refusedThenRead(
         calls(saveUse(QUESTION, { latest: "does_something_else" })),
         replies(ANSWER),
       );
-      page.heard(values.id);
-      page.heard((await page.sentence(4)).id);
+      if (over) {
+        cutOff(page, values.id);
+      } else {
+        page.heard(values.id);
+        page.heard((await page.sentence(4)).id);
+      }
 
       say(QUESTION);
       await requestNumber(5);
-      const answer = await page.sentence(5);
+      const answer = await page.sentence(over ? 4 : 5);
 
       expect(crm.actions).not.toContain("save");
       expect(refusals()).toEqual(["said_before", "no_agreement"]);
