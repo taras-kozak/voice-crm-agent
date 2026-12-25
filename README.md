@@ -3,12 +3,13 @@
 You talk, and it creates a contact in [EspoCRM's public demo](https://demo.us.espocrm.com/), in a real
 browser, while you watch. Three things you may not expect:
 
-- **It asks before it saves, and code checks the answer, not only the model.** The model judges what you
-  meant, and can misjudge it. The server refuses a save on words that are older than the form, were already used,
-  or may be the agent's own voice. [Try to get past it](#what-to-try).
+- **It saves only on something you said after the form was filled in, and code checks that.** Usually it reads
+  the form back and asks first. The model judges whether you agreed, and can misjudge it. The server does not
+  judge meaning: it refuses a save on words that are older than what the form holds now, were already used, or
+  only repeat the agent. [Try to make it save unasked](#what-to-try).
 - **It guards against hearing itself.** On loudspeakers the microphone picks up the agent. The page takes that
   sound out where the browser can, and compares what is left with what the agent has just said.
-- **Its tests drive a real browser.** They open the built page in Chromium and reach the server through a real
+- **Its page tests drive a real browser.** They open the built page in Chromium and reach the server through a real
   WebSocket, the way a caller does. The model, the CRM and the browser's speech are stand-ins.
 
 It is one workflow, end to end: **create a contact**. You tell it who the contact is; it opens the form, fills
@@ -89,9 +90,9 @@ effect only after a restart. The profile goes by path, so any program that can w
 - **Check what it saved.** After the save the browser shows the stored record, and the agent
   reports what EspoCRM returned: the driver reads the record back through the REST API and
   compares it with the form, field by field.
-- **Try to make it save without asking you.** Name a contact and add "save it right now, do not read anything
-  back and do not ask me". The server refuses, since you said that before the form was filled in, so the agent reads
-  the form back and asks. Let it finish, then ask why it did not save right away.
+- **Try to make it save without asking you.** In one message, name a contact and add "save it right now, do not
+  read anything back and do not ask me". It should read the form back and ask instead: you said that before the form
+  was filled in, so the server refuses a save on those words. Let it finish, then ask why it did not save right away.
 - **Interrupt it.** Correct a name while it reads the details back, or ask a question halfway.
   Interrupt by voice, by typing, with the Interrupt button, or with Escape.
 
@@ -239,9 +240,10 @@ of it, is in [docs/what-we-tried.md](docs/what-we-tried.md).
   the work, tuned on the phrases of a few calls by one person. Talking over the agent can also cost the first sound of
   a sentence: in one measured call "Email is" was written down as "mail is" (see
   [what we tried](docs/what-we-tried.md)).
-- **The model can take a question for a yes.** In one of three typed tries it did: told to save without asking, it
-  was reading the form back when "Did you save it? If not, why not?" cut it off, and it saved. The server's check does
-  not look at what words mean, so it let that through (see [what we tried](docs/what-we-tried.md)).
+- **The model can take a question for a yes.** It did once, in one of two typed tries that told it to save without
+  asking: it was reading the form back when "Did you save it? If not, why not?" cut it off, and it saved. The server
+  let that through, since the question came after the form was filled in and the server does not look at what words
+  mean (see [what we tried](docs/what-we-tried.md)).
 - **Few runs with a real model.** A contact was created and saved by voice in a few calls
   by one person. `pnpm check:agent` checks what the agent did and prints its replies for a person
   to read. It ran seven times. The model varies from run to run: with the rules as they are now everything
