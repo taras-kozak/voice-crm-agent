@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { CONTACT_FIELDS } from "../crm/types.ts";
 import { valueProblem } from "../crm/driver.ts";
+import { saveInput } from "../testing/scripted-model.ts";
 import { parseToolCall, TOOL_DEFINITIONS, TOOL_NAMES, type ToolName } from "./tools.ts";
 
 const SAY = "I'm doing that now.";
@@ -16,7 +17,7 @@ const VALID: Record<ToolName, Record<string, unknown>> = {
   clear_account: { say: SAY },
   list_accounts: {},
   read_back: {},
-  save_contact: { say: SAY, user_confirmation: "Yes, save it" },
+  save_contact: saveInput("Yes, save it"),
   cancel_form: { say: SAY },
   find_contacts: { say: SAY, query: "Kovalenko" },
   open_record: { say: SAY, id: RECORD_ID },
@@ -56,6 +57,15 @@ describe("parseToolCall", () => {
       expect(error).toContain("empty string");
     },
   );
+
+  it.each([
+    ["is missing", {}],
+    ["is not one of the two", { latest_message: "yes" }],
+  ])("refuses a save when what the latest message does %s, naming the field", (_case, given) => {
+    const { latest_message: _omitted, ...rest } = saveInput("Yes, save it");
+
+    expect(errorOf("save_contact", { ...rest, ...given })).toContain("latest_message");
+  });
 
   it("refuses a blank sentence to say, naming the field", () => {
     expect(errorOf("open_contacts", { say: "  " })).toContain("say");

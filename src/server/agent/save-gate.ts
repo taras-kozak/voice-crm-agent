@@ -1,6 +1,7 @@
 // Whether a save may run. The model understands the user, in whatever words they agree, and asks
-// for the save with `save_contact`. This check looks at no meaning: it holds what the model cannot
-// know, or could get wrong without noticing. The user has seen the form as it is now, spoke after
+// for the save with `save_contact`, saying what the latest message does. This check looks at no
+// meaning itself: it takes the model's word for that, and holds what the model cannot know, or could
+// get wrong without noticing. The user has seen the form as it is now, spoke after
 // that, and it was the user who spoke.
 import { SAVE_QUESTION } from "../../shared/agent-wording.ts";
 
@@ -19,6 +20,7 @@ type RefusalReason =
   | "form_changed"
   | "said_before"
   | "not_latest"
+  | "no_agreement"
   | "own_words"
   | "consent_used";
 
@@ -29,7 +31,7 @@ export type SaveDecision =
 // No refusal gives the model words of consent to ask for: it would say them first, and the
 // microphone could return them as the user's.
 const ASK_AGAIN =
-  "Call read_back: it also asks the user whether to save. Then wait for their answer, and do not tell them which words to say.";
+  "What they asked for before no longer counts. Call read_back: it also asks the user whether to save. Then wait for their next message, and do not tell them which words to say. Save only if that message itself agrees or asks for it.";
 
 const MESSAGES: Record<RefusalReason, string> = {
   not_shown: `Not saved: the user does not know yet what the form holds. ${ASK_AGAIN}`,
@@ -37,6 +39,8 @@ const MESSAGES: Record<RefusalReason, string> = {
   said_before: `Not saved: the user said that before the form held what it holds now. ${ASK_AGAIN}`,
   not_latest:
     "Not saved: that quote is not from the user's latest message. Read their latest message again. If it agrees to the save, call save_contact with words from it. Otherwise deal with what they said.",
+  no_agreement:
+    "Not saved: the user's latest message does not agree to the save, and what they asked for before no longer counts. Deal with their latest message. If it asks about the save, answer that, and say that the contact is not saved yet.",
   own_words: `Not saved: the user's message only repeats words you said yourself, so it may be your own voice, returned by their microphone. ${ASK_AGAIN}`,
   consent_used:
     'Not saved: the user has not agreed since they interrupted you, since they saw the form as it is now, or since the last try to save, and one "yes" allows one try. Deal with what they said first. If they still want the contact saved, call read_back: it also asks them whether to save. Then wait for their answer, and do not tell them which words to say.',
@@ -201,11 +205,12 @@ export class SaveGate {
    * 1. the user knows the form as it is now;
    * 2. their latest message came after that;
    * 3. the model means that message, and not an earlier one;
-   * 4. the message is not just a piece of what the agent has said since, unless the page knows that
+   * 4. the model says that this message, by itself, agrees to the save or asks for it;
+   * 5. the message is not just a piece of what the agent has said since, unless the page knows that
    *    it is no echo;
-   * 5. the message was not used for a try before, and no interruption came after it.
+   * 6. the message was not used for a try before, and no interruption came after it.
    */
-  check(quote: string): SaveDecision {
+  check({ quote, agrees }: { quote: string; agrees: boolean }): SaveDecision {
     const since = this.knownSince;
     if (since === undefined) {
       return refuse("not_shown");
@@ -219,6 +224,9 @@ export class SaveGate {
     const latest = wordsOf(this.messages.at(-1) ?? "");
     if (!isQuoteOf(latest, wordsOf(quote))) {
       return refuse("not_latest");
+    }
+    if (!agrees) {
+      return refuse("no_agreement");
     }
     const mayBeEchoOf = this.sentences.slice(since.sentences, this.beforeLatest);
     if (!this.latestNotEcho && isPieceOf(mayBeEchoOf, latest)) {

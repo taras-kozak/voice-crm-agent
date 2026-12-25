@@ -114,7 +114,8 @@ next.
 3. The model calls `save_contact`. `save` in `agent.ts` asks `check` in
    [save-gate.ts](../src/server/agent/save-gate.ts) before it clicks. `SaveGate` follows the whole call: the
    agent tells it what was said and when the form changed. `check` then asks: did the user speak after they
-   saw the form as it is now, are these their latest words, are they more than a piece of what the agent has
+   saw the form as it is now, are these their latest words, does the model say that these words themselves agree to
+   the save or ask for it, are they more than a piece of what the agent has
    just said, and were they not used for a try before, nor followed by an interruption? The question about the
    agent's words is skipped when the page knows they were no echo. `save` adds one rule of its own: after a
    save that was never confirmed there is no second try.
