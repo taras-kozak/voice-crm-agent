@@ -3,7 +3,7 @@ import type { Page } from "playwright";
 import { describe, expect, it } from "vitest";
 
 import { pageLocators as ids } from "../client/locators.ts";
-import { MICROPHONE } from "../client/messages.ts";
+import { ENDINGS, MICROPHONE } from "../client/messages.ts";
 import { until, type TestServer } from "../server/testing/harness.ts";
 import {
   agentSaid,
@@ -14,13 +14,14 @@ import {
   openPage,
   pageUntil,
   QUESTION,
+  SENTENCE,
   setUpCalls,
   SLOW_TEST_MS,
   userLines,
   userTexts,
   userWords,
 } from "./recognized-call.ts";
-import { RECOGNITION_STAND_IN } from "./speech-stand-in.ts";
+import { NO_SPEECH_SYNTHESIS, RECOGNITION_STAND_IN } from "./speech-stand-in.ts";
 
 /** WCAG 2.0, 2.1 and 2.2, levels A and AA. No rule of axe is only for 2.2 A, so it has no tag. */
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -30,6 +31,9 @@ const LEAST_CONTRAST = 3;
 const LEAST_RING_WIDTH = 2;
 const STEP = "Filled the first name";
 const USER_WORDS = "Create a contact called Anna Kovalenko";
+
+/** A browser that hears the user but cannot speak. */
+const WITHOUT_VOICE = `${RECOGNITION_STAND_IN}${NO_SPEECH_SYNTHESIS}`;
 
 setUpCalls();
 
@@ -121,6 +125,11 @@ function tooFaint(stops: Stop[]): Stop[] {
 
 function lines(page: Page, kind: string) {
   return page.locator(`#${ids.transcript} li.${kind}`);
+}
+
+/** What every line says, in order, without the speaker's name. */
+function lineTexts(page: Page): Promise<string[]> {
+  return page.locator(`#${ids.transcript} li > span:last-child`).allTextContents();
 }
 
 /**
@@ -277,12 +286,95 @@ describe("Given a call that waits for the user", () => {
   });
 });
 
-describe("Given a user whose screen reader reads the transcript aloud", () => {
+describe("Given a screen reader in a browser that speaks the agent's sentences", () => {
+  describe("when the agent speaks, the user answers and the agent acts", () => {
+    it("then no line is read over the voice, and every line stands in the transcript", async () => {
+      const { page, server } = await openPage();
+      await listenToTranscript(page);
+
+      await agentSaid(server, "s1", QUESTION);
+      await hear(page, USER_WORDS, "final");
+      await until(() => userTexts(server).includes(USER_WORDS));
+      server.agents[0]?.context.port.action(STEP);
+      await lines(page, "action").waitFor();
+      await agentSaid(server, "s2", NEXT_SENTENCE);
+
+      expect(await lineTexts(page)).toEqual([QUESTION, USER_WORDS, STEP, NEXT_SENTENCE]);
+      expect(await announced(page)).toEqual([]);
+    });
+  });
+
+  describe("when the voice fails in the middle of the call and later comes back", () => {
+    it("then lines are read from the failed sentence on, until a sentence is spoken again", async () => {
+      const { page, server } = await openPage();
+      const [whileFailed, whenBack, afterwards] = ["Filled the email", "It works again.", "Saved"];
+      await listenToTranscript(page);
+      await agentSaid(server, "s1", SENTENCE);
+
+      await page.evaluate('window.speechStandIn.loseVoice("fails")');
+      await agentSaid(server, "s2", QUESTION);
+      server.agents[0]?.context.port.action(whileFailed);
+      await lines(page, "action").waitFor();
+      const readWhileFailed = await announced(page);
+      await page.evaluate("window.speechStandIn.loseVoice(null)");
+      // The page cannot know yet that this one will be heard.
+      await agentSaid(server, "s3", whenBack);
+      const readUntilBack = await announced(page);
+      server.agents[0]?.context.port.action(afterwards);
+      await lines(page, "action").nth(1).waitFor();
+
+      expect(readWhileFailed).toEqual([whileFailed]);
+      expect(readUntilBack).toEqual([whileFailed, expect.stringContaining(whenBack)]);
+      expect(await announced(page)).toEqual(readUntilBack);
+      expect(await lineTexts(page)).toEqual([
+        SENTENCE,
+        QUESTION,
+        whileFailed,
+        whenBack,
+        afterwards,
+      ]);
+    });
+  });
+
+  describe("when the server ends the call", () => {
+    it("then the call status, a status region, says why", async () => {
+      const { page, server } = await openPage();
+      await listenToTranscript(page);
+
+      server.agents[0]?.context.requestEnd("idle");
+
+      await page.getByRole("status").filter({ hasText: ENDINGS.idle }).waitFor();
+      expect(await lineTexts(page)).toEqual([ENDINGS.idle]);
+      expect(await announced(page)).toEqual([]);
+    });
+  });
+});
+
+describe("Given a screen reader in a browser without a voice", () => {
+  describe("when the agent, the user and an action each add a line", () => {
+    it("then each line is read once", async () => {
+      const { page, server } = await openPage(WITHOUT_VOICE);
+      await listenToTranscript(page);
+
+      await agentSaid(server, "s1", QUESTION);
+      await hear(page, USER_WORDS, "final");
+      await until(() => userTexts(server).includes(USER_WORDS));
+      server.agents[0]?.context.port.action(STEP);
+      await lines(page, "action").waitFor();
+
+      expect(await announced(page)).toEqual([
+        expect.stringContaining(QUESTION),
+        expect.stringContaining(USER_WORDS),
+        STEP,
+      ]);
+    });
+  });
+
   describe("when the recognizer changes its guess several times before the words are final", () => {
     it(
       "then only the final words are read, once, and they stand where the guesses stood",
       async () => {
-        const { page, server } = await openPage();
+        const { page, server } = await openPage(WITHOUT_VOICE);
         await agentSaid(server, "s1", QUESTION);
         await lines(page, "agent").waitFor();
         await listenToTranscript(page);
@@ -300,19 +392,23 @@ describe("Given a user whose screen reader reads the transcript aloud", () => {
         expect(whileGuessing).toEqual([STEP]);
         expect(await userWords(page)).toEqual([USER_WORDS]);
         expect(await announced(page)).toEqual([STEP, await userLines(page).textContent()]);
-        const inOrder = page.locator(`#${ids.transcript} li > span:last-child`);
-        expect(await inOrder.allTextContents()).toEqual([QUESTION, USER_WORDS, STEP]);
+        expect(await lineTexts(page)).toEqual([QUESTION, USER_WORDS, STEP]);
       },
       SLOW_TEST_MS,
     );
   });
+});
 
-  describe("when the user interrupts a sentence and its line is cut to the spoken part", () => {
-    it("then the line is not read a second time", async () => {
+describe("Given a screen reader that read a line because the voice had failed before it", () => {
+  describe("when the voice is back for that line and the user interrupts it", () => {
+    it("then the line, cut to its spoken part, is not read a second time", async () => {
       const { page, server } = await openPage();
+      await page.evaluate('window.speechStandIn.loseVoice("fails")');
+      await agentSaid(server, "s1", QUESTION);
+      await page.evaluate("window.speechStandIn.loseVoice(null)");
       await listenToTranscript(page);
-      await agentSpeaks(page, server, "s1", NEXT_SENTENCE);
-      const whole = await lines(page, "agent").textContent();
+      await agentSpeaks(page, server, "s2", NEXT_SENTENCE);
+      const whole = await lines(page, "agent").nth(1).textContent();
 
       await page.locator(`#${ids.interrupt}`).click();
       await lines(page, "interrupted").waitFor();
