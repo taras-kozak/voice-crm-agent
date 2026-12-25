@@ -44,6 +44,7 @@ const ui = {
   keyPanel: byId(pageLocators.keyPanel, HTMLElement),
   key: byId(pageLocators.key, HTMLInputElement),
   transcript: byId(pageLocators.transcript, HTMLElement),
+  transcriptLines: byId(pageLocators.transcriptLines, HTMLOListElement),
   microphone: byId(pageLocators.microphone, HTMLButtonElement),
   microphoneReason: byId(pageLocators.microphoneReason, HTMLElement),
   textForm: byId(pageLocators.textForm, HTMLFormElement),
@@ -55,7 +56,7 @@ const ui = {
 
 // Read once and kept in memory only: never in storage, and no longer in the address bar.
 let accessCode = takeAccessCode(window.location, window.history);
-const transcript = new Transcript(ui.transcript);
+const transcript = new Transcript(ui.transcript, ui.transcriptLines);
 const frames = new FrameView(ui.frame);
 // A browser without speech synthesis shows the sentences only.
 const speaker: Speaker =

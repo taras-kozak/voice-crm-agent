@@ -10,15 +10,34 @@ export interface TranscriptLine {
   setText(text: string): void;
   /** Keeps only the part that was spoken and marks the line as interrupted. */
   cutOff(spoken: string): void;
-  /** For a line that shows words still being recognized. */
+  /** While words are still being recognized, the line changes and a screen reader leaves it out. */
   setPending(pending: boolean): void;
   remove(): void;
 }
 
+function lineElements(role: LineRole, text: string): { item: HTMLElement; words: HTMLElement } {
+  const item = document.createElement("li");
+  item.className = role;
+  const speaker = SPEAKERS[role];
+  if (speaker !== undefined) {
+    const label = document.createElement("span");
+    label.className = "visually-hidden";
+    label.textContent = speaker;
+    item.append(label);
+  }
+  const words = document.createElement("span");
+  words.textContent = text;
+  item.append(words);
+  return { item, words };
+}
+
 export class Transcript {
+  /** What scrolls. Screen readers read aloud each line that is added inside it. */
+  private readonly panel: HTMLElement;
   private readonly list: HTMLElement;
 
-  constructor(list: HTMLElement) {
+  constructor(panel: HTMLElement, list: HTMLElement) {
+    this.panel = panel;
     this.list = list;
   }
 
@@ -28,20 +47,9 @@ export class Transcript {
   }
 
   add(role: LineRole, text: string): TranscriptLine {
-    const item = document.createElement("li");
-    item.className = role;
-    const speaker = SPEAKERS[role];
-    if (speaker !== undefined) {
-      const label = document.createElement("span");
-      label.className = "visually-hidden";
-      label.textContent = speaker;
-      item.append(label);
-    }
-    const words = document.createElement("span");
-    words.textContent = text;
-    item.append(words);
+    let { item, words } = lineElements(role, text);
     this.list.append(item);
-    this.list.scrollTop = this.list.scrollHeight;
+    this.panel.scrollTop = this.panel.scrollHeight;
     return {
       setText: (next) => {
         words.textContent = next;
@@ -51,7 +59,15 @@ export class Transcript {
         item.classList.add("interrupted");
       },
       setPending: (pending) => {
-        item.classList.toggle("hearing", pending);
+        if (pending) {
+          item.classList.add("hearing");
+          item.setAttribute("aria-live", "off");
+          return;
+        }
+        // Only an added line is read aloud, so the final words come as a new one in its place.
+        const final = lineElements(role, words.textContent);
+        item.replaceWith(final.item);
+        ({ item, words } = final);
       },
       remove: () => {
         item.remove();

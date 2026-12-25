@@ -140,6 +140,9 @@ h2 {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+}
+
+.transcript ol {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -224,6 +227,7 @@ input:disabled {
 }
 
 .status:focus-visible,
+.transcript:focus-visible,
 button:focus-visible,
 input:focus-visible,
 a:focus-visible {

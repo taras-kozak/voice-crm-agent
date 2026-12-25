@@ -285,6 +285,8 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   without dependencies. What it does not measure, the focus ring and the edge of a field, a test of our own does. Rejected:
   `@axe-core/playwright`, a second package around the same check, and a scan of the hosted demo, which finds a fault
   only after the deploy. [Plan][visible]
+- **A screen reader hears a line of the transcript once, when its words are final.** The recognizer changes its guess several times in a
+  sentence. Rejected: `role="log"` on the list itself, which is then no list any more. Not tried with a real screen reader yet. [Plan][final-lines]
 - **No coverage threshold, Sonar or Snyk.** Out of proportion for a demo of this size. [Plan][setup]
 - **Node runs the TypeScript files directly.** So `tsx` and `dotenv` were removed. [Plan][driver]
 - **oxfmt, oxlint and knip.** Most of this code is asynchronous, and the type-aware rules catch a promise that nobody
@@ -383,6 +385,7 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [model-settings]: ../openspec/changes/archive/2026-12-24-switchable-model-settings/design.md
 [frozen-browser]: ../openspec/changes/archive/2026-12-24-replace-frozen-browser/proposal.md
 [keep-up]: ../openspec/changes/archive/2026-12-24-keep-the-demo-up/proposal.md
+[final-lines]: ../openspec/changes/archive/2026-12-25-announce-what-is-final/proposal.md
 [visible]: ../openspec/changes/archive/2026-12-25-keep-the-page-visible/proposal.md
 [save-gate-class]: ../openspec/changes/archive/2026-12-24-one-save-gate/proposal.md
 [message-fields]: ../openspec/changes/archive/2026-12-24-say-what-changed/proposal.md
