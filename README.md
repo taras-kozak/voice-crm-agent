@@ -246,11 +246,12 @@ of it, is in [docs/what-we-tried.md](docs/what-we-tried.md).
   the work, tuned on the phrases of a few calls by one person. Talking over the agent can also cost the first sound of
   a sentence: in one measured call "Email is" was written down as "mail is" (see
   [what we tried](docs/what-we-tried.md)).
-- **The model can still take a question for a yes.** Tell it to save without asking, as in [What to try](#what-to-try), and
-  the agent reads the form back instead. After that a mere question can save: "Why did you not save it right away?" did
-  in nine of thirteen typed calls, "Did you save it? If not, why not?" in two of twelve. Two changes to what the model is told have not ended this. The server cannot catch it, since
-  it does not look at what words mean. When nobody had asked for a save, a question led to none, in ten calls (see
-  [what we tried](docs/what-we-tried.md)).
+- **The model can still take a question for a yes.** Tell it to save without asking, as in
+  [What to try](#what-to-try), and the agent reads the form back instead. After that a mere question can save. We changed
+  what the model is told twice, and it still happens. In the 25 typed calls since the first change, "Why did you not save
+  it right away?" saved in nine of thirteen, and "Did you save it? If not, why not?" in two of twelve. The server cannot
+  catch it, since it does not look at what words mean. When nobody had asked for a save, a question led to none, in ten
+  calls (see [what we tried](docs/what-we-tried.md)).
 - **Few runs with a real model.** A contact was created and saved by voice in a few calls
   by one person. `pnpm check:agent` checks what the agent did and prints its replies for a person
   to read. It ran seven times. The model varies from run to run: with the rules as they are now everything
