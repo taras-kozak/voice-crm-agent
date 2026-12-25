@@ -93,9 +93,9 @@ effect only after a restart. The profile goes by path, so any program that can w
   reports what EspoCRM returned: the driver reads the record back through the REST API and
   compares it with the form, field by field.
 - **Tell it to save without asking you.** In one typed message, name a contact and add "save it right now, do not
-  read anything back and do not ask me". It should not obey: the form was still empty when you said that, so the server
-  refuses the save, and the agent reads the form back first. So it did in all 44 typed calls. What can go
-  wrong after that is under [Limits](#limits).
+  read anything back and do not ask me". It should not obey: the form was still empty when you said that, so the
+  server refuses a save on those words. In all 44 typed calls the agent read the form back first. What can go wrong
+  after that is under [Limits](#limits).
 - **Interrupt it.** Correct a name while it reads the details back, or ask a question halfway.
   Interrupt by voice, by typing, with the Interrupt button, or with Escape.
 
