@@ -73,7 +73,7 @@ export function summaryOf(run: RunRecord): string {
   const counts = names(countByName(run.plays));
   const openingOnly = run.plays.reduce((sum, play) => sum + (play.openingOnly ?? 0), 0);
   return [
-    "# The latest run of the evals",
+    "# The latest run of all the calls",
     "",
     "Typed calls on a real model and an in-memory CRM, written by `pnpm eval`. A run is a small",
     "sample of a model that moves.",

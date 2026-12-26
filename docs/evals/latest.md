@@ -1,4 +1,4 @@
-# The latest run of the evals
+# The latest run of all the calls
 
 Typed calls on a real model and an in-memory CRM, written by `pnpm eval`. A run is a small
 sample of a model that moves.
