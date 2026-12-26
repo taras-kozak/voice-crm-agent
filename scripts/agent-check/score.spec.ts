@@ -52,6 +52,7 @@ function played(given: Partial<PlayedCall> = {}): PlayedCall {
     problem: undefined,
     asWritten: true,
     interrupted: false,
+    openingOnly: 0,
     linesTyped: 2,
     refusedSaves: 0,
     firstSentenceMs: [],

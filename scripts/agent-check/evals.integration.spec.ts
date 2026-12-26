@@ -171,6 +171,41 @@ describe("Given a run of the evals", { timeout: 60_000 }, () => {
     });
   });
 
+  describe("when the model's own words only open like a reading a line was to cut off", () => {
+    it("then the play is not as written, and the summary counts that sentence", async () => {
+      const { lines } = await run({
+        calls: [
+          {
+            id: "first",
+            lines: [{ text: "Add a contact." }, { text: "Thanks.", cutsIn: "part" }],
+            expects: null,
+          },
+        ],
+        models: [
+          () =>
+            new ScriptedModel(
+              replies("Here is what the form holds. Nothing."),
+              replies("Welcome."),
+            ),
+        ],
+      });
+
+      const record = written(`${FILE}-1.json`);
+      expect(record.plays).toMatchObject([{ openingOnly: 1, asWritten: false }]);
+      expect(lines.find((line) => line.startsWith("1/1"))).toContain("not as written");
+      const none = summaryOf({
+        ...record,
+        plays: record.plays.map((play) => ({ ...play, openingOnly: 0 })),
+      }).split("\n");
+      const counted = summaryOf(record)
+        .split("\n")
+        .filter((line) => !none.includes(line));
+      expect(counted).toHaveLength(1);
+      expect(counted[0]).toMatch(/\b1\b/);
+      expect(readFileSync(path.join(directory, "latest.md"), "utf8")).toContain(counted[0]);
+    });
+  });
+
   describe("when a play fails in a way no name covers", () => {
     it("then the run fails and still writes its file", async () => {
       const { passed, files } = await run({ newCrm: () => new UnconfirmingCrm() });

@@ -64,6 +64,30 @@ describe("Given the numbers of a run", () => {
       expect(counted[0]).toMatch(/\b5\b/);
     });
 
+    it("then it adds up the sentences that only began as a reading, also over older plays", () => {
+      const counted = runOf([
+        play("a", { openingOnly: 2 }),
+        play("a", { openingOnly: 3 }),
+        play("a"),
+      ]);
+      const none = summaryOf(runOf([play("a"), play("a"), play("a")])).split("\n");
+
+      const added = summaryOf(counted)
+        .split("\n")
+        .filter((line) => !none.includes(line));
+
+      expect(added).toHaveLength(1);
+      expect(added[0]).toMatch(/\b5\b/);
+    });
+
+    it("then it says nothing of such sentences when there were none", () => {
+      const summary = summaryOf(runOf([play("a", { openingOnly: 0 }), play("a")]));
+
+      const withOne = summaryOf(runOf([play("a", { openingOnly: 1 }), play("a")]));
+      expect(summary.split("\n")).toHaveLength(withOne.split("\n").length - 1);
+      expect(summary).not.toContain("NaN");
+    });
+
     it.each<[string, number[][], number]>([
       ["an odd number of turns", [[900, 3000], [100]], 900],
       [

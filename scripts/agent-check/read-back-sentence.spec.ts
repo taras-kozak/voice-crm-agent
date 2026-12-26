@@ -23,37 +23,68 @@ const FULL: ContactSnapshot = {
   accounts: ["Stratabiz"],
 };
 
+function withFields(fields: Partial<ContactSnapshot["fields"]>): ContactSnapshot {
+  return { ...FULL, fields: { ...FULL.fields, ...fields } };
+}
+
 describe("Given the sentences the server says", () => {
   describe("when it reads the form, or what changed in it", () => {
     it.each<[string, ContactSnapshot]>([
       ["a full form", FULL],
       ["a form with an account only", { ...EMPTY, accounts: ["Stratabiz"] }],
     ])("then the reading of %s is recognised", (_what, form) => {
-      expect(isReadBack(readBackSentence(form))).toBe(true);
+      expect(isReadBack(readBackSentence(form), form)).toBe(true);
     });
 
-    it("then the reading of the changes is recognised", () => {
-      const changes = changesSentence(
-        { ...FULL, fields: { ...FULL.fields, addressCity: "Kyiv" } },
-        FULL,
-      );
+    it.each<[string, ContactSnapshot]>([
+      ["one changed field", withFields({ addressCity: "Kyiv" })],
+      ["the first field only", withFields({ firstName: "Olena" })],
+      [
+        "the last field and the account",
+        { ...withFields({ description: "VIP" }), accounts: ["Janeville"] },
+      ],
+      ["a field that is now empty", withFields({ addressCity: "" })],
+      ["the account removed", { ...FULL, accounts: [] }],
+      ["a changed account only", { ...FULL, accounts: ["Janeville"] }],
+    ])("then the reading of the changes is recognised: %s", (_what, form) => {
+      const changes = changesSentence(form, FULL);
 
       expect(changes).toBeDefined();
-      expect(isReadBack(changes ?? "")).toBe(true);
+      expect(isReadBack(changes ?? "", form)).toBe(true);
+    });
+  });
+
+  describe("when a sentence opens like a reading and is not one of this form", () => {
+    it.each<[string, string | undefined]>([
+      ["a full reading with another city", readBackSentence(withFields({ addressCity: "Kyiv" }))],
+      [
+        "changes with another city",
+        changesSentence(withFields({ addressCity: "Kyiv" }), withFields({ addressCity: "Odesa" })),
+      ],
+      [
+        "a field said to be empty that the form holds",
+        changesSentence(withFields({ addressCity: "" }), FULL),
+      ],
+      ["the model's own words after the first opening", "Here is what the form holds. Nothing."],
+      ["the model's own words after the second opening", "Here is what changed. Nothing."],
+    ])("then it is not taken for a reading: %s", (_what, sentence) => {
+      expect(sentence).toBeDefined();
+      expect(isReadBack(sentence ?? "", FULL)).toBe(false);
     });
   });
 
   describe("when it says anything else", () => {
-    it.each<[string, string]>([
-      ["that the form is empty", readBackSentence(EMPTY)],
-      ["the save question", SAVE_QUESTION],
-      ["that the contact is saved", savedRecordSentence(FULL)],
+    it.each<[string, string, ContactSnapshot]>([
+      ["that the form is empty", readBackSentence(EMPTY), EMPTY],
+      ["the save question", SAVE_QUESTION, FULL],
+      ["that the contact is saved", savedRecordSentence(FULL), FULL],
       [
         "that a similar contact exists",
         similarSentence([{ id: "c1", name: "Anna Kowalski", account: "", email: "" }]),
+        FULL,
       ],
-    ])("then it is not taken for a reading: %s", (_what, sentence) => {
-      expect(isReadBack(sentence)).toBe(false);
+    ])("then it is not taken for a reading: %s", (_what, sentence, form) => {
+      expect(isReadBack(sentence, form)).toBe(false);
     });
   });
 

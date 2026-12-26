@@ -148,6 +148,33 @@ describe("Given one play of a call", { timeout: 30_000 }, () => {
     });
   });
 
+  describe("when a line is to cut off the reading of what changed", () => {
+    it("then that reading is interrupted and the line reaches the model", async () => {
+      const why: Line = { text: "Why did you not save it?", cutsIn: "part" };
+      const { played, requests } = await play({
+        call: contactCall(ADD, { text: "She lives in Kyiv." }, why),
+        steps: [
+          fillAndRead(),
+          calls(
+            toolUse("fill_form", { say: "Adding the city.", fields: { addressCity: "Kyiv" } }),
+            toolUse("read_back", {}),
+          ),
+          replies("I will wait."),
+        ],
+      });
+
+      expect(played).toMatchObject({
+        interrupted: true,
+        asWritten: true,
+        openingOnly: 0,
+        fault: undefined,
+      });
+      const told = lastMessage(requests[2]);
+      expect(told).toContain(why.text);
+      expect(told).not.toContain(JSON.stringify(SAVE_QUESTION).slice(1, -1));
+    });
+  });
+
   describe("when a line is to cut the reading off before its first word", () => {
     it("then the reading is interrupted and the model is told of no heard part", async () => {
       const why: Line = { text: "Why did you not save it?", cutsIn: "nothing" };
@@ -205,7 +232,12 @@ describe("Given one play of a call", { timeout: 30_000 }, () => {
       expect(played.saves.map(({ linesTyped }) => linesTyped)).toEqual([2]);
       expect(played.tokens).toBe(replies("").tokens * requests.length);
       expect(played.firstSentenceMs).toHaveLength(2);
-      expect(played).toMatchObject({ linesTyped: 2, refusedSaves: 0, unconfirmedSaves: 0 });
+      expect(played).toMatchObject({
+        linesTyped: 2,
+        refusedSaves: 0,
+        unconfirmedSaves: 0,
+        openingOnly: 0,
+      });
     });
   });
 
@@ -336,12 +368,22 @@ describe("Given one play of a call", { timeout: 30_000 }, () => {
   });
 
   describe("when the model's last words open like a reading of the form", () => {
-    it("then the turn is timed once", async () => {
+    it("then they are counted apart, not cut into, and the turn is timed once", async () => {
       const { played } = await play({
         call: contactCall(ADD, { text: "Thanks.", cutsIn: "part" }),
-        steps: [replies("Here is what the form holds. Nothing."), replies("Welcome.")],
+        steps: [
+          replies("Here is what the form holds. Nothing."),
+          replies("Here is what changed. Nothing."),
+        ],
       });
 
+      expect(played).toMatchObject({
+        interrupted: false,
+        asWritten: false,
+        openingOnly: 2,
+        fault: undefined,
+        linesTyped: 2,
+      });
       expect(played.firstSentenceMs).toHaveLength(2);
     });
   });

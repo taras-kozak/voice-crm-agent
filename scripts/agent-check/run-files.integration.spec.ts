@@ -1,6 +1,6 @@
 // The files of a run on a real disk, formatted by the repository's formatter.
 import { execFileSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -64,6 +64,35 @@ describe("Given the files of a run", () => {
     it("then the file reads back as the run that was written", () => {
       expect(readRun(writeRun(directory, RUN))).toEqual(RUN);
     });
+
+    it("then a run with a very long problem reads back whole", () => {
+      const long = { ...RUN, plays: [{ ...PLAY, problem: "x".repeat(2 * 1024 * 1024) }] };
+
+      expect(readRun(writeRun(directory, long))).toEqual(long);
+    });
+  });
+
+  describe("when a later write is cut off", () => {
+    const MORE: RunRecord = { ...RUN, plays: [...RUN.plays, PLAY] };
+
+    it("then the run's file still reads as the run written before", () => {
+      const file = writeRun(directory, RUN);
+      // A directory in the draft's place makes the write fail.
+      mkdirSync(`${file}.draft`);
+
+      expect(() => writeRun(directory, MORE)).toThrow();
+      expect(readRun(file)).toEqual(RUN);
+    });
+
+    it("then the summary stays as it was", () => {
+      writeRun(directory, RUN);
+      const summary = path.join(directory, "latest.md");
+      const before = readFileSync(summary, "utf8");
+      mkdirSync(`${summary}.draft`);
+
+      expect(() => writeRun(directory, MORE)).toThrow();
+      expect(readFileSync(summary, "utf8")).toBe(before);
+    });
   });
 
   describe("when a run written as stopped reaches its end", () => {
@@ -85,6 +114,16 @@ describe("Given the files of a run", () => {
 
       expect(newestRun(directory, first)).toBe(third);
       expect(newestRun(directory, third)).toBe(second);
+    });
+
+    it("then a draft left behind is not taken for a run", () => {
+      const first = writeRun(directory, RUN);
+      writeFileSync(path.join(directory, "runs", "2027-01-01T10-00-00-a-model-3.json.draft"), "{");
+      expect(newestRun(directory, first)).toBeUndefined();
+
+      const second = writeRun(directory, { ...RUN, time: "2026-12-28T10-00-00" });
+
+      expect(newestRun(directory, first)).toBe(second);
     });
   });
 });
