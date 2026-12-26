@@ -175,6 +175,15 @@ async function usableReply(attempt: Attempt): Promise<ModelReply> {
   return reply;
 }
 
+/** The refusal that ended the attempt, when it says that the key's quota for the day is used up. */
+async function spentDayIn(attempt: Attempt): Promise<ModelApiError | undefined> {
+  const error: unknown = await attempt.reply.then(
+    () => undefined,
+    (failure: unknown) => failure,
+  );
+  return error instanceof ModelApiError && error.spentForTheDay ? error : undefined;
+}
+
 /**
  * What an attempt given up counts for. One still running may be billed in full and has not
  * reported that, so it counts as much as the reply that was used: both sent the same, so that is
@@ -227,9 +236,12 @@ export function askWithPatience(
       return { ...reply, tokens: reply.tokens + tokensGivenUp(other, reply.tokens) };
     } catch {
       // Stopped by the user, or neither can be used, also because the copy ran out of time:
-      // then the first one says why, and both are billed.
+      // then the first one says why, and both are billed. A copy refused for the rest of the day
+      // says more than a first one that failed: no later request will do better.
       stop.signal.throwIfAborted();
-      const reply = await first.reply;
+      const reply = await first.reply.catch(async (error: unknown) => {
+        throw (await spentDayIn(second)) ?? error;
+      });
       return { ...reply, tokens: reply.tokens + second.tokens() };
     } finally {
       first.abort();
