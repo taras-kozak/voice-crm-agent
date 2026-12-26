@@ -9,7 +9,7 @@
 - [x] 2.2 The read-back is recognised in one function, from the opening of the server's own sentence, and a test builds that sentence with `readBackSentence` and `changesSentence`
 - [x] 2.3 A play whose marked interruption found no read-back is counted apart from the call's passes over plays
 - [x] 2.4 `scripts/agent-check/play.ts` plays one call from data through the server, the `TypedCall` and the `InMemoryCrm`, and returns what it left: the saved contact and its fields, the refused saves, the turn timings, the tokens, whether the read-back was interrupted, and the reason the call ended
-- [ ] 2.5 `run.ts` exposes what a played call needs without changing what its three conversations do, and `pnpm check:agent` still passes
+- [x] 2.5 `run.ts` exposes what a played call needs without changing what its three conversations do, and `pnpm check:agent` still passes
       (checked with the scripted model only, `run.integration.spec.ts`; not yet run on a real model)
 
 ## 3. The run
