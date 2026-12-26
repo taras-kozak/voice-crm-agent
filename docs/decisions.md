@@ -294,6 +294,9 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 - **The evals judge what was stored, in an in-memory CRM.** Another path to the right record is still right, and the
   wording is the model's own. A contact left in the public demo would meet the next play as a similar contact. Rejected:
   judging by the tools called, and a second model as judge. [Plan][evals]
+- **A script knows a reading of the form by building it again.** The model's own words can open like one, and a run
+  would then measure a cut-off that never happened, without a sign of it. Rejected: the opening words alone, and a mark
+  in the protocol, which changes the server for the sake of a script and needs a change of its own. [Plan][evals]
 - **The page's contrast is checked by `axe-core` in the page tests.** Three colours were too faint and nobody had noticed. It is one package
   without dependencies. What it does not measure, the focus ring and the edge of a field, a test of our own does. Rejected:
   `@axe-core/playwright`, a second package around the same check, and a scan of the hosted demo, which finds a fault

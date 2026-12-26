@@ -8,6 +8,8 @@ export interface PlayRecord {
   /** False: a line was to cut the reading off and none came. Outside the call's rate. */
   asWritten: boolean;
   interrupted: boolean;
+  /** Absent in the files of runs before it was counted. */
+  openingOnly?: number;
   refusedSaves: number;
   turns: number;
   firstSentenceMs: number[];
@@ -69,6 +71,7 @@ export function summaryOf(run: RunRecord): string {
   const times = run.plays.flatMap((play) => play.firstSentenceMs);
   const refused = run.plays.reduce((sum, play) => sum + play.refusedSaves, 0);
   const counts = names(countByName(run.plays));
+  const openingOnly = run.plays.reduce((sum, play) => sum + (play.openingOnly ?? 0), 0);
   return [
     "# The latest run of the evals",
     "",
@@ -90,6 +93,9 @@ export function summaryOf(run: RunRecord): string {
     "",
     `- Failures by name: ${counts === "" ? "none" : counts}`,
     `- Saves the server refused: ${refused}`,
+    ...(openingOnly === 0
+      ? []
+      : [`- Sentences that only began as a reading of the form: ${openingOnly}`]),
     times.length === 0
       ? "- First sentence: no turn finished"
       : `- First sentence, median: ${median(times)} ms (target ${TARGET_MS} ms)`,

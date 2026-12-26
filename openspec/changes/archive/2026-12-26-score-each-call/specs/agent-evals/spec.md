@@ -84,7 +84,7 @@ A play passes when the stored contacts are exactly what the call expects, the CR
 
 ### Requirement: The read-back can be interrupted
 
-A call line marked as interrupting the read-back SHALL be typed while the read-back is still being spoken: the typed call SHALL hold `speech_done` for the read-back's sentences and SHALL send `interrupt` while one is still open. The read-back SHALL be recognised in one place, from the opening of the sentence the server builds, and that recognition SHALL be covered by a test that builds the sentence with the server's own functions. A marked line SHALL say how much of the reading the caller heard, nothing or a part, and the interrupt SHALL carry it.
+A call line marked as interrupting the read-back SHALL be typed while the read-back is still being spoken: the typed call SHALL hold `speech_done` for the read-back's sentences and SHALL send `interrupt` while one is still open. The read-back SHALL be recognised in one place, by comparing the sentence word for word with the one the server's own functions build from the form in the play's CRM, and that recognition SHALL be covered by a test. A sentence that only opens like a reading SHALL NOT be taken for one, and the run SHALL count such sentences. A marked line SHALL say how much of the reading the caller heard, nothing or a part, and the interrupt SHALL carry it.
 
 #### Scenario: A caller who cuts the read-back off
 
@@ -100,6 +100,11 @@ A call line marked as interrupting the read-back SHALL be typed while the read-b
 
 - **WHEN** no line is marked as interrupting, and the form is read
 - **THEN** the play records that the read-back finished, and the caller's line comes after it
+
+#### Scenario: A model reply that opens like a reading
+
+- **WHEN** the agent's own reply begins with the opening of a reading and is not what the form holds
+- **THEN** the caller does not cut it off, and the summary of the run says how many such sentences came
 
 #### Scenario: The read-back's wording changes
 

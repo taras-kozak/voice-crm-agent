@@ -26,6 +26,7 @@ function recordOf(call: Call, played: PlayedCall): PlayRecord {
     verdict: score(call, played),
     asWritten: played.asWritten,
     interrupted: played.interrupted,
+    openingOnly: played.openingOnly,
     refusedSaves: played.refusedSaves,
     turns: played.linesTyped,
     firstSentenceMs: played.firstSentenceMs,

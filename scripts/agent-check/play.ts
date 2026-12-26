@@ -15,7 +15,7 @@ import {
   TURN_TIMEOUT_MS,
 } from "./check-server.ts";
 import type { PlayedCall, Save } from "./played-call.ts";
-import { heardOf, isReadBack } from "./read-back-sentence.ts";
+import { heardOf, isReadBack, opensAsReadBack } from "./read-back-sentence.ts";
 import { ServerEvents } from "./server-events.ts";
 import { TypedCall, waitFor } from "./typed-call.ts";
 import { Usage } from "./usage.ts";
@@ -63,14 +63,24 @@ class Play {
   readonly record = new RecordedSaves();
   asWritten = true;
   interrupted = false;
+  /** Sentences that began as a reading and are not the server's. */
+  openingOnly = 0;
+  private readonly crm: InMemoryCrm;
   /** How many lines the call has. */
   private lines = 0;
   /** The server times only a turn that ends, so a turn that is cut off is timed here. */
   private readonly cutTurnsMs: number[] = [];
   private readonly deps: PlayDeps;
 
-  constructor(deps: PlayDeps) {
+  constructor(deps: PlayDeps, crm: InMemoryCrm) {
     this.deps = deps;
+    this.crm = crm;
+  }
+
+  heard(sentence: string): void {
+    if (opensAsReadBack(sentence) && !isReadBack(sentence, this.crm.form)) {
+      this.openingOnly += 1;
+    }
   }
 
   /** Types every line of the call, over the reading where the line says so. */
@@ -80,7 +90,7 @@ class Play {
     for (const [index, line] of lines.entries()) {
       const next = lines[index + 1];
       if (next?.cutsIn !== undefined) {
-        call.hold(isReadBack);
+        call.hold((sentence) => isReadBack(sentence, this.crm.form));
       }
       await this.type(call, line);
       if (call.held !== undefined && next?.cutsIn !== undefined) {
@@ -162,6 +172,7 @@ class Play {
       problem,
       asWritten: this.asWritten,
       interrupted: this.interrupted,
+      openingOnly: this.openingOnly,
       linesTyped: this.record.linesTyped,
       refusedSaves: this.events.refusedSaves.length,
       firstSentenceMs: [
@@ -177,12 +188,12 @@ class Play {
 export async function playCall(call: Call, deps: PlayDeps): Promise<PlayedCall> {
   // A code of its own: nobody else on the machine can open a call on this server.
   const config: Config = { ...deps.config, accessCode: randomUUID() };
-  const play = new Play(deps);
+  const crm = deps.newCrm?.() ?? new InMemoryCrm();
+  const play = new Play(deps, crm);
   let fault: PlayedCall["fault"];
   let problem: string | undefined;
   let server: Awaited<ReturnType<typeof startCheckServer>> | undefined;
   try {
-    const crm = deps.newCrm?.() ?? new InMemoryCrm();
     play.record.watch(crm);
     server = await startCheckServer({
       config,
@@ -197,7 +208,9 @@ export async function playCall(call: Call, deps: PlayDeps): Promise<PlayedCall> 
       origin: config.allowedOrigins[0] ?? "",
       accessCode: config.accessCode,
       signal: deps.signal,
-      onSentence: () => undefined,
+      onSentence: (sentence) => {
+        play.heard(sentence);
+      },
       onAction: () => undefined,
     });
     try {

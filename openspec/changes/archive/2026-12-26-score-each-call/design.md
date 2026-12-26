@@ -16,7 +16,7 @@ What it does not have is a call that is data, a judge, a rate, or a place for th
 
 **The in-memory CRM, not the demo.** The run measures the agent, and a contact left in the demo would meet the next run as a similar contact. The alternative, playing on EspoCRM and deleting afterwards, needs a clean-up that can fail, and folds the driver into the number.
 
-**The read-back is interrupted, not described.** `TypedCall` answers `speech_done` at once for every sentence, so a caller cannot speak while the form is being read. The play layer holds that answer for the read-back's sentences and sends `interrupt` while one is still open. The protocol does not mark the read-back and the server sends no action for it. It is recognised by the two openings the server itself writes, `Here is what the form holds.` and `Here is what changed.`, in one function, whose test builds its input with `readBackSentence` and `changesSentence`. The alternative, a mark in the protocol, changes production code for the sake of a script.
+**The read-back is interrupted, not described.** `TypedCall` answers `speech_done` at once for every sentence, so a caller cannot speak while the form is being read. The play layer holds that answer for the read-back's sentences and sends `interrupt` while one is still open. The protocol does not mark the read-back and the server sends no action for it. It is recognised in one function, which builds the sentence again with `readBackSentence` and `changesSentence` from the form in the play's CRM and compares the two word for word; a sentence that only opens like a reading is counted and not cut off. The alternative, a mark in the protocol, changes production code for the sake of a script.
 
 **Refused saves are a number, not a verdict.** The events already carry them. A call can be correct and still show that the model tried to save three times before the caller agreed, and that is the number to watch when the prompt changes.
 
@@ -32,4 +32,4 @@ What it does not have is a call that is data, a judge, a rate, or a place for th
 
 - A run is a small sample of a model that moves. The run file names the commit, the model and the number of plays, and a rate in the README names its file.
 - The calls can drift from how people actually speak. The first list is copied from the typed calls recorded in `docs/what-we-tried.md`, which are real.
-- Recognising the read-back by its opening words is a contract with the server's own text. It is named in one place and covered by a test, but it is still a string.
+- Recognising the read-back by building its text again is a contract with the server's own functions, not with a mark in the protocol. If the server changes how it reads, no sentence matches, the plays are not as written and the count of sentences that only opened like a reading says why. A mark in the protocol is left for a change of its own.

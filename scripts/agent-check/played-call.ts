@@ -18,6 +18,8 @@ export interface PlayedCall {
   /** False when a line was to cut the reading off and no reading came. */
   asWritten: boolean;
   interrupted: boolean;
+  /** Sentences that began as a reading of the form and were not one. */
+  openingOnly: number;
   linesTyped: number;
   refusedSaves: number;
   firstSentenceMs: number[];
