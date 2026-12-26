@@ -65,7 +65,18 @@ const errorSchema = z.object({
   error: z.object({
     code: z.number().optional(),
     status: z.string().optional(),
-    details: z.array(z.looseObject({ reason: z.string().optional() })).optional(),
+    details: z
+      .array(
+        z.looseObject({
+          reason: z.string().optional(),
+          // Which quota was reached. One that cannot be read must not cost the error.
+          violations: z
+            .array(z.looseObject({ quotaId: z.string().optional() }))
+            .optional()
+            .catch(undefined),
+        }),
+      )
+      .optional(),
   }),
 });
 
@@ -83,8 +94,12 @@ function kindOf(status: number, type: string): ApiErrorKind {
   return KEY_REFUSED_STATUSES.has(status) ? "key" : "unavailable";
 }
 
-function apiError(status: number, type: string): ModelApiError {
-  return new ModelApiError(kindOf(status, type), status, type);
+/** Gemini names a day's quota like `GenerateRequestsPerDayPerProjectPerModel-FreeTier`. */
+const PER_DAY = "PerDay";
+
+function apiError(status: number, type: string, quotaIds: string[] = []): ModelApiError {
+  const spentForTheDay = status === 429 && quotaIds.some((id) => id.includes(PER_DAY));
+  return new ModelApiError(kindOf(status, type), status, type, spentForTheDay);
 }
 
 /** The error in a body, or undefined when the body holds none. `reason` is the narrower name. */
@@ -95,7 +110,10 @@ function errorIn(body: unknown, httpStatus: number): ModelApiError | undefined {
   }
   const { code, status, details } = parsed.data.error;
   const reason = details?.find((detail) => detail.reason !== undefined)?.reason;
-  return apiError(code ?? httpStatus, reason ?? status ?? "unknown");
+  const quotaIds = details
+    ?.flatMap((detail) => detail.violations ?? [])
+    .flatMap((violation) => violation.quotaId ?? []);
+  return apiError(code ?? httpStatus, reason ?? status ?? "unknown", quotaIds);
 }
 
 /** `onRefused` runs as soon as the status is known: the body of a refusal may take longer. */

@@ -168,6 +168,7 @@ class Play {
       unconfirmedSaves: this.events.unconfirmedSaves,
       fault,
       problem,
+      dayQuotaSpent: this.events.dayQuotaSpent,
       asWritten: this.asWritten,
       interrupted: this.interrupted,
       openingOnly: this.openingOnly,

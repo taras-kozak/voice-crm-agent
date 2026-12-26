@@ -200,6 +200,11 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 - **A daily budget of tokens.** Starting a new call resets the limits of a call, so something has to hold across
   calls. The default of 2 million was a guess at first. Since then a contact
   was measured at about 60,000 tokens, so it is enough for about 30 a day. [Plan][main], [Measured][readme-cost]
+- **The evals stop when the key's day is spent, and only then.** A run with a pause of a minute went on for over 20
+  minutes with every play refused, and ended with success. The run reads which quota Google names: one of a day
+  ends it, one of a minute does not, because waiting helps there. Rejected: stopping after several failed plays in a
+  row, which cannot tell the two apart. A run with no finished play leaves the summary alone, as it has no numbers.
+  [Trial][call-trials]
 - **A stopped request counts by estimate, and stopped requests in a row get further apart.** We do not know whether
   Google bills them. One correction costs no wait. Rejected: asking Google to count, which is one more request, and
   a fixed pause, which would slow down everybody who adds a word. [Plan][bound-use]

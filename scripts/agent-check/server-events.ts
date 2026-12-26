@@ -20,6 +20,8 @@ interface Save {
 export class ServerEvents {
   readonly timings: Omit<TurnTiming, "text">[] = [];
   readonly modelErrors: string[] = [];
+  /** The API said that a day's quota of the key is used up. */
+  dayQuotaSpent = false;
   readonly refusedSaves: string[] = [];
   readonly discardedReplies: string[] = [];
   readonly saves: Save[] = [];
@@ -39,6 +41,7 @@ export class ServerEvents {
         return;
       case "model_error":
         this.modelErrors.push(`${String(fields["errorType"])}, status ${String(fields["status"])}`);
+        this.dayQuotaSpent ||= fields["spentForTheDay"] === true;
         return;
       case "save_refused":
         this.refusedSaves.push(String(fields["reason"]));

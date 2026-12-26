@@ -143,7 +143,7 @@ A run SHALL record, for every play, the number of saves the server refused, the 
 
 ### Requirement: A run writes its numbers beside the record of what was tried
 
-Every run SHALL write a file under `docs/evals/runs/`, named with the time, the model and the number of plays, holding the commit, the model, every play's verdict and its numbers. A run that is stopped or that ends in failure SHALL still write its file, for the plays it finished. Every run of all the calls SHALL rewrite `docs/evals/latest.md`, and a run of only some SHALL leave it as it is. It SHALL hold passes over plays per call, the count per name, and the median time to the first sentence. The files SHALL pass `format:check`. A rate SHALL NOT be stated only in prose.
+Every run SHALL write a file under `docs/evals/runs/`, named with the time, the model and the number of plays, holding the commit, the model, every play's verdict and its numbers. A run that is stopped or that ends in failure SHALL still write its file, for the plays it finished. Every run of all the calls that finished at least one play SHALL rewrite `docs/evals/latest.md`. A run of only some, and a run with no finished play, SHALL leave it as it is. It SHALL hold passes over plays per call, the count per name, and the median time to the first sentence. The files SHALL pass `format:check`. A rate SHALL NOT be stated only in prose.
 
 #### Scenario: Reading a run
 
@@ -154,6 +154,11 @@ Every run SHALL write a file under `docs/evals/runs/`, named with the time, the 
 
 - **WHEN** a run is stopped after four of eighteen plays
 - **THEN** `docs/evals/runs/` holds a file for those four, named as a stopped run, and the summary says the run was stopped
+
+#### Scenario: A run with nothing measured
+
+- **WHEN** a run of all the calls ends before it finished one play
+- **THEN** `docs/evals/latest.md` is as it was before the run
 
 #### Scenario: A run of only some calls
 
@@ -169,6 +174,20 @@ Every run SHALL write a file under `docs/evals/runs/`, named with the time, the 
 
 - **WHEN** the README states a rate from the evals of how often the agent saves before the caller agrees
 - **THEN** that rate names the file under `docs/evals/runs/` it came from
+
+### Requirement: A spent day's quota stops the run
+
+When the model's API says that a quota of a whole day is used up, the run SHALL stop after that play without recording it, say why and after how many plays, and end as a stopped run, which exits non-zero. A refusal for a quota that starts again within the run, such as one of a minute, SHALL NOT stop it: that play names `server_error` and the next one is played.
+
+#### Scenario: The key has no requests left today
+
+- **WHEN** the API refuses a request with 429 and names a quota of a day, in the second play of six
+- **THEN** no third play starts, the stopped file holds the first play, the last line but one says that the day's quota is used up, and the run exits non-zero
+
+#### Scenario: A limit of a minute
+
+- **WHEN** the API refuses a request with 429 and names a quota of a minute
+- **THEN** the play names `server_error` and the run goes on
 
 ### Requirement: The evals play the in-memory CRM
 

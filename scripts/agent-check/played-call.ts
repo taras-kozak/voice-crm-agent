@@ -15,6 +15,8 @@ export interface PlayedCall {
   fault: "server" | "unfinished" | undefined;
   /** What went wrong, for a person to read. */
   problem: string | undefined;
+  /** The key had no requests left for the day: the play says nothing about the agent. */
+  dayQuotaSpent?: boolean;
   /** False when a line was to cut the reading off and no reading came. */
   asWritten: boolean;
   interrupted: boolean;

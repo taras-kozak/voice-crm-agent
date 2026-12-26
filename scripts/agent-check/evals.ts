@@ -68,6 +68,14 @@ export async function runEvals(deps: EvalDeps): Promise<boolean> {
     if (signal.aborted) {
       break;
     }
+    // Nor does one the key had no requests left for, and every later play would end the same.
+    if (played.dayQuotaSpent) {
+      print(
+        `Stopped after ${run.plays.length} of ${total} plays: the key's quota for the day is ` +
+          "used up. Run the evals again when it starts again.",
+      );
+      break;
+    }
     const record = recordOf(call, played);
     run.plays.push(record);
     file = writeRun(deps.directory, run, deps.withSummary);
