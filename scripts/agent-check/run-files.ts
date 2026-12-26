@@ -39,10 +39,11 @@ export function writeRun(directory: string, run: RunRecord): string {
   const file = path.join(runs, fileName(run));
   const summary = path.join(directory, "latest.md");
   publish(file, `${JSON.stringify(run, undefined, 2)}\n`);
-  publish(summary, summaryOf(run));
+  // Before the summary: a finished run must not stand beside its own stopped checkpoint.
   if (!run.stopped) {
     rmSync(path.join(runs, fileName({ ...run, stopped: true })), { force: true });
   }
+  publish(summary, summaryOf(run));
   return file;
 }
 

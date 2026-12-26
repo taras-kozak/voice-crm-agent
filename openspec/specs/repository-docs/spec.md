@@ -84,7 +84,7 @@ The README SHALL say what the evals measure, how to run them, that a run costs t
 
 #### Scenario: A reader who wants to rerun a number
 
-- **WHEN** the README states how often the agent saves before the caller agrees
+- **WHEN** the README states a rate from the evals of how often the agent saves before the caller agrees
 - **THEN** it names the file under `docs/evals/runs/` that holds that number, and the command that produces it
 
 #### Scenario: Two numbers from two places

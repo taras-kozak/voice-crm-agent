@@ -147,7 +147,10 @@ differ from the table below.
 `pnpm eval --compare <file>` shows what changed since that run.
 
 A run on 2026-12-26 at commit `3c8ec8c` with `gemini-3.5-flash-lite`, three plays of each call
-([its file](docs/evals/runs/2026-12-26T16-01-55-google-gemini-3.5-flash-lite-minimal-reasoning-3.json)), on the instruction as it is:
+([its file](docs/evals/runs/2026-12-26T16-01-55-google-gemini-3.5-flash-lite-minimal-reasoning-3.json)), on the instruction as it is. The
+[first run](docs/evals/runs/2026-12-26T14-53-02-google-gemini-3.5-flash-lite-minimal-reasoning-3.json), at `dec9062`,
+knew a reading of the form by its opening words; later runs match it word for word, so compare the calls that are cut
+off with care:
 
 | Call                                                                    | Passed |
 | ----------------------------------------------------------------------- | ------ |

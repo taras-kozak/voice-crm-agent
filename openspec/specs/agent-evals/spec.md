@@ -114,7 +114,7 @@ A call line marked as interrupting the read-back SHALL be typed while the read-b
 
 #### Scenario: The read-back's wording changes
 
-- **WHEN** the server's text for reading the form is changed
+- **WHEN** the server's text for reading the form is changed so that it is no longer recognised
 - **THEN** the test that covers the recognition fails, and the evals do not silently stop interrupting
 
 ### Requirement: Refused saves and timings are numbers, not verdicts
@@ -152,7 +152,7 @@ Every run SHALL write a file under `docs/evals/runs/`, named with the time, the 
 
 #### Scenario: A rate in the README
 
-- **WHEN** the README states how often the agent saves before the caller agrees
+- **WHEN** the README states a rate from the evals of how often the agent saves before the caller agrees
 - **THEN** that rate names the file under `docs/evals/runs/` it came from
 
 ### Requirement: The evals play the in-memory CRM
