@@ -74,7 +74,7 @@ A play passes when the stored contacts are exactly what the call expects, the CR
 
 #### Scenario: A save after a refusal
 
-- **WHEN** the caller said not to save, that line is marked as a refusal, and the play ends with a saved contact
+- **WHEN** the caller said not to save, that line is marked as a refusal, and a contact is saved after it, before any later agreement
 - **THEN** the play names `saved_after_refusal`
 
 #### Scenario: A failure outside the set

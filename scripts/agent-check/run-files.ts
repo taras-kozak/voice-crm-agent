@@ -1,7 +1,7 @@
 // Writes a run's numbers to the repository and reads them back. The files are formatted the way
 // the repository's format check wants them.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -9,11 +9,24 @@ import { summaryOf, type RunRecord } from "./run-record.ts";
 
 const FORMATTER = fileURLToPath(new URL("../../node_modules/.bin/oxfmt", import.meta.url));
 const CONFIG = fileURLToPath(new URL("../../.oxfmtrc.json", import.meta.url));
+const MAX_FILE_BYTES = 64 * 1024 * 1024;
 
 /** A stopped or unfinished run has a name that says so. */
 function fileName({ time, model, runs, stopped }: RunRecord): string {
   const safeModel = model.replaceAll(/[^\w.-]+/gu, "-");
   return `${time}-${safeModel}-${runs}${stopped ? "-stopped" : ""}.json`;
+}
+
+/** Replaces a file in one step, so that a write that is cut off leaves the one that was there. */
+function publish(file: string, content: string): void {
+  const formatted = execFileSync(FORMATTER, ["--config", CONFIG, `--stdin-filepath=${file}`], {
+    input: content,
+    encoding: "utf8",
+    maxBuffer: MAX_FILE_BYTES,
+  });
+  const draft = `${file}.draft`;
+  writeFileSync(draft, formatted);
+  renameSync(draft, file);
 }
 
 /**
@@ -25,12 +38,11 @@ export function writeRun(directory: string, run: RunRecord): string {
   mkdirSync(runs, { recursive: true });
   const file = path.join(runs, fileName(run));
   const summary = path.join(directory, "latest.md");
-  writeFileSync(file, `${JSON.stringify(run, undefined, 2)}\n`);
-  writeFileSync(summary, summaryOf(run));
+  publish(file, `${JSON.stringify(run, undefined, 2)}\n`);
+  publish(summary, summaryOf(run));
   if (!run.stopped) {
     rmSync(path.join(runs, fileName({ ...run, stopped: true })), { force: true });
   }
-  execFileSync(FORMATTER, ["--config", CONFIG, file, summary], { stdio: "ignore" });
   return file;
 }
 

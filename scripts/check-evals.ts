@@ -2,7 +2,7 @@
 // an in-memory CRM, and writes how often each went right to `docs/evals/`. Costs tokens, so it
 // runs by hand only.
 // Usage: pnpm eval [--runs N]      play, three times each call by default
-//        pnpm eval --compare <run>  what changed between that run's file and the newest other one
+//        pnpm eval --compare <run>  what changed from that run's file to the newest later one
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -32,12 +32,13 @@ function compare(file: string): number {
     console.error("There is no other run to compare with.");
     return 1;
   }
-  const [before, after] = [readRun(file), readRun(other)].toSorted((a, b) =>
-    a.time.localeCompare(b.time),
-  );
-  if (before !== undefined && after !== undefined) {
-    console.log(comparisonOf(before, after).join("\n"));
+  const before = readRun(file);
+  const after = readRun(other);
+  if (after.time < before.time) {
+    console.error("There is no later run to compare with.");
+    return 1;
   }
+  console.log(comparisonOf(before, after).join("\n"));
   return 0;
 }
 
