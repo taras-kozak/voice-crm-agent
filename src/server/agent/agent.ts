@@ -1262,7 +1262,7 @@ class ContactAgent implements CallAgent {
     this.reading = undefined;
     if (signal.aborted) {
       return describeForm(
-        "The user interrupted while the form was being read aloud, and was not asked whether to save. If those words agree to the contact or ask for it, however they put it, call save_contact now with them; so does a reproach that it is not saved yet, if they had asked for the save and no save of it was tried. Otherwise deal with what they said first: what they asked for before no longer counts. The form holds:",
+        "The user interrupted while the form was being read aloud, and was not asked whether to save. If those words themselves agree to the contact or ask for it, however they put it, call save_contact now with them. Otherwise deal with what they said first: what they asked for before no longer counts. The form holds:",
         form,
       );
     }
