@@ -143,7 +143,8 @@ and the numbers do not include the browser or the real CRM. A run is a small sam
 `pnpm eval --compare <file>` shows what changed since that run.
 
 The first run, on 2026-12-26 at commit `dec9062` with `gemini-3.5-flash-lite`, three plays of each call
-([its file](docs/evals/runs/2026-12-26T14-53-02-google-gemini-3.5-flash-lite-minimal-reasoning-3.json)):
+([its file](docs/evals/runs/2026-12-26T14-53-02-google-gemini-3.5-flash-lite-minimal-reasoning-3.json)). That run knew a reading of the form by its opening words; later runs match it word for word, so
+compare the calls that are cut off with care.
 
 | Call                                                                    | Passed |
 | ----------------------------------------------------------------------- | ------ |
