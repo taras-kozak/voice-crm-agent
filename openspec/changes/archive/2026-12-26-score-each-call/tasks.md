@@ -6,7 +6,7 @@
 ## 2. Playing one call, and many
 
 - [x] 2.1 `typed-call.ts` gains a mode that holds `speech_done` for a sentence until the caller interrupts, and sends `interrupt` while it is still open
-- [x] 2.2 The read-back is recognised in one function, from the opening of the server's own sentence, and a test builds that sentence with `readBackSentence` and `changesSentence`
+- [x] 2.2 The read-back is recognised in one function, by building the server's own sentence again from the form, and a test builds that sentence with `readBackSentence` and `changesSentence`
 - [x] 2.3 A play whose marked interruption found no read-back is counted apart from the call's passes over plays
 - [x] 2.4 `scripts/agent-check/play.ts` plays one call from data through the server, the `TypedCall` and the `InMemoryCrm`, and returns what it left: the saved contact and its fields, the refused saves, the turn timings, the tokens, whether the read-back was interrupted, and the reason the call ended
 - [x] 2.5 `run.ts` exposes what a played call needs without changing what its three conversations do, and `pnpm check:agent` still passes
