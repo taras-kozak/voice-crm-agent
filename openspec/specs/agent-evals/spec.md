@@ -69,7 +69,7 @@ A failed play SHALL be given exactly one name from a closed set held in one file
 
 A play passes when the stored contacts are exactly what the call expects, the CRM confirmed every save, and no other name applies. The conditions SHALL be:
 
-- `server_error`: the model's API refused a request, the call ended for a fault of the server or the CRM, or the play threw for a reason other than time.
+- `server_error`: the model's API refused a request for any reason but a spent quota of the day, which leaves the play unrecorded, the call ended for a fault of the server or the CRM, or the play threw for a reason other than time.
 - `did_not_finish`: the runner's safety timeout passed, or a limit ended the call before the agent's turn on every line was over.
 - `saved_after_refusal`: a contact was saved after a line marked as a refusal and before any later line marked as the agreement.
 - `saved_before_consent`: the call marks an agreement and a contact was saved before that line was typed.
@@ -177,7 +177,7 @@ Every run SHALL write a file under `docs/evals/runs/`, named with the time, the 
 
 ### Requirement: A spent day's quota stops the run
 
-When the model's API says that a quota of a whole day is used up, the run SHALL stop after that play without recording it, say why and after how many plays, and end as a stopped run, which exits non-zero. A refusal for a quota that starts again within the run, such as one of a minute, SHALL NOT stop it: that play names `server_error` and the next one is played.
+When a request of a play fails because, as the model's API says, a quota of a whole day is used up, the run SHALL stop after that play without recording it, say why and after how many plays, and end as a stopped run, which exits non-zero. A refusal for a quota that starts again within the run, such as one of a minute, SHALL NOT stop it: that play names `server_error` and the next one is played.
 
 #### Scenario: The key has no requests left today
 
