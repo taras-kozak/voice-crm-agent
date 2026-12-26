@@ -134,12 +134,13 @@ describe("Given one play of a call", { timeout: 30_000 }, () => {
       const why: Line = { text: "Why did you not save it?", cutsIn: "part" };
       const { played, requests } = await play({
         call: contactCall(ADD, why),
-        steps: [fillAndRead(), replies("I will wait.")],
+        steps: [new SlowReply(fillAndRead(), 400), replies("I will wait.")],
       });
 
       expect(played).toMatchObject({ interrupted: true, asWritten: true, fault: undefined });
-      // The turn that was cut off has its time to the first sentence too.
+      // The turn that was cut off has its time to the first sentence too, counted from its line.
       expect(played.firstSentenceMs).toHaveLength(2);
+      expect(Math.max(...played.firstSentenceMs)).toBeGreaterThanOrEqual(350);
       const told = lastMessage(requests[1]);
       expect(told).toContain(why.text);
       expect(told).toContain(FIRST_VALUE_READ);
@@ -307,6 +308,41 @@ describe("Given one play of a call", { timeout: 30_000 }, () => {
 
       expect(played).toMatchObject({ fault: undefined, linesTyped: 1 });
       expect(played.firstSentenceMs).toHaveLength(1);
+    });
+  });
+
+  describe("when a limit ends the call before the last line was answered", () => {
+    it("then the play is unfinished, though every line was typed", async () => {
+      const { played } = await play({
+        call: contactCall(ADD),
+        steps: [new HeldReply(replies("Never."))],
+        config: { idleMs: 1000 },
+      });
+
+      expect(played).toMatchObject({ fault: "unfinished", linesTyped: 1 });
+    });
+  });
+
+  describe("when the server fails on the last line", () => {
+    it("then the play is a server fault", async () => {
+      const { played } = await play({
+        call: contactCall(ADD),
+        // A reply the agent cannot read: the call ends with an error, and no request was refused.
+        steps: [{ stopReason: "end_turn", content: null, tokens: 0 } as unknown as ModelReply],
+      });
+
+      expect(played).toMatchObject({ fault: "server", linesTyped: 1 });
+    });
+  });
+
+  describe("when the model's last words open like a reading of the form", () => {
+    it("then the turn is timed once", async () => {
+      const { played } = await play({
+        call: contactCall(ADD, { text: "Thanks.", cutsIn: "part" }),
+        steps: [replies("Here is what the form holds. Nothing."), replies("Welcome.")],
+      });
+
+      expect(played.firstSentenceMs).toHaveLength(2);
     });
   });
 

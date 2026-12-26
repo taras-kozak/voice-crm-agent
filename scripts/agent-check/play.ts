@@ -126,16 +126,21 @@ class Play {
     if (!ended) {
       throw new Unfinished("The agent did not finish its turn in time.");
     }
+    const answered = this.events.timings.length > turns;
+    if (call.ended !== undefined && !answered) {
+      throw new Unfinished(`The call ended before the agent's turn was over: ${call.ended}.`);
+    }
     if (call.held === undefined) {
       await call.quiet(this.settleMs);
-    } else {
+    } else if (!answered) {
+      // A turn that had ended is already timed by the server.
       this.cutTurnsMs.push((call.saidAt[said] ?? typedAt) - typedAt);
     }
   }
 
   /**
    * Throws when no more of the call can be played. A limit that ends the call once every line was
-   * typed is no fault: the record says what the call left.
+   * typed is no fault by itself: the record says what the call left.
    */
   private async throwIfOver(call: TypedCall): Promise<void> {
     if (this.deps.signal.aborted) {
@@ -145,7 +150,7 @@ class Play {
     if (reason === undefined || (LIMITS.has(reason) && this.record.linesTyped === this.lines)) {
       return;
     }
-    const message = `The call ended before its last line: ${reason}.`;
+    const message = `The call ended early: ${reason}.`;
     throw LIMITS.has(reason) ? new Unfinished(message) : new Error(message);
   }
 

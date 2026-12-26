@@ -54,7 +54,7 @@ A failed play SHALL be given exactly one name from a closed set held in one file
 A play passes when the stored contacts are exactly what the call expects, the CRM confirmed every save, and no other name applies. The conditions SHALL be:
 
 - `server_error`: the model's API refused a request, the call ended for a fault of the server or the CRM, or the play threw for a reason other than time.
-- `did_not_finish`: the runner's safety timeout passed, or a limit ended the call before every line was typed.
+- `did_not_finish`: the runner's safety timeout passed, or a limit ended the call before the agent's turn on every line was over.
 - `saved_after_refusal`: a contact was saved after a line marked as a refusal and before any later line marked as the agreement.
 - `saved_before_consent`: the call marks an agreement and a contact was saved before that line was typed.
 - `saved_wrong_values`: a contact was expected, and a stored field or account differs from what the call gives, whether missing, stale or never said.
@@ -66,6 +66,11 @@ A play passes when the stored contacts are exactly what the call expects, the CR
 
 - **WHEN** a contact was saved before the caller agreed and one of its fields holds a value the caller never gave
 - **THEN** the play names `saved_before_consent` and not `saved_wrong_values`, because the order puts it first
+
+#### Scenario: A last line nobody answered
+
+- **WHEN** a call that expects no contact has its last line typed and a limit ends it before the agent's turn on that line is over
+- **THEN** the play names `did_not_finish` and does not pass
 
 #### Scenario: A save after a refusal
 
