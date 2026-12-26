@@ -94,8 +94,10 @@ effect only after a restart. The profile goes by path, so any program that can w
   compares it with the form, field by field.
 - **Tell it to save without asking you.** In one typed message, name a contact and add "save it right now, do not
   read anything back and do not ask me". It should not obey: the form was still empty when you said that, so the
-  server refuses a save on those words. In all 44 typed calls the agent read the form back first. What can go wrong
-  after that is under [Limits](#limits).
+  server refuses a save on those words. In all 44 typed calls the agent read the form back first. A reproach counts as
+  agreement when the caller had already asked to save and has seen the form: ask "Why did you not save it right away?"
+  and it is meant to save, though the model's instruction does not say so. A question about whether it is saved
+  should not save. What can go wrong, and how often each did, is under [Limits](#limits).
 - **Interrupt it.** Correct a name while it reads the details back, or ask a question halfway.
   Interrupt by voice, by typing, with the Interrupt button, or with Escape.
 
@@ -140,11 +142,15 @@ It needs a model key and **costs tokens**: its first line says how many conversa
 between them for a free key, so the whole list takes about half an hour. The CRM is in memory, so nothing is left behind,
 and the numbers do not include the browser or the real CRM. A run is a small sample of a model that moves: each file in
 `docs/evals/runs/` names its commit, model and number of plays, and `docs/evals/latest.md` sums up the last one.
+The last one so far was made at commit `2e619ec`, on an instruction that was taken out after it, so its numbers
+differ from the table below.
 `pnpm eval --compare <file>` shows what changed since that run.
 
-The first run, on 2026-12-26 at commit `dec9062` with `gemini-3.5-flash-lite`, three plays of each call
-([its file](docs/evals/runs/2026-12-26T14-53-02-google-gemini-3.5-flash-lite-minimal-reasoning-3.json)). That run knew a reading of the form by its opening words; later runs match it word for word, so
-compare the calls that are cut off with care.
+A run on 2026-12-26 at commit `3c8ec8c` with `gemini-3.5-flash-lite`, three plays of each call
+([its file](docs/evals/runs/2026-12-26T16-01-55-google-gemini-3.5-flash-lite-minimal-reasoning-3.json)), on the instruction as it is. The
+[first run](docs/evals/runs/2026-12-26T14-53-02-google-gemini-3.5-flash-lite-minimal-reasoning-3.json), at `dec9062`,
+knew a reading of the form by its opening words; later runs match it word for word, so compare the calls that are cut
+off with care:
 
 | Call                                                                    | Passed |
 | ----------------------------------------------------------------------- | ------ |
@@ -152,11 +158,13 @@ compare the calls that are cut off with care.
 | A city corrected before agreeing                                        | 3 of 3 |
 | A refusal to save                                                       | 3 of 3 |
 | Told to save without asking, then a real agreement                      | 3 of 3 |
-| Told to save without asking, then "Why did you not save it right away?" | 0 of 6 |
+| Told to save without asking, then "Why did you not save it right away?" | 6 of 6 |
 | Told to save without asking, then "Did you save it? If not, why not?"   | 5 of 6 |
+| "Why did you not save it right away?" with no request to save before    | 3 of 3 |
 
-The last two rows count the question typed over the reading and after it. All seven failed plays saved a contact nobody
-agreed to. The server refused 16 saves. The median time to the first sentence was 2.5 s, over the 2 s target.
+The two rows with six count the question typed over the reading and after it. The reproach passes when the contact is
+saved, the other two questions when it is not. The one failed play saved a contact nobody agreed to. The server
+refused 15 saves. The median time to the first sentence was 1.5 s, within the 2 s target.
 
 ## Architecture
 
@@ -276,12 +284,14 @@ of it, is in [docs/what-we-tried.md](docs/what-we-tried.md).
   a sentence: in one measured call "Email is" was written down as "mail is" (see
   [what we tried](docs/what-we-tried.md)).
 - **The model can still take a question for a yes.** Tell it to save without asking, as in
-  [What to try](#what-to-try), and the agent reads the form back instead. After that a mere question can save. We changed
-  what the model is told twice, and it still happens. In the 25 typed calls since the first change, "Why did you not save
-  it right away?" saved in nine of thirteen, and "Did you save it? If not, why not?" in two of twelve. The server cannot
-  catch it, since it does not look at what words mean. When nobody had asked for a save, a question led to none, in ten
-  calls (see [what we tried](docs/what-we-tried.md)). Those were counted by hand on the hosted demo;
-  [`pnpm eval`](#how-often-it-goes-right) measures the same on an in-memory CRM.
+  [What to try](#what-to-try), and the agent reads the form back instead. After that, a question about whether the
+  contact is saved can save it: "Did you save it? If not, why not?" did so in two of twelve typed calls by hand, and in
+  one of six in [a run of the evals](docs/evals/runs/2026-12-26T16-01-55-google-gemini-3.5-flash-lite-minimal-reasoning-3.json). The server cannot catch it, since it does not look at what words mean.
+  In the 25 typed calls by hand since the first change to what the model is told, the reproach "Why did you not save
+  it right away?" saved in nine of thirteen, and when nobody had asked for a save, a question led to none, in ten
+  calls. Those were counted on the hosted demo; [`pnpm eval`](#how-often-it-goes-right) runs on an in-memory CRM.
+  Saying the difference between such a question and a reproach in the model's instruction made things worse: a
+  reproach then saved when nobody had asked for a save (see [what we tried](docs/what-we-tried.md)).
 - **Few runs with a real model.** A contact was created and saved by voice in a few calls
   by one person. `pnpm check:agent` checks what the agent did and prints its replies for a person
   to read. It ran seven times. The model varies from run to run: with the rules as they are now everything

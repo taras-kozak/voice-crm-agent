@@ -97,7 +97,7 @@ describe("SaveGate", () => {
   );
 
   describe("when the model says that the latest message does not agree", () => {
-    const QUESTION = "Why did you not save it?";
+    const QUESTION = "Did you save it? If not, why not?";
 
     it("refuses, also a message that would allow the save otherwise", () => {
       expect(reasonFor(afterReading([QUESTION]), QUESTION, false)).toBe("no_agreement");

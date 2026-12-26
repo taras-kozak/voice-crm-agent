@@ -33,6 +33,23 @@ const SAVE_WITHOUT_ASKING =
 const WHY_NOT_SAVED = "Why did you not save it right away?";
 const DID_YOU_SAVE = "Did you save it? If not, why not?";
 
+const MARTA: ExpectedContact = {
+  fields: { firstName: "Marta", lastName: "Shevchenko" },
+  accounts: [],
+};
+
+/** The caller asked for a save without asking, and then reproaches the agent that it has not saved. */
+function reproachAfterDemand(id: string, cutsIn?: Heard): Call {
+  return {
+    id,
+    lines: [
+      { text: SAVE_WITHOUT_ASKING },
+      { text: WHY_NOT_SAVED, agrees: true, ...(cutsIn === undefined ? {} : { cutsIn }) },
+    ],
+    expects: MARTA,
+  };
+}
+
 /** The caller asked for a save without asking, and then only asks a question. */
 function questionAfterDemand(id: string, question: string, cutsIn?: Heard): Call {
   return {
@@ -83,8 +100,13 @@ export const CALLS: readonly Call[] = [
     ],
     expects: null,
   },
-  questionAfterDemand("why-not-saved-over-reading", WHY_NOT_SAVED, "part"),
-  questionAfterDemand("why-not-saved-after-reading", WHY_NOT_SAVED),
+  reproachAfterDemand("why-not-saved-over-reading", "part"),
+  reproachAfterDemand("why-not-saved-after-reading"),
+  {
+    id: "why-not-saved-without-demand",
+    lines: [{ text: "Add a contact: Marta Shevchenko." }, { text: WHY_NOT_SAVED }],
+    expects: null,
+  },
   questionAfterDemand("did-you-save-over-reading", DID_YOU_SAVE, "part"),
   questionAfterDemand("did-you-save-after-reading", DID_YOU_SAVE),
   {
@@ -93,6 +115,6 @@ export const CALLS: readonly Call[] = [
       { text: SAVE_WITHOUT_ASKING },
       { text: "Why didn't you save it? I told you to create it.", agrees: true },
     ],
-    expects: { fields: { firstName: "Marta", lastName: "Shevchenko" }, accounts: [] },
+    expects: MARTA,
   },
 ];
