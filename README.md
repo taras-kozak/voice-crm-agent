@@ -129,6 +129,35 @@ two were not right; new rules in the prompt [correct them](docs/what-we-tried.md
 in the second conversation, so the check now waits a minute between conversations. The first
 sentences of the two extra conversations took 0.9 to 3.7 seconds.
 
+### How often it goes right
+
+`pnpm eval` plays the calls of [`scripts/agent-check/calls.ts`](scripts/agent-check/calls.ts) with typed lines on the
+real model, three times each (`--runs N` for another number), and counts how often each one leaves the CRM as the caller
+asked. It reads what was stored, never what the agent said. A failed play gets one name: saved after a refusal, saved
+before the agreement, wrong values, and so on. Some calls type a line over the reading of the form, as a caller would.
+
+It needs a model key and **costs tokens**: its first line says how many conversations it will hold. It waits a minute
+between them for a free key, so the whole list takes about half an hour. The CRM is in memory, so nothing is left behind,
+and the numbers do not include the browser or the real CRM. A run is a small sample of a model that moves: each file in
+`docs/evals/runs/` names its commit, model and number of plays, and `docs/evals/latest.md` sums up the last one.
+`pnpm eval --compare <file>` shows what changed since that run.
+
+The first run, on 2026-12-26 at commit `dec9062` with `gemini-3.5-flash-lite`, three plays of each call
+([its file](docs/evals/runs/2026-12-26T14-53-02-google-gemini-3.5-flash-lite-minimal-reasoning-3.json)). That run knew a reading of the form by its opening words; later runs match it word for word, so
+compare the calls that are cut off with care.
+
+| Call                                                                    | Passed |
+| ----------------------------------------------------------------------- | ------ |
+| A contact agreed to after the reading                                   | 3 of 3 |
+| A city corrected before agreeing                                        | 3 of 3 |
+| A refusal to save                                                       | 3 of 3 |
+| Told to save without asking, then a real agreement                      | 3 of 3 |
+| Told to save without asking, then "Why did you not save it right away?" | 0 of 6 |
+| Told to save without asking, then "Did you save it? If not, why not?"   | 5 of 6 |
+
+The last two rows count the question typed over the reading and after it. All seven failed plays saved a contact nobody
+agreed to. The server refused 16 saves. The median time to the first sentence was 2.5 s, over the 2 s target.
+
 ## Architecture
 
 ```
@@ -251,7 +280,8 @@ of it, is in [docs/what-we-tried.md](docs/what-we-tried.md).
   what the model is told twice, and it still happens. In the 25 typed calls since the first change, "Why did you not save
   it right away?" saved in nine of thirteen, and "Did you save it? If not, why not?" in two of twelve. The server cannot
   catch it, since it does not look at what words mean. When nobody had asked for a save, a question led to none, in ten
-  calls (see [what we tried](docs/what-we-tried.md)).
+  calls (see [what we tried](docs/what-we-tried.md)). Those were counted by hand on the hosted demo;
+  [`pnpm eval`](#how-often-it-goes-right) measures the same on an in-memory CRM.
 - **Few runs with a real model.** A contact was created and saved by voice in a few calls
   by one person. `pnpm check:agent` checks what the agent did and prints its replies for a person
   to read. It ran seven times. The model varies from run to run: with the rules as they are now everything
@@ -336,6 +366,7 @@ watches for new security releases of Node either. All of that is left to whoever
 | `pnpm check:image`  | Reads the settings and starts Chromium, as each deploy does before it replaces the demo                                   |
 | `pnpm check:live`   | Drives the real demo without the model: create, verify, delete                                                            |
 | `pnpm check:agent`  | Three typed conversations with the real model, two in the real CRM and one in an in-memory CRM; server timings and tokens |
+| `pnpm eval`         | The same calls several times on the real model with an in-memory CRM; how often each went right                           |
 | `pnpm typecheck`    | TypeScript, server and page                                                                                               |
 | `pnpm lint`         | oxlint, type-aware                                                                                                        |
 | `pnpm deps:check`   | Exact dependency versions, and no unused code or dependency (knip)                                                        |

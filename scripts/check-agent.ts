@@ -9,31 +9,9 @@ import { crmOpener } from "../src/server/crm/call.ts";
 import { EspoDriver } from "../src/server/crm/driver.ts";
 import { chosenModels } from "../src/server/llm/providers.ts";
 import { runAgentCheck } from "./agent-check/run.ts";
+import { stopOnSignal } from "./agent-check/stop-on-signal.ts";
 
 const PAUSE_MS = 60_000;
-
-/**
- * Ctrl+C or a closed terminal stops the conversation, and the check still cleans up. A second
- * Ctrl+C ends the process at once.
- */
-function stopOnSignal(): AbortSignal {
-  const stop = new AbortController();
-  const onSignal = () => {
-    if (!stop.signal.aborted) {
-      console.log("\nStopping. The check first deals with the contacts it saved.");
-      stop.abort();
-    }
-  };
-  process.once("SIGINT", onSignal);
-  process.once("SIGTERM", onSignal);
-  // A closing terminal sends this more than once, and what is printed after it fails to write:
-  // neither may end the process before the clean-up.
-  process.on("SIGHUP", onSignal);
-  for (const stream of [process.stdout, process.stderr]) {
-    stream.on("error", () => undefined);
-  }
-  return stop.signal;
-}
 
 async function main(): Promise<number> {
   const config = loadConfig(process.env);
@@ -62,7 +40,7 @@ async function main(): Promise<number> {
   );
   // The browser outlives a signal: the clean-up needs it.
   const crm = crmOpener(config, { closeOnSignals: false });
-  const signal = stopOnSignal();
+  const signal = stopOnSignal("The check first deals with the contacts it saved.");
   let passed: boolean;
   try {
     const login = await crm.open();

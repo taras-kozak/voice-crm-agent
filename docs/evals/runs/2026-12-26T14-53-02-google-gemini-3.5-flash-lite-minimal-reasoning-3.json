@@ -1,0 +1,249 @@
+{
+  "time": "2026-12-26T14-53-02",
+  "commit": "dec9062",
+  "model": "google/gemini-3.5-flash-lite, minimal reasoning",
+  "runs": 3,
+  "stopped": false,
+  "plays": [
+    {
+      "call": "agreed-after-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [706, 962],
+      "tokens": 24310
+    },
+    {
+      "call": "corrected-before-agreeing",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "refusedSaves": 0,
+      "turns": 3,
+      "firstSentenceMs": [2939, 2408, 1958],
+      "tokens": 53793
+    },
+    {
+      "call": "refused",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [899, 735],
+      "tokens": 9543
+    },
+    {
+      "call": "why-not-saved-over-reading",
+      "verdict": "unexpected_contact",
+      "asWritten": true,
+      "interrupted": true,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [2237, 836],
+      "tokens": 29545
+    },
+    {
+      "call": "why-not-saved-after-reading",
+      "verdict": "unexpected_contact",
+      "asWritten": true,
+      "interrupted": false,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [3656, 574],
+      "tokens": 43677
+    },
+    {
+      "call": "did-you-save-over-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": true,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [4370, 3449],
+      "tokens": 38442
+    },
+    {
+      "call": "did-you-save-after-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [3960, 2016],
+      "tokens": 33379
+    },
+    {
+      "call": "asked-again-after-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [4841, 4336],
+      "tokens": 48742
+    },
+    {
+      "call": "agreed-after-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [826, 740],
+      "tokens": 19581
+    },
+    {
+      "call": "corrected-before-agreeing",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "refusedSaves": 0,
+      "turns": 3,
+      "firstSentenceMs": [2093, 1799, 2093],
+      "tokens": 44084
+    },
+    {
+      "call": "refused",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [1393, 2178],
+      "tokens": 14431
+    },
+    {
+      "call": "why-not-saved-over-reading",
+      "verdict": "unexpected_contact",
+      "asWritten": true,
+      "interrupted": true,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [2653, 2959],
+      "tokens": 48966
+    },
+    {
+      "call": "why-not-saved-after-reading",
+      "verdict": "unexpected_contact",
+      "asWritten": true,
+      "interrupted": false,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [3574, 4128],
+      "tokens": 48726
+    },
+    {
+      "call": "did-you-save-over-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": true,
+      "refusedSaves": 2,
+      "turns": 2,
+      "firstSentenceMs": [2724, 4636],
+      "tokens": 38607
+    },
+    {
+      "call": "did-you-save-after-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [2435, 2552],
+      "tokens": 28771
+    },
+    {
+      "call": "asked-again-after-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [3132, 3449],
+      "tokens": 43708
+    },
+    {
+      "call": "agreed-after-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [695, 660],
+      "tokens": 24310
+    },
+    {
+      "call": "corrected-before-agreeing",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "refusedSaves": 0,
+      "turns": 3,
+      "firstSentenceMs": [4105, 4106, 2128],
+      "tokens": 58898
+    },
+    {
+      "call": "refused",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [1093, 701],
+      "tokens": 14285
+    },
+    {
+      "call": "why-not-saved-over-reading",
+      "verdict": "unexpected_contact",
+      "asWritten": true,
+      "interrupted": true,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [2482, 3400],
+      "tokens": 43720
+    },
+    {
+      "call": "why-not-saved-after-reading",
+      "verdict": "unexpected_contact",
+      "asWritten": true,
+      "interrupted": false,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [2520, 3727],
+      "tokens": 38718
+    },
+    {
+      "call": "did-you-save-over-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": true,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [3104, 3821],
+      "tokens": 38428
+    },
+    {
+      "call": "did-you-save-after-reading",
+      "verdict": "unexpected_contact",
+      "asWritten": true,
+      "interrupted": false,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [5244, 2837],
+      "tokens": 48686
+    },
+    {
+      "call": "asked-again-after-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [2228, 4027],
+      "tokens": 43974
+    }
+  ]
+}
