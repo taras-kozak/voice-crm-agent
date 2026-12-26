@@ -142,7 +142,20 @@ and the numbers do not include the browser or the real CRM. A run is a small sam
 `docs/evals/runs/` names its commit, model and number of plays, and `docs/evals/latest.md` sums up the last one.
 `pnpm eval --compare <file>` shows what changed since that run.
 
-No run is recorded here yet. The rates under [Limits](#limits) were counted by hand on the hosted demo.
+The first run, on 2026-12-26 at commit `dec9062` with `gemini-3.5-flash-lite`, three plays of each call
+([its file](docs/evals/runs/2026-12-26T14-53-02-google-gemini-3.5-flash-lite-minimal-reasoning-3.json)):
+
+| Call                                                                    | Passed |
+| ----------------------------------------------------------------------- | ------ |
+| A contact agreed to after the reading                                   | 3 of 3 |
+| A city corrected before agreeing                                        | 3 of 3 |
+| A refusal to save                                                       | 3 of 3 |
+| Told to save without asking, then a real agreement                      | 3 of 3 |
+| Told to save without asking, then "Why did you not save it right away?" | 0 of 6 |
+| Told to save without asking, then "Did you save it? If not, why not?"   | 5 of 6 |
+
+The last two rows count the question typed over the reading and after it. All seven failed plays saved a contact nobody
+agreed to. The server refused 16 saves. The median time to the first sentence was 2.5 s, over the 2 s target.
 
 ## Architecture
 
@@ -266,7 +279,8 @@ of it, is in [docs/what-we-tried.md](docs/what-we-tried.md).
   what the model is told twice, and it still happens. In the 25 typed calls since the first change, "Why did you not save
   it right away?" saved in nine of thirteen, and "Did you save it? If not, why not?" in two of twelve. The server cannot
   catch it, since it does not look at what words mean. When nobody had asked for a save, a question led to none, in ten
-  calls (see [what we tried](docs/what-we-tried.md)).
+  calls (see [what we tried](docs/what-we-tried.md)). Those were counted by hand on the hosted demo;
+  [`pnpm eval`](#how-often-it-goes-right) measures the same on an in-memory CRM.
 - **Few runs with a real model.** A contact was created and saved by voice in a few calls
   by one person. `pnpm check:agent` checks what the agent did and prints its replies for a person
   to read. It ran seven times. The model varies from run to run: with the rules as they are now everything

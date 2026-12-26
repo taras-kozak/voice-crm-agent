@@ -366,7 +366,7 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [new-packages]: ../openspec/changes/archive/2026-12-24-look-at-new-packages/proposal.md
 [audit]: ../openspec/changes/archive/2026-12-24-audit-dependencies/proposal.md
 [agent-check]: ../openspec/changes/archive/2026-12-21-add-voice-contact-agent-agent-check/design.md
-[evals]: ../openspec/changes/score-each-call/design.md
+[evals]: ../openspec/changes/archive/2026-12-26-score-each-call/design.md
 [agent-loop]: ../openspec/changes/archive/2026-12-21-add-voice-contact-agent-agent-loop/design.md
 [agent-tools]: ../openspec/changes/archive/2026-12-21-add-voice-contact-agent-agent-tools/design.md
 [call-page]: ../openspec/changes/archive/2026-12-21-add-voice-contact-agent-call-page/design.md

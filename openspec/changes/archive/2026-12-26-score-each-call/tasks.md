@@ -35,5 +35,5 @@
 
 - [x] 6.1 The README says what the evals measure, how to run them, that they cost tokens, and that a run is a sample of a model that moves
 - [x] 6.2 `docs/decisions.md` records why the evals are not the tests, and why the scripted model is not a gate
-- [ ] 6.3 The first run's numbers are added beside the hand-measured ones in the README, each naming its run file; the hand-measured numbers are not replaced, because they were taken on the hosted demo and the new ones on the in-memory CRM
-- [ ] 6.4 Archive this change, and point its link in `docs/decisions.md` at the archive
+- [x] 6.3 The first run's numbers are added beside the hand-measured ones in the README, each naming its run file; the hand-measured numbers are not replaced, because they were taken on the hosted demo and the new ones on the in-memory CRM
+- [x] 6.4 Archive this change, and point its link in `docs/decisions.md` at the archive
