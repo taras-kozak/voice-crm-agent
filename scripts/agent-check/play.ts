@@ -65,32 +65,30 @@ class Play {
   interrupted = false;
   /** Sentences that began as a reading and are not the server's. */
   openingOnly = 0;
-  private readonly crm: InMemoryCrm;
   /** How many lines the call has. */
   private lines = 0;
   /** The server times only a turn that ends, so a turn that is cut off is timed here. */
   private readonly cutTurnsMs: number[] = [];
   private readonly deps: PlayDeps;
 
-  constructor(deps: PlayDeps, crm: InMemoryCrm) {
+  constructor(deps: PlayDeps) {
     this.deps = deps;
-    this.crm = crm;
   }
 
-  heard(sentence: string): void {
-    if (opensAsReadBack(sentence) && !isReadBack(sentence, this.crm.form)) {
+  heard(sentence: string, crm: InMemoryCrm): void {
+    if (opensAsReadBack(sentence) && !isReadBack(sentence, crm.form)) {
       this.openingOnly += 1;
     }
   }
 
   /** Types every line of the call, over the reading where the line says so. */
-  async speak(call: TypedCall, lines: readonly Line[]): Promise<void> {
+  async speak(call: TypedCall, lines: readonly Line[], crm: InMemoryCrm): Promise<void> {
     this.lines = lines.length;
     await call.quiet(this.settleMs);
     for (const [index, line] of lines.entries()) {
       const next = lines[index + 1];
       if (next?.cutsIn !== undefined) {
-        call.hold((sentence) => isReadBack(sentence, this.crm.form));
+        call.hold((sentence) => isReadBack(sentence, crm.form));
       }
       await this.type(call, line);
       if (call.held !== undefined && next?.cutsIn !== undefined) {
@@ -188,12 +186,12 @@ class Play {
 export async function playCall(call: Call, deps: PlayDeps): Promise<PlayedCall> {
   // A code of its own: nobody else on the machine can open a call on this server.
   const config: Config = { ...deps.config, accessCode: randomUUID() };
-  const crm = deps.newCrm?.() ?? new InMemoryCrm();
-  const play = new Play(deps, crm);
+  const play = new Play(deps);
   let fault: PlayedCall["fault"];
   let problem: string | undefined;
   let server: Awaited<ReturnType<typeof startCheckServer>> | undefined;
   try {
+    const crm = deps.newCrm?.() ?? new InMemoryCrm();
     play.record.watch(crm);
     server = await startCheckServer({
       config,
@@ -209,12 +207,12 @@ export async function playCall(call: Call, deps: PlayDeps): Promise<PlayedCall> 
       accessCode: config.accessCode,
       signal: deps.signal,
       onSentence: (sentence) => {
-        play.heard(sentence);
+        play.heard(sentence, crm);
       },
       onAction: () => undefined,
     });
     try {
-      await play.speak(typed, call.lines);
+      await play.speak(typed, call.lines, crm);
     } finally {
       await typed.end();
       // A save cut off by the end reports its outcome while the call closes.
