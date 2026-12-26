@@ -26,7 +26,7 @@ export interface ToolOutcome {
 
 /** Goes with the save question, so the model reads it right before the user's answer. */
 export const WHAT_ALLOWS_A_SAVE =
-  "Save only on a message that itself agrees or asks for the save. If they only ask why the contact is not saved yet, answer that instead.";
+  "Save only on a message that agrees or asks for the save; a reproach that it has not been saved yet, after they asked for it, does. If they only ask whether it is saved, answer that instead.";
 
 export const NOT_EXECUTED = "Not executed: the user interrupted.";
 

@@ -130,6 +130,13 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   agreement or a request. The model can still judge that wrongly, see the
   [README's limits](../README.md#limits). Rejected: a list of questions, only one more rule in the prompt, and a save only after the
   question was asked, since a clear request over the reading counts. [Plan][refused-request]
+- **Changed: a reproach counts as agreement, a question about the state does not.** When the caller has asked to save and knows the
+  form, "Why did you not save it right away?" is a reproach that it has not happened yet, and the agent saves. "Did you save it? If not, why not?" asks about the state and allows no save. In twelve plays on 26
+  December, before the instruction was changed to say so, the first saved in six of six and the second in one of six;
+  that one is a known fault. Only the model holds the difference: the server does not look at what words mean. Rejected:
+  asking once more before the save, which a caller who knows the agent would sit through for every contact. This is a
+  third change of the instruction after two that did not stop the save; it now asks for what the model already does.
+  [Plan][reproach]
 - **One agreement allows one try.** After a save that nothing confirmed, that form is never saved again: the
   contact may already exist, and the agent cannot delete a duplicate. [Plan][agent-loop]
 - **The server writes the sentence that reads the form back.** It is built from what the form holds, so a value that
@@ -410,6 +417,7 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [final-lines]: ../openspec/changes/archive/2026-12-25-announce-what-is-final/proposal.md
 [visible]: ../openspec/changes/archive/2026-12-25-keep-the-page-visible/proposal.md
 [refused-request]: ../openspec/changes/archive/2026-12-25-refused-request-ends/proposal.md
+[reproach]: ../openspec/changes/reproach-is-a-request/proposal.md
 [save-gate-class]: ../openspec/changes/archive/2026-12-24-one-save-gate/proposal.md
 [message-fields]: ../openspec/changes/archive/2026-12-24-say-what-changed/proposal.md
 [shared-folder]: ../openspec/changes/archive/2026-12-24-share-one-folder/proposal.md
