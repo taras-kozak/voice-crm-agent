@@ -1,6 +1,6 @@
 // A run of the evals against a scripted model and an in-memory CRM: what it prints, writes and
 // returns.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,6 +9,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Model, ModelReply } from "../../src/server/agent/model.ts";
 import { loadConfig } from "../../src/server/config.ts";
 import type { SaveOutcome } from "../../src/server/crm/types.ts";
+import {
+  DAY_QUOTA,
+  givenApi,
+  MINUTE_QUOTA,
+  modelAt,
+  quotaSpent,
+  setUpApi,
+} from "../../src/server/llm/gemini-api-stand-in.ts";
 import { InMemoryCrm } from "../../src/server/testing/in-memory-crm.ts";
 import {
   calls,
@@ -20,7 +28,7 @@ import {
 import type { Call } from "./calls.ts";
 import { runEvals, type EvalDeps } from "./evals.ts";
 import { readRun } from "./run-files.ts";
-import { rates, summaryOf } from "./run-record.ts";
+import { rates, summaryOf, type RunRecord } from "./run-record.ts";
 
 const NOW = new Date("2026-12-27T10:00:00.000Z");
 const MODEL = "google/a-model, minimal reasoning";
@@ -76,7 +84,15 @@ class UnconfirmingCrm extends InMemoryCrm {
   }
 }
 
+/** The real model, on an API that has no request left for it under this quota. */
+async function refusedFor(quota: object): Promise<() => Model> {
+  const { url } = await givenApi({ ...quotaSpent, violations: [quota] });
+  return () => modelAt(url);
+}
+
 let directory = "";
+
+setUpApi();
 
 beforeEach(async () => {
   directory = await mkdtemp(path.join(tmpdir(), "evals-"));
@@ -123,6 +139,19 @@ async function run({ models = [good], onPrint, ...deps }: Scenario = {}) {
 
 function written(name: string) {
   return readRun(path.join(directory, "runs", name));
+}
+
+/** The summary holds what sets that of a stopped run apart from that of a finished one. */
+function expectMarkedStopped(record: RunRecord): void {
+  const finished = summaryOf({ ...record, stopped: false }).split("\n");
+  const marks = summaryOf(record)
+    .split("\n")
+    .filter((line) => !finished.includes(line));
+  expect(marks).not.toEqual([]);
+  const latest = readFileSync(path.join(directory, "latest.md"), "utf8");
+  for (const mark of marks) {
+    expect(latest).toContain(mark);
+  }
 }
 
 describe("Given a run of the evals", { timeout: 60_000 }, () => {
@@ -228,6 +257,54 @@ describe("Given a run of the evals", { timeout: 60_000 }, () => {
     });
   });
 
+  describe("when the API says in the second play that the day's quota is used up", () => {
+    it("then no third play starts, and the run ends as stopped and says after how many", async () => {
+      const { passed, lines, played, files } = await run({
+        runs: 3,
+        models: [good, await refusedFor(DAY_QUOTA)],
+      });
+
+      expect(played()).toBe(2);
+      expect(passed).toBe(false);
+      expect(files).toEqual([`${FILE}-3-stopped.json`]);
+      const record = written(`${FILE}-3-stopped.json`);
+      expect(record.plays.map((play) => play.verdict)).toEqual(["pass"]);
+      expectMarkedStopped(record);
+      // The last line names the file.
+      expect(lines.at(-2)).toMatch(/\b1\b.*\b3\b/);
+    });
+  });
+
+  describe("when the day's quota is used up before one play is finished", () => {
+    it("then the summary that was there stays as it was", async () => {
+      const summary = path.join(directory, "latest.md");
+      writeFileSync(summary, "The numbers of an earlier run.\n");
+
+      const { passed, files } = await run({ runs: 2, models: [await refusedFor(DAY_QUOTA)] });
+
+      expect(passed).toBe(false);
+      expect(files).toEqual([`${FILE}-2-stopped.json`]);
+      expect(written(`${FILE}-2-stopped.json`).plays).toEqual([]);
+      expect(readFileSync(summary, "utf8")).toBe("The numbers of an earlier run.\n");
+    });
+  });
+
+  describe("when the API refuses a play for a quota of a minute", () => {
+    it("then that play is a fault, and the run goes on to its end", async () => {
+      const { files } = await run({
+        runs: 3,
+        models: [good, await refusedFor(MINUTE_QUOTA), good],
+      });
+
+      expect(files).toEqual([`${FILE}-3.json`]);
+      expect(written(`${FILE}-3.json`).plays.map((play) => play.verdict)).toEqual([
+        "pass",
+        "server_error",
+        "pass",
+      ]);
+    });
+  });
+
   describe("when the run is stopped during the first play", () => {
     it("then it leaves a stopped file with no plays", async () => {
       const stop = new AbortController();
@@ -260,15 +337,7 @@ describe("Given a run of the evals", { timeout: 60_000 }, () => {
       expect(files).toEqual([`${FILE}-2-stopped.json`]);
       const record = written(`${FILE}-2-stopped.json`);
       expect(record.plays).toHaveLength(1);
-      const finished = summaryOf({ ...record, stopped: false }).split("\n");
-      const marks = summaryOf(record)
-        .split("\n")
-        .filter((line) => !finished.includes(line));
-      expect(marks).not.toEqual([]);
-      const latest = readFileSync(path.join(directory, "latest.md"), "utf8");
-      for (const mark of marks) {
-        expect(latest).toContain(mark);
-      }
+      expectMarkedStopped(record);
     });
   });
 

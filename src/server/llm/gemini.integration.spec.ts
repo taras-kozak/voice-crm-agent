@@ -11,13 +11,17 @@ import { until } from "../testing/harness.ts";
 import {
   API_ERROR_TEXT,
   type Answer,
+  DAY_QUOTA,
   estimateOf,
   givenApi,
   KEY,
+  MINUTE_QUOTA,
   modelAt,
   outcomeOf,
   piece,
   QUESTION,
+  quotaFailure,
+  quotaSpent,
   SETTINGS,
   setUpApi,
   startServer,
@@ -421,6 +425,54 @@ describe("Given an API that refuses a request", () => {
       expect(await reply.catch(String)).not.toContain(API_ERROR_TEXT);
       expect(requests).toHaveLength(1);
     });
+  });
+
+  describe("when it says that a quota of the day is used up", () => {
+    const spent = { errorType: "RESOURCE_EXHAUSTED", status: 429, spentForTheDay: true };
+
+    it.each([
+      { named: "alone", violations: [DAY_QUOTA] },
+      { named: "beside one of a minute", violations: [MINUTE_QUOTA, DAY_QUOTA] },
+    ])("then the error says so, after one request: $named", async ({ violations }) => {
+      const { url, requests } = await givenApi({ ...quotaSpent, violations });
+
+      expect(await outcomeOf(modelAt(url).request([QUESTION]).reply)).toEqual(spent);
+      expect(requests).toHaveLength(1);
+    });
+
+    it("then an error inside a stream the API had accepted says so too", async () => {
+      const started = piece([{ text: "Who" }]);
+      const error = {
+        code: 429,
+        status: "RESOURCE_EXHAUSTED",
+        // Google sends other details along, in no promised order.
+        details: [{ "@type": "type.googleapis.com/google.rpc.Help" }, quotaFailure([DAY_QUOTA])],
+      };
+      const { url } = await givenApi({ chunks: [started, { error }] });
+
+      expect(await outcomeOf(modelAt(url).request([QUESTION]).reply)).toEqual(spent);
+    });
+  });
+
+  describe("when nothing says that a quota of the day is used up", () => {
+    it.each<{ refusal: string; violations?: unknown; status?: number }>([
+      { refusal: "a quota of a minute", violations: [MINUTE_QUOTA] },
+      { refusal: "no quota named" },
+      { refusal: "a quota without a name", violations: [{}] },
+      { refusal: "another status with a day's quota", violations: [DAY_QUOTA], status: 403 },
+      { refusal: "a text where the quotas belong", violations: "PerDay" },
+      { refusal: "a list of texts", violations: [DAY_QUOTA.quotaId] },
+      { refusal: "a number as the name of a quota", violations: [{ quotaId: 1 }] },
+    ])(
+      "then the error holds its type and status only: $refusal",
+      async ({ violations, status = 429 }) => {
+        const { url } = await givenApi({ ...quotaSpent, status, violations });
+
+        const outcome = await outcomeOf(modelAt(url).request([QUESTION]).reply);
+
+        expect(outcome).toEqual({ errorType: "RESOURCE_EXHAUSTED", status });
+      },
+    );
   });
 
   describe.each<{ status: number; type: string; reason?: string; kind: ApiErrorKind }>([

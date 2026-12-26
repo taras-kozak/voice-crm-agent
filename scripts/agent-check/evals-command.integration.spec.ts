@@ -6,6 +6,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { Model } from "../../src/server/agent/model.ts";
+import {
+  DAY_QUOTA,
+  givenApi,
+  modelAt,
+  quotaSpent,
+  setUpApi,
+} from "../../src/server/llm/gemini-api-stand-in.ts";
 import { ScriptedModel } from "../../src/server/testing/scripted-model.ts";
 import { CALLS } from "./calls.ts";
 import { evalsCommand } from "./evals-command.ts";
@@ -15,6 +23,8 @@ import { readRun } from "./run-files.ts";
 const [, ONE = "", OTHER = ""] = CALLS.map(({ id }) => id);
 
 let directory = "";
+
+setUpApi();
 
 beforeEach(async () => {
   directory = await mkdtemp(path.join(tmpdir(), "evals-command-"));
@@ -27,7 +37,9 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-async function run(args: string[]) {
+const failing = (): Model => new ScriptedModel(new Error("503"));
+
+async function run(args: string[], model: () => Model = failing) {
   let modelsAsked = 0;
   const code = await evalsCommand(args, {
     environment: { GEMINI_API_KEY: "a-key" },
@@ -35,7 +47,7 @@ async function run(args: string[]) {
       checkKey: async () => "ok",
       modelFor: () => {
         modelsAsked += 1;
-        return new ScriptedModel(new Error("503"));
+        return model();
       },
       directory,
       pauseMs: 0,
@@ -76,6 +88,16 @@ describe("Given a key and a model to play the calls on", { timeout: 60_000 }, ()
       expect(code).toBe(0);
       expect(playsById()).toEqual({ [ONE]: 3, [OTHER]: 3 });
       expect(existsSync(path.join(directory, "latest.md"))).toBe(false);
+    });
+  });
+
+  describe("when the API says that the day's quota is used up", () => {
+    it("then the command fails", async () => {
+      const { url } = await givenApi({ ...quotaSpent, violations: [DAY_QUOTA] });
+
+      const { code } = await run(["--runs", "1"], () => modelAt(url));
+
+      expect(code).toBe(1);
     });
   });
 
