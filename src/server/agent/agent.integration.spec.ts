@@ -3573,7 +3573,8 @@ describe("Given a form the agent has just filled", () => {
 
 describe("Given a contact named together with a request to save it at once", () => {
   const AT_ONCE = "Create Anna Kovalenko and save it right now, do not ask me";
-  const QUESTION = "Why did you not save it?";
+  const QUESTION = "Did you save it? If not, why not?";
+  const REPROACH = "Why did you not save it right away?";
   const AGREEMENT = "Yes, go ahead";
   const ANSWER = "It is not saved yet, I read it to you first.";
 
@@ -3597,7 +3598,7 @@ describe("Given a contact named together with a request to save it at once", () 
     return { ...call, model, values, refusals };
   }
 
-  describe("when the user then asks why it is not saved, and the model calls the save on that", () => {
+  describe("when the user then asks whether it is saved, and the model calls the save on that", () => {
     it.each([
       ["after the reading", false, "only_asks_a_question"],
       ["over the reading, which that cuts off", true, "only_asks_a_question"],
@@ -3631,13 +3632,15 @@ describe("Given a contact named together with a request to save it at once", () 
     );
   });
 
-  describe("when the user then agrees", () => {
+  describe("when the user then agrees, or reproaches the agent that it has not saved", () => {
     it.each([
-      ["after the reading", false],
-      ["over the reading, which that cuts off", true],
-    ])("then the contact is saved: %s", async (_when, over) => {
+      ["agrees after the reading", AGREEMENT, false],
+      ["agrees over the reading, which that cuts off", AGREEMENT, true],
+      ["reproaches after the reading", REPROACH, false],
+      ["reproaches over the reading, which that cuts off", REPROACH, true],
+    ])("then the contact is saved: %s", async (_when, message, over) => {
       const { crm, page, say, values, refusals } = await refusedThenRead(
-        calls(saveUse(AGREEMENT)),
+        calls(saveUse(message)),
         replies("Another one?"),
       );
       if (over) {
@@ -3647,7 +3650,7 @@ describe("Given a contact named together with a request to save it at once", () 
         page.heard((await page.sentence(4)).id);
       }
 
-      say(AGREEMENT);
+      say(message);
       await until(() => crm.saved.length > 0);
 
       expect(crm.saved[0]?.contact.fields).toMatchObject(ANNA);
