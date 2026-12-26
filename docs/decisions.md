@@ -287,6 +287,13 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   refactoring and pass while the modules disagree. [Testing][testing], [Plan][main]
 - **The real model is tried by hand.** `pnpm check:agent` costs tokens, so it is not in CI. The script checks what the CRM
   holds and prints the wording for a person to read. [Plan][agent-check]
+- **How often a call goes right is measured by evals, not by tests.** A test says whether the code does one thing. A rate
+  needs the real model, several plays, and no pass or fail for the checks: it costs money and moves with the model, so it
+  is run by hand. Rejected: replaying a scripted model as a gate, since it never reads the prompt and would pass whatever
+  the prompt said. [Plan][evals]
+- **The evals judge what was stored, in an in-memory CRM.** Another path to the right record is still right, and the
+  wording is the model's own. A contact left in the public demo would meet the next play as a similar contact. Rejected:
+  judging by the tools called, and a second model as judge. [Plan][evals]
 - **The page's contrast is checked by `axe-core` in the page tests.** Three colours were too faint and nobody had noticed. It is one package
   without dependencies. What it does not measure, the focus ring and the edge of a field, a test of our own does. Rejected:
   `@axe-core/playwright`, a second package around the same check, and a scan of the hosted demo, which finds a fault
@@ -359,6 +366,7 @@ We looked for a reason in the plans, the pull requests and the notes, and found 
 [new-packages]: ../openspec/changes/archive/2026-12-24-look-at-new-packages/proposal.md
 [audit]: ../openspec/changes/archive/2026-12-24-audit-dependencies/proposal.md
 [agent-check]: ../openspec/changes/archive/2026-12-21-add-voice-contact-agent-agent-check/design.md
+[evals]: ../openspec/changes/score-each-call/design.md
 [agent-loop]: ../openspec/changes/archive/2026-12-21-add-voice-contact-agent-agent-loop/design.md
 [agent-tools]: ../openspec/changes/archive/2026-12-21-add-voice-contact-agent-agent-tools/design.md
 [call-page]: ../openspec/changes/archive/2026-12-21-add-voice-contact-agent-call-page/design.md
