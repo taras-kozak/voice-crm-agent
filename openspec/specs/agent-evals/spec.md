@@ -22,12 +22,22 @@ A call SHALL be a value, not code: the lines the caller types in order, a line m
 
 ### Requirement: A call is played more than once
 
-A run SHALL play every call a number of times, three by default, set by `--runs N`. A call's result SHALL be passes over plays, and a run SHALL state before it starts how many conversations it will hold.
+A run SHALL play every call, or only those named with `--call <id>`, a number of times, three by default, set by `--runs N`. A name that no call has SHALL stop the run before it starts. A call's result SHALL be passes over plays, and a run SHALL state before it starts how many conversations it will hold.
 
 #### Scenario: One play is not a rate
 
 - **WHEN** a run plays one call three times and it passes twice
 - **THEN** the run file records three plays and the summary shows that call as 2 of 3, not as a pass
+
+#### Scenario: Only the named calls are played
+
+- **WHEN** `pnpm eval --call refused` starts
+- **THEN** it plays that call alone, three times
+
+#### Scenario: A name no call has
+
+- **WHEN** `pnpm eval --call nope` starts
+- **THEN** it fails with the names of the calls, and holds no conversation
 
 #### Scenario: The run says what it costs
 
@@ -133,7 +143,7 @@ A run SHALL record, for every play, the number of saves the server refused, the 
 
 ### Requirement: A run writes its numbers beside the record of what was tried
 
-Every run SHALL write a file under `docs/evals/runs/`, named with the time, the model and the number of plays, holding the commit, the model, every play's verdict and its numbers. A run that is stopped or that ends in failure SHALL still write its file, for the plays it finished. Every run SHALL rewrite `docs/evals/latest.md` with passes over plays per call, the count per name, and the median time to the first sentence. The files SHALL pass `format:check`. A rate SHALL NOT be stated only in prose.
+Every run SHALL write a file under `docs/evals/runs/`, named with the time, the model and the number of plays, holding the commit, the model, every play's verdict and its numbers. A run that is stopped or that ends in failure SHALL still write its file, for the plays it finished. Every run of all the calls SHALL rewrite `docs/evals/latest.md`, and a run of only some SHALL leave it as it is. It SHALL hold passes over plays per call, the count per name, and the median time to the first sentence. The files SHALL pass `format:check`. A rate SHALL NOT be stated only in prose.
 
 #### Scenario: Reading a run
 
@@ -144,6 +154,11 @@ Every run SHALL write a file under `docs/evals/runs/`, named with the time, the 
 
 - **WHEN** a run is stopped after four of eighteen plays
 - **THEN** `docs/evals/runs/` holds a file for those four, named as a stopped run, and the summary says the run was stopped
+
+#### Scenario: A run of only some calls
+
+- **WHEN** `pnpm eval --call refused` finishes
+- **THEN** its file is under `docs/evals/runs/`, and `docs/evals/latest.md` still sums up the last run of all the calls
 
 #### Scenario: A generated file in the checks
 

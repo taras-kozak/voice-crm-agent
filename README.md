@@ -137,14 +137,16 @@ sentences of the two extra conversations took 0.9 to 3.7 seconds.
 real model, three times each (`--runs N` for another number), and counts how often each one leaves the CRM as the caller
 asked. It reads what was stored, never what the agent said. A failed play gets one name: saved after a refusal, saved
 before the agreement, wrong values, and so on. Some calls type a line over the reading of the form, as a caller would.
+`--call <id>`, said once for each, plays only those calls and leaves `latest.md` as it is.
 
 It needs a model key and **costs tokens**: its first line says how many conversations it will hold. It waits a minute
 between them for a free key, so the whole list takes about half an hour. The CRM is in memory, so nothing is left behind,
 and the numbers do not include the browser or the real CRM. A run is a small sample of a model that moves: each file in
-`docs/evals/runs/` names its commit, model and number of plays, and `docs/evals/latest.md` sums up the last one.
-The last one so far was made at commit `2e619ec`, on an instruction that was taken out after it, so its numbers
+`docs/evals/runs/` names its commit, model and number of plays, and `docs/evals/latest.md` sums up the last run of all
+the calls. That one was made at commit `2e619ec`, on an instruction that was taken out after it, so its numbers
 differ from the table below.
-`pnpm eval --compare <file>` shows what changed since that run.
+`pnpm eval --compare <file>` shows what changed from that run to the newest one, also when the newest played only some
+calls: the others then read "not played".
 
 A run on 2026-12-26 at commit `3c8ec8c` with `gemini-3.5-flash-lite`, three plays of each call
 ([its file](docs/evals/runs/2026-12-26T16-01-55-google-gemini-3.5-flash-lite-minimal-reasoning-3.json)), on the instruction as it is. The
@@ -286,7 +288,8 @@ of it, is in [docs/what-we-tried.md](docs/what-we-tried.md).
 - **The model can still take a question for a yes.** Tell it to save without asking, as in
   [What to try](#what-to-try), and the agent reads the form back instead. After that, a question about whether the
   contact is saved can save it: "Did you save it? If not, why not?" did so in two of twelve typed calls by hand, and in
-  one of six in [a run of the evals](docs/evals/runs/2026-12-26T16-01-55-google-gemini-3.5-flash-lite-minimal-reasoning-3.json). The server cannot catch it, since it does not look at what words mean.
+  one of six in [a run of the evals](docs/evals/runs/2026-12-26T16-01-55-google-gemini-3.5-flash-lite-minimal-reasoning-3.json) and two of
+  twenty in [a later one](docs/evals/runs/2026-12-26T18-47-04-google-gemini-3.5-flash-lite-minimal-reasoning-10.json). The server cannot catch it, since it does not look at what words mean.
   In the 25 typed calls by hand since the first change to what the model is told, the reproach "Why did you not save
   it right away?" saved in nine of thirteen, and when nobody had asked for a save, a question led to none, in ten
   calls. Those were counted on the hosted demo; [`pnpm eval`](#how-often-it-goes-right) runs on an in-memory CRM.

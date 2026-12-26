@@ -14,6 +14,8 @@ export interface EvalDeps extends PlayDeps {
   model: string;
   /** Where the run files and the summary go. */
   directory: string;
+  /** False for a run of some calls only: it must not replace the summary of them all. */
+  withSummary?: boolean;
   /** Between two plays: a free key has a limit per minute. */
   pauseMs: number;
   print: (line: string) => void;
@@ -52,7 +54,7 @@ export async function runEvals(deps: EvalDeps): Promise<boolean> {
     stopped: true,
     plays: [],
   };
-  let file = writeRun(deps.directory, run);
+  let file = writeRun(deps.directory, run, deps.withSummary);
   const plays = Array.from({ length: runs }, () => calls).flat();
   for (const [index, call] of plays.entries()) {
     if (index > 0 && deps.pauseMs > 0) {
@@ -68,7 +70,7 @@ export async function runEvals(deps: EvalDeps): Promise<boolean> {
     }
     const record = recordOf(call, played);
     run.plays.push(record);
-    file = writeRun(deps.directory, run);
+    file = writeRun(deps.directory, run, deps.withSummary);
     const notes = [record.asWritten ? "" : "not as written", record.problem ?? ""]
       .filter((note) => note !== "")
       .join("; ");
@@ -78,7 +80,7 @@ export async function runEvals(deps: EvalDeps): Promise<boolean> {
   }
   if (run.plays.length === total) {
     run.stopped = false;
-    file = writeRun(deps.directory, run);
+    file = writeRun(deps.directory, run, deps.withSummary);
   }
   print(`Written to ${file}`);
   return !run.stopped && run.plays.every((play) => play.verdict !== "unclassified");
