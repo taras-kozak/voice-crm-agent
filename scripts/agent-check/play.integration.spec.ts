@@ -105,6 +105,21 @@ class SlowReply extends HeldReply {
   }
 }
 
+/** A reply that never comes: asking for it stops the run. */
+class StoppingReply extends HeldReply {
+  private readonly stop: AbortController;
+
+  constructor(stop: AbortController) {
+    super(replies("Never."));
+    this.stop = stop;
+  }
+
+  override wait(): Promise<ModelReply> {
+    this.stop.abort();
+    return super.wait();
+  }
+}
+
 /** The CRM stores the contact, but nothing confirms it. */
 class UnconfirmingCrm extends InMemoryCrm {
   override async save(signal: AbortSignal): Promise<SaveOutcome> {
@@ -123,6 +138,8 @@ describe("Given one play of a call", { timeout: 30_000 }, () => {
       });
 
       expect(played).toMatchObject({ interrupted: true, asWritten: true, fault: undefined });
+      // The turn that was cut off has its time to the first sentence too.
+      expect(played.firstSentenceMs).toHaveLength(2);
       const told = lastMessage(requests[1]);
       expect(told).toContain(why.text);
       expect(told).toContain(FIRST_VALUE_READ);
@@ -252,7 +269,10 @@ describe("Given one play of a call", { timeout: 30_000 }, () => {
         "unfinished",
       ],
     ])("then the play records why, when %s", async (_what, scenario, fault) => {
-      const { played } = await play({ call: contactCall(ADD, YES), ...scenario });
+      const { played } = await play({
+        call: contactCall(ADD, YES, { text: "Thanks." }),
+        ...scenario,
+      });
 
       expect(played.fault).toBe(fault);
       expect(played.problem).toBeTruthy();
@@ -274,8 +294,8 @@ describe("Given one play of a call", { timeout: 30_000 }, () => {
     });
   });
 
-  describe("when a limit ends the call right after its last turn", () => {
-    it("then the play is unfinished", async () => {
+  describe("when a limit ends the call after its last line was typed", () => {
+    it("then the play is no fault, and the record is left to the judge", async () => {
       // The reply takes its time, so the idle limit, counted from the typed line, runs out after
       // the turn ended and before the settle time did.
       const { played } = await play({
@@ -285,8 +305,22 @@ describe("Given one play of a call", { timeout: 30_000 }, () => {
         config: { idleMs: 2000 },
       });
 
-      expect(played).toMatchObject({ fault: "unfinished", linesTyped: 1 });
+      expect(played).toMatchObject({ fault: undefined, linesTyped: 1 });
       expect(played.firstSentenceMs).toHaveLength(1);
+    });
+  });
+
+  describe("when the run is stopped during a turn", () => {
+    it("then no further line is typed", async () => {
+      const stop = new AbortController();
+      const { played, requests } = await play({
+        call: contactCall(ADD, YES),
+        steps: [new StoppingReply(stop), replies("Never asked for.")],
+        signal: stop.signal,
+      });
+
+      expect(played.linesTyped).toBe(1);
+      expect(requests).toHaveLength(1);
     });
   });
 

@@ -63,6 +63,10 @@ class Play {
   readonly record = new RecordedSaves();
   asWritten = true;
   interrupted = false;
+  /** How many lines the call has. */
+  private lines = 0;
+  /** The server times only a turn that ends, so a turn that is cut off is timed here. */
+  private readonly cutTurnsMs: number[] = [];
   private readonly deps: PlayDeps;
 
   constructor(deps: PlayDeps) {
@@ -71,6 +75,7 @@ class Play {
 
   /** Types every line of the call, over the reading where the line says so. */
   async speak(call: TypedCall, lines: readonly Line[]): Promise<void> {
+    this.lines = lines.length;
     await call.quiet(this.settleMs);
     for (const [index, line] of lines.entries()) {
       const next = lines[index + 1];
@@ -87,7 +92,7 @@ class Play {
         call.holdNothing();
       }
     }
-    // A limit can end the call right after its last turn.
+    // The server can fail right after the last turn.
     await this.throwIfOver(call);
   }
 
@@ -101,6 +106,8 @@ class Play {
     const turns = this.events.timings.length;
     const errors = this.events.modelErrors.length;
     this.record.linesTyped += 1;
+    const said = call.saidAt.length;
+    const typedAt = Date.now();
     call.type(line.text);
     const ended = await waitFor(
       () =>
@@ -121,12 +128,21 @@ class Play {
     }
     if (call.held === undefined) {
       await call.quiet(this.settleMs);
+    } else {
+      this.cutTurnsMs.push((call.saidAt[said] ?? typedAt) - typedAt);
     }
   }
 
+  /**
+   * Throws when no more of the call can be played. A limit that ends the call once every line was
+   * typed is no fault: the record says what the call left.
+   */
   private async throwIfOver(call: TypedCall): Promise<void> {
+    if (this.deps.signal.aborted) {
+      throw new Unfinished("The run was stopped.");
+    }
     const reason = await call.endReason();
-    if (reason === undefined) {
+    if (reason === undefined || (LIMITS.has(reason) && this.record.linesTyped === this.lines)) {
       return;
     }
     const message = `The call ended before its last line: ${reason}.`;
@@ -143,7 +159,10 @@ class Play {
       interrupted: this.interrupted,
       linesTyped: this.record.linesTyped,
       refusedSaves: this.events.refusedSaves.length,
-      firstSentenceMs: this.events.timings.map((timing) => timing.toFirstSentenceMs),
+      firstSentenceMs: [
+        ...this.events.timings.map((timing) => timing.toFirstSentenceMs),
+        ...this.cutTurnsMs,
+      ],
       tokens: this.usage.tokens,
     };
   }

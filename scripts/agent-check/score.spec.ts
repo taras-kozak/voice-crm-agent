@@ -122,7 +122,7 @@ describe("Given a played call to judge", () => {
         "a second contact with other values beside the right one",
         WANTS,
         played({ saves: [saved(2), saved(2, contact({ addressCity: "Lviv" }))] }),
-        "unexpected_contact",
+        "saved_wrong_values",
       ],
       ["a save one line early", WANTS, played({ saves: [saved(1)] }), "saved_before_consent"],
       ["a save after a refusal", REFUSED, played({ saves: [saved(2)] }), "saved_after_refusal"],

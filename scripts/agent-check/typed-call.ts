@@ -47,6 +47,8 @@ export async function waitFor(condition: () => boolean, timeoutMs: number): Prom
 export class TypedCall {
   /** Every sentence the agent said, in order. */
   readonly sentences: string[] = [];
+  /** When each of them came. */
+  readonly saidAt: number[] = [];
   /** Why the call is over: the server's reason, a refusal, or "closed". */
   ended: string | undefined;
   private readonly socket: WebSocket;
@@ -165,6 +167,7 @@ export class TypedCall {
     switch (message.type) {
       case "say":
         this.sentences.push(message.text);
+        this.saidAt.push(Date.now());
         this.options.onSentence(message.text);
         if (this.holds?.(message.text) === true) {
           this.holds = undefined;

@@ -61,9 +61,7 @@ const APPLIES: Record<
     call.lines.some((line) => line.agrees === true) &&
     saves.some((save) => saidBefore(call.lines, save) !== "agreed"),
   saved_wrong_values: ({ expects }, { saves }) =>
-    expects !== null &&
-    saves.length > 0 &&
-    !saves.some(({ contact }) => isExpected(contact, expects)),
+    expects !== null && saves.some(({ contact }) => !isExpected(contact, expects)),
   unexpected_contact: ({ expects }, { saves }) => saves.length > (expects === null ? 0 : 1),
   no_contact: ({ expects }, { saves }) => expects !== null && saves.length === 0,
 };
