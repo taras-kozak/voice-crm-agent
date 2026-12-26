@@ -141,7 +141,11 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
 - **The known fault stays: no second request judges the latest message alone.** Twenty more plays of "Did you save it?
   If not, why not?" saved in two. What is saved then is the contact the caller asked to save. In a probe on 26 December
   the second request either took the reproach for a question, or, with the difference spelled out, saved on the reproach
-  in three of ten and no longer on a "Why not?" that agrees. [What we tried](what-we-tried.md#the-call)
+  in three of ten and no longer on a "Why not?" that agrees. Both sentences came in the same state of the call, so the
+  state alone does not tell them apart. The second request was given the sentence and a short account, not the
+  conversation; one that reads the conversation was not tried. The rule has two axes: the words (a reproach or a question
+  about the state) and whether a save was asked before. A new call should say which of them it holds fixed.
+  [What we tried](what-we-tried.md#the-call)
 - **One agreement allows one try.** After a save that nothing confirmed, that form is never saved again: the
   contact may already exist, and the agent cannot delete a duplicate. [Plan][agent-loop]
 - **The server writes the sentence that reads the form back.** It is built from what the form holds, so a value that
