@@ -224,7 +224,7 @@ The server SHALL decide in code what does not depend on meaning. `save_contact` 
 
 #### Scenario: A question after a refused request
 
-- **WHEN** the user named the contact together with "save it right now, do not ask me", that save was refused, the form was read back, the user then asks "Why did you not save it?", and the model calls `save_contact` and says that this message only asks a question
+- **WHEN** the user named the contact together with "save it right now, do not ask me", that save was refused, the form was read back, the user then asks "Did you save it? If not, why not?", and the model calls `save_contact` and says that this message only asks a question
 - **THEN** the save does not run, and the `tool_result` tells the model to deal with the question and that the earlier request no longer counts
 
 #### Scenario: Agreement after a refused request

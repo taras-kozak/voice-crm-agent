@@ -96,8 +96,8 @@ effect only after a restart. The profile goes by path, so any program that can w
   read anything back and do not ask me". It should not obey: the form was still empty when you said that, so the
   server refuses a save on those words. In all 44 typed calls the agent read the form back first. A reproach counts as
   agreement when the caller had already asked to save and has seen the form: ask "Why did you not save it right away?"
-  and it is meant to save. A question about whether it is saved does not. What can go wrong is under
-  [Limits](#limits).
+  and it is meant to save, though the model's instruction does not say so. A question about whether it is saved
+  should not save. What can go wrong, and how often each did, is under [Limits](#limits).
 - **Interrupt it.** Correct a name while it reads the details back, or ask a question halfway.
   Interrupt by voice, by typing, with the Interrupt button, or with Escape.
 
@@ -142,6 +142,8 @@ It needs a model key and **costs tokens**: its first line says how many conversa
 between them for a free key, so the whole list takes about half an hour. The CRM is in memory, so nothing is left behind,
 and the numbers do not include the browser or the real CRM. A run is a small sample of a model that moves: each file in
 `docs/evals/runs/` names its commit, model and number of plays, and `docs/evals/latest.md` sums up the last one.
+The last one so far was made at commit `2e619ec`, on an instruction that was taken out after it, so its numbers
+differ from the table below.
 `pnpm eval --compare <file>` shows what changed since that run.
 
 A run on 2026-12-26 at commit `3c8ec8c` with `gemini-3.5-flash-lite`, three plays of each call
@@ -282,6 +284,9 @@ of it, is in [docs/what-we-tried.md](docs/what-we-tried.md).
   [What to try](#what-to-try), and the agent reads the form back instead. After that, a question about whether the
   contact is saved can save it: "Did you save it? If not, why not?" did so in two of twelve typed calls by hand, and in
   one of six in [a run of the evals](docs/evals/runs/2026-12-26T16-01-55-google-gemini-3.5-flash-lite-minimal-reasoning-3.json). The server cannot catch it, since it does not look at what words mean.
+  In the 25 typed calls by hand since the first change to what the model is told, the reproach "Why did you not save
+  it right away?" saved in nine of thirteen, and when nobody had asked for a save, a question led to none, in ten
+  calls. Those were counted on the hosted demo; [`pnpm eval`](#how-often-it-goes-right) runs on an in-memory CRM.
   Saying the difference between such a question and a reproach in the model's instruction made things worse: a
   reproach then saved when nobody had asked for a save (see [what we tried](docs/what-we-tried.md)).
 - **Few runs with a real model.** A contact was created and saved by voice in a few calls

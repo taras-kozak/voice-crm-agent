@@ -26,4 +26,4 @@ Rejected:
 
 ## Impact
 
-`scripts/agent-check/calls.ts`, two specs of the save check, README and `docs/`. No production code changes, no new dependency.
+`scripts/agent-check/calls.ts`, two specs of the save check, README and `docs/`, and the example question in one `contact-agent` scenario. No production code changes, no new dependency.
