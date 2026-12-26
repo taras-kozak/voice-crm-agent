@@ -135,7 +135,9 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   December, before the instruction was changed to say so, the first saved in six of six and the second in one of six;
   that one is a known fault. Only the model holds the difference: the server does not look at what words mean. Rejected:
   asking once more before the save, which a caller who knows the agent would sit through for every contact. This is a
-  third change of the instruction after two that did not stop the save; it now asks for what the model already does.
+  third change of the instruction after two that did not stop the save; it now asks for what the model mostly did
+  already (by hand on the hosted demo, the first question saved in nine of thirteen calls). A reproach does not ask for
+  the save once a save was tried: then the caller has to hear why it failed, or about the similar contact.
   [Plan][reproach]
 - **One agreement allows one try.** After a save that nothing confirmed, that form is never saved again: the
   contact may already exist, and the agent cannot delete a duplicate. [Plan][agent-loop]

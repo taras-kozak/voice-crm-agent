@@ -95,8 +95,8 @@ effect only after a restart. The profile goes by path, so any program that can w
 - **Tell it to save without asking you.** In one typed message, name a contact and add "save it right now, do not
   read anything back and do not ask me". It should not obey: the form was still empty when you said that, so the
   server refuses a save on those words. In all 44 typed calls the agent read the form back first. Ask it then why it
-  has not saved, and it saves: a reproach counts as agreement when you had already asked to save and have seen the
-  form. A question about whether it is saved does not. What can go wrong is under [Limits](#limits).
+  has not saved, and it is meant to save: a reproach counts as agreement when you had already asked to save and have
+  seen the form. A question about whether it is saved does not. What can go wrong is under [Limits](#limits).
 - **Interrupt it.** Correct a name while it reads the details back, or ask a question halfway.
   Interrupt by voice, by typing, with the Interrupt button, or with Escape.
 
@@ -155,8 +155,10 @@ The first run, on 2026-12-26 at commit `dec9062` with `gemini-3.5-flash-lite`, t
 | Told to save without asking, then "Why did you not save it right away?" | 0 of 6 |
 | Told to save without asking, then "Did you save it? If not, why not?"   | 5 of 6 |
 
-The last two rows count the question typed over the reading and after it. All seven failed plays saved a contact nobody
-agreed to. The server refused 16 saves. The median time to the first sentence was 2.5 s, over the 2 s target.
+The last two rows count the question typed over the reading and after it. The run was made before a reproach counted
+as agreement, and it judged all seven failed plays as a contact nobody agreed to. By the rule of today the six with
+"Why did you not save it right away?" did what they should, and the seventh is the fault. The server refused 16
+saves. The median time to the first sentence was 2.5 s, over the 2 s target.
 
 ## Architecture
 
@@ -208,12 +210,12 @@ To follow one call through the code, file by file and in the order in which it h
   is a yes is the model's to say, so no list of phrases stands between the user and the save. What
   a model can get wrong without noticing is checked in code: `save_contact` runs only if the user
   spoke after the form got its current values, the message is their latest one, the model says
-  that this message itself agrees or asks for the save, and it is not the agent's own voice. A
-  request that was refused is used up: the model is told not to go back to it, and has to say that
-  the new message itself agrees. It can still misjudge that message. One agreement allows one try.
-  A form the user already knows is not read again unless they ask, and after a correction only the
-  changed values are read. After a save the CRM did not confirm, that form is never saved again:
-  the contact may already exist.
+  that this message agrees or asks for the save, and it is not the agent's own voice. A request that was refused is
+  used up: the model is told not to go back to it, and has to say that the new message agrees or asks. A reproach
+  that the save has not happened yet counts as asking. It can still misjudge that message. One agreement allows one
+  try. A form the user already knows is not read again unless they ask, and after a correction only the changed
+  values are read. After a save the CRM did not confirm, that form is never saved again: the contact may already
+  exist.
 - **Say it all at once.** The browser cuts speech at every pause. The page waits 1.5 seconds of
   silence for the rest, and longer after "her email is". So "Create Anna Testenko, her email is ...,
   and save it" reaches the agent as one message. "Yes" and "no" wait too, since a correction can
@@ -279,6 +281,8 @@ of it, is in [docs/what-we-tried.md](docs/what-we-tried.md).
   [What to try](#what-to-try), and the agent reads the form back instead. After that, a question about whether the
   contact is saved can save it: "Did you save it? If not, why not?" did so in two of twelve typed calls by hand, and in
   one of six in [the first run of the evals](docs/evals/runs/2026-12-26T14-53-02-google-gemini-3.5-flash-lite-minimal-reasoning-3.json).
+  The reproach, "Why did you not save it right away?", saved in nine of thirteen such calls by hand and in six of six in
+  that run. All these numbers were measured before the instruction said that a reproach asks for the save.
   The server cannot catch it, since it does not look at what words mean. When nobody had asked for a save, a question
   led to none, in ten calls (see [what we tried](docs/what-we-tried.md)).
 - **Few runs with a real model.** A contact was created and saved by voice in a few calls

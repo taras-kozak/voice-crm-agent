@@ -6,7 +6,7 @@ A reviewer of the demo gains an agent whose stated rule matches what it does: a 
 
 ## What Changes
 
-- The instruction the model reads (the system prompt, the descriptions of `save_contact` and its `latest_message`, and the reminder sent with the save question) says: when the user had asked for the save and now sees the form, a reproach that it has not happened yet asks for the save. A question whether it is saved does not. When nobody asked, no question saves.
+- The instruction the model reads (the system prompt, the descriptions of `save_contact` and its `latest_message`, and the reminder sent with the save question) says: when the user had asked for the save, now sees the form, and no save of it was tried, a reproach that it has not happened yet asks for the save. A question whether it is saved does not. When nobody asked, no question saves.
 - The eval calls `why-not-saved-over-reading` and `why-not-saved-after-reading` expect the contact.
 - A new eval call, `why-not-saved-without-demand`, holds the other side: the same reproach with no earlier request must save nothing.
 - The README and `docs/decisions.md` state the rule, the reason and the known fault.
