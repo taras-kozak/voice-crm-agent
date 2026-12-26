@@ -143,7 +143,7 @@ A run SHALL record, for every play, the number of saves the server refused, the 
 
 ### Requirement: A run writes its numbers beside the record of what was tried
 
-Every run SHALL write a file under `docs/evals/runs/`, named with the time, the model and the number of plays, holding the commit, the model, every play's verdict and its numbers. A run that is stopped or that ends in failure SHALL still write its file, for the plays it finished. Every run SHALL rewrite `docs/evals/latest.md` with passes over plays per call, the count per name, and the median time to the first sentence. The files SHALL pass `format:check`. A rate SHALL NOT be stated only in prose.
+Every run SHALL write a file under `docs/evals/runs/`, named with the time, the model and the number of plays, holding the commit, the model, every play's verdict and its numbers. A run that is stopped or that ends in failure SHALL still write its file, for the plays it finished. Every run of all the calls SHALL rewrite `docs/evals/latest.md`, and a run of only some SHALL leave it as it is. It SHALL hold passes over plays per call, the count per name, and the median time to the first sentence. The files SHALL pass `format:check`. A rate SHALL NOT be stated only in prose.
 
 #### Scenario: Reading a run
 
@@ -154,6 +154,11 @@ Every run SHALL write a file under `docs/evals/runs/`, named with the time, the 
 
 - **WHEN** a run is stopped after four of eighteen plays
 - **THEN** `docs/evals/runs/` holds a file for those four, named as a stopped run, and the summary says the run was stopped
+
+#### Scenario: A run of only some calls
+
+- **WHEN** `pnpm eval --call refused` finishes
+- **THEN** its file is under `docs/evals/runs/`, and `docs/evals/latest.md` still sums up the last run of all the calls
 
 #### Scenario: A generated file in the checks
 

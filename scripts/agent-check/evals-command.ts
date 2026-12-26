@@ -68,6 +68,7 @@ async function play(
     commit: commit(),
     model: `${agentModel.provider}/${agentModel.model}, ${agentReasoning} reasoning`,
     directory: DIRECTORY,
+    withSummary: calls.length === CALLS.length,
     pauseMs: PAUSE_MS,
     checkKey: provider.checkKey(() => undefined),
     modelFor,

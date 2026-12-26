@@ -2,7 +2,7 @@
 // an in-memory CRM, and writes how often each went right to `docs/evals/`. Costs tokens, so it
 // runs by hand only.
 // Usage: pnpm eval [--runs N]      play, three times each call by default
-//        pnpm eval --call <id> ...  play only these calls; say it once for each
+//        pnpm eval --call <id> ...  play only these calls, and leave latest.md as it is
 //        pnpm eval --compare <run>  what changed from that run's file to the newest later one
 import { ConfigError } from "../src/server/config.ts";
 import { evalsCommand } from "./agent-check/evals-command.ts";

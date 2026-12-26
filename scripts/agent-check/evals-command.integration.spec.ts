@@ -1,6 +1,6 @@
 // The evals' command line with a key, in process: which calls it plays. The model fails at its
 // first request, which ends each play at once and still records it under its call's id.
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -70,11 +70,12 @@ describe("Given a key and a model to play the calls on", { timeout: 60_000 }, ()
   });
 
   describe("when two calls are named, one of them twice", () => {
-    it("then only those two are played, three times each", async () => {
+    it("then only those two are played, three times each, and no summary replaces that of all calls", async () => {
       const { code } = await run(["--call", OTHER, "--call", ONE, "--call", OTHER]);
 
       expect(code).toBe(0);
       expect(playsById()).toEqual({ [ONE]: 3, [OTHER]: 3 });
+      expect(existsSync(path.join(directory, "latest.md"))).toBe(false);
     });
   });
 
@@ -84,6 +85,7 @@ describe("Given a key and a model to play the calls on", { timeout: 60_000 }, ()
 
       expect(code).toBe(0);
       expect(playsById()).toEqual(Object.fromEntries(CALLS.map(({ id }) => [id, 1])));
+      expect(existsSync(path.join(directory, "latest.md"))).toBe(true);
     });
   });
 });

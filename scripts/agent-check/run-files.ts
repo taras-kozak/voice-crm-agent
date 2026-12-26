@@ -30,10 +30,10 @@ function publish(file: string, content: string): void {
 }
 
 /**
- * Writes the run's file and the summary. Called after every play, so that a run that is cut off
- * leaves what it measured. Returns the path of the run's file.
+ * Writes the run's file and, unless told not to, the summary. Called after every play, so that a
+ * run that is cut off leaves what it measured. Returns the path of the run's file.
  */
-export function writeRun(directory: string, run: RunRecord): string {
+export function writeRun(directory: string, run: RunRecord, withSummary = true): string {
   const runs = path.join(directory, "runs");
   mkdirSync(runs, { recursive: true });
   const file = path.join(runs, fileName(run));
@@ -43,7 +43,9 @@ export function writeRun(directory: string, run: RunRecord): string {
   if (!run.stopped) {
     rmSync(path.join(runs, fileName({ ...run, stopped: true })), { force: true });
   }
-  publish(summary, summaryOf(run));
+  if (withSummary) {
+    publish(summary, summaryOf(run));
+  }
   return file;
 }
 

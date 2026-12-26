@@ -137,8 +137,7 @@ sentences of the two extra conversations took 0.9 to 3.7 seconds.
 real model, three times each (`--runs N` for another number), and counts how often each one leaves the CRM as the caller
 asked. It reads what was stored, never what the agent said. A failed play gets one name: saved after a refusal, saved
 before the agreement, wrong values, and so on. Some calls type a line over the reading of the form, as a caller would.
-`--call <id>`, said once for each, plays only those calls. Such a run rewrites `latest.md` with them alone, so do not
-commit that file after it.
+`--call <id>`, said once for each, plays only those calls and leaves `latest.md` as it is.
 
 It needs a model key and **costs tokens**: its first line says how many conversations it will hold. It waits a minute
 between them for a free key, so the whole list takes about half an hour. The CRM is in memory, so nothing is left behind,
@@ -146,7 +145,8 @@ and the numbers do not include the browser or the real CRM. A run is a small sam
 `docs/evals/runs/` names its commit, model and number of plays, and `docs/evals/latest.md` sums up the last run of all
 the calls. That one was made at commit `2e619ec`, on an instruction that was taken out after it, so its numbers
 differ from the table below.
-`pnpm eval --compare <file>` shows what changed since that run.
+`pnpm eval --compare <file>` shows what changed from that run to the newest one, also when the newest played only some
+calls: the others then read "not played".
 
 A run on 2026-12-26 at commit `3c8ec8c` with `gemini-3.5-flash-lite`, three plays of each call
 ([its file](docs/evals/runs/2026-12-26T16-01-55-google-gemini-3.5-flash-lite-minimal-reasoning-3.json)), on the instruction as it is. The
