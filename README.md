@@ -135,7 +135,7 @@ sentences of the two extra conversations took 0.9 to 3.7 seconds.
 
 `pnpm eval` plays the calls of [`scripts/agent-check/calls.ts`](scripts/agent-check/calls.ts) with typed lines on the
 real model, three times each (`--runs N` for another number), and counts how often each one leaves the CRM as the caller
-asked. It reads what was stored, never what the agent said. A failed play gets one name: saved after a refusal, saved
+asked. `--call <id>`, said once for each, plays only those calls; `latest.md` then lists only them. It reads what was stored, never what the agent said. A failed play gets one name: saved after a refusal, saved
 before the agreement, wrong values, and so on. Some calls type a line over the reading of the form, as a caller would.
 
 It needs a model key and **costs tokens**: its first line says how many conversations it will hold. It waits a minute

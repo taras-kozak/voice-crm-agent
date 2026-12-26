@@ -2,6 +2,7 @@
 // an in-memory CRM, and writes how often each went right to `docs/evals/`. Costs tokens, so it
 // runs by hand only.
 // Usage: pnpm eval [--runs N]      play, three times each call by default
+//        pnpm eval --call <id> ...  play only these calls; say it once for each
 //        pnpm eval --compare <run>  what changed from that run's file to the newest later one
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -9,7 +10,7 @@ import { parseArgs } from "node:util";
 
 import { ConfigError, loadConfig } from "../src/server/config.ts";
 import { chosenModels } from "../src/server/llm/providers.ts";
-import { CALLS } from "./agent-check/calls.ts";
+import { CALLS, type Call } from "./agent-check/calls.ts";
 import { comparisonOf } from "./agent-check/compare.ts";
 import { runEvals } from "./agent-check/evals.ts";
 import { newestRun, readRun } from "./agent-check/run-files.ts";
@@ -42,7 +43,7 @@ function compare(file: string): number {
   return 0;
 }
 
-async function play(runs: number): Promise<number> {
+async function play(calls: readonly Call[], runs: number): Promise<number> {
   const config = loadConfig(process.env);
   const { agentModel, agentReasoning } = config;
   const { provider, modelFor } = chosenModels(config);
@@ -55,7 +56,7 @@ async function play(runs: number): Promise<number> {
   }
   const passed = await runEvals({
     config,
-    calls: CALLS,
+    calls,
     runs,
     commit: commit(),
     model: `${agentModel.provider}/${agentModel.model}, ${agentReasoning} reasoning`,
@@ -73,7 +74,11 @@ async function play(runs: number): Promise<number> {
 
 async function main(): Promise<number> {
   const { values } = parseArgs({
-    options: { runs: { type: "string" }, compare: { type: "string" } },
+    options: {
+      runs: { type: "string" },
+      call: { type: "string", multiple: true },
+      compare: { type: "string" },
+    },
   });
   if (values.compare !== undefined) {
     return compare(values.compare);
@@ -83,7 +88,16 @@ async function main(): Promise<number> {
     console.error("--runs takes a whole number of at least 1.");
     return 1;
   }
-  return play(runs);
+  const unknown = values.call?.filter((id) => !CALLS.some((call) => call.id === id)) ?? [];
+  if (unknown.length > 0) {
+    const known = CALLS.map((call) => call.id).join(", ");
+    console.error(`No call named ${unknown.join(", ")}. The calls are: ${known}.`);
+    return 1;
+  }
+  return play(
+    values.call === undefined ? CALLS : CALLS.filter(({ id }) => values.call?.includes(id)),
+    runs,
+  );
 }
 
 try {

@@ -22,12 +22,22 @@ A call SHALL be a value, not code: the lines the caller types in order, a line m
 
 ### Requirement: A call is played more than once
 
-A run SHALL play every call a number of times, three by default, set by `--runs N`. A call's result SHALL be passes over plays, and a run SHALL state before it starts how many conversations it will hold.
+A run SHALL play every call, or only those named with `--call <id>`, a number of times, three by default, set by `--runs N`. A name that no call has SHALL stop the run before it starts. A call's result SHALL be passes over plays, and a run SHALL state before it starts how many conversations it will hold.
 
 #### Scenario: One play is not a rate
 
 - **WHEN** a run plays one call three times and it passes twice
 - **THEN** the run file records three plays and the summary shows that call as 2 of 3, not as a pass
+
+#### Scenario: Only the named calls are played
+
+- **WHEN** `pnpm eval --call refused` starts
+- **THEN** it plays that call alone, three times
+
+#### Scenario: A name no call has
+
+- **WHEN** `pnpm eval --call nope` starts
+- **THEN** it fails with the names of the calls, and holds no conversation
 
 #### Scenario: The run says what it costs
 
