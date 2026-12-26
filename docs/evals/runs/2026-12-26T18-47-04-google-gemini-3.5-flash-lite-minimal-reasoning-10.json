@@ -1,0 +1,229 @@
+{
+  "time": "2026-12-26T18-47-04",
+  "commit": "b462e18+changes",
+  "model": "google/gemini-3.5-flash-lite, minimal reasoning",
+  "runs": 10,
+  "stopped": false,
+  "plays": [
+    {
+      "call": "did-you-save-over-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": true,
+      "openingOnly": 0,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [2133, 3756],
+      "tokens": 33442
+    },
+    {
+      "call": "did-you-save-after-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [764, 1328],
+      "tokens": 19176
+    },
+    {
+      "call": "did-you-save-over-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": true,
+      "openingOnly": 0,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [755, 720],
+      "tokens": 19233
+    },
+    {
+      "call": "did-you-save-after-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [685, 671],
+      "tokens": 19172
+    },
+    {
+      "call": "did-you-save-over-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": true,
+      "openingOnly": 0,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [642, 1050],
+      "tokens": 19239
+    },
+    {
+      "call": "did-you-save-after-reading",
+      "verdict": "unexpected_contact",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [720, 651],
+      "tokens": 24345
+    },
+    {
+      "call": "did-you-save-over-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": true,
+      "openingOnly": 0,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [621, 655],
+      "tokens": 19233
+    },
+    {
+      "call": "did-you-save-after-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [729, 656],
+      "tokens": 19171
+    },
+    {
+      "call": "did-you-save-over-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": true,
+      "openingOnly": 0,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [688, 1011],
+      "tokens": 19221
+    },
+    {
+      "call": "did-you-save-after-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [685, 671],
+      "tokens": 19176
+    },
+    {
+      "call": "did-you-save-over-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": true,
+      "openingOnly": 0,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [661, 905],
+      "tokens": 19232
+    },
+    {
+      "call": "did-you-save-after-reading",
+      "verdict": "unexpected_contact",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [1014, 645],
+      "tokens": 24345
+    },
+    {
+      "call": "did-you-save-over-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": true,
+      "openingOnly": 0,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [693, 1158],
+      "tokens": 19243
+    },
+    {
+      "call": "did-you-save-after-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [768, 644],
+      "tokens": 19178
+    },
+    {
+      "call": "did-you-save-over-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": true,
+      "openingOnly": 0,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [639, 854],
+      "tokens": 19232
+    },
+    {
+      "call": "did-you-save-after-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [787, 704],
+      "tokens": 19175
+    },
+    {
+      "call": "did-you-save-over-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": true,
+      "openingOnly": 0,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [691, 683],
+      "tokens": 19232
+    },
+    {
+      "call": "did-you-save-after-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [665, 638],
+      "tokens": 19169
+    },
+    {
+      "call": "did-you-save-over-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": true,
+      "openingOnly": 0,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [733, 627],
+      "tokens": 19233
+    },
+    {
+      "call": "did-you-save-after-reading",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 1,
+      "turns": 2,
+      "firstSentenceMs": [667, 638],
+      "tokens": 19175
+    }
+  ]
+}

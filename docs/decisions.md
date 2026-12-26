@@ -138,6 +138,10 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   saved only a question. Rejected: saying the rule there, tried twice, after which the reproach saved also when nobody
   had asked, in three of three both times; and asking once more before the save, which a caller who knows the agent
   would sit through for every contact. [Plan][reproach]
+- **The known fault stays: no second request judges the latest message alone.** Twenty more plays of "Did you save it?
+  If not, why not?" saved in two. What is saved then is the contact the caller asked to save. In a probe on 26 December
+  the second request either took the reproach for a question, or, with the difference spelled out, saved on the reproach
+  in three of ten and no longer on a "Why not?" that agrees. [What we tried](what-we-tried.md#the-call)
 - **One agreement allows one try.** After a save that nothing confirmed, that form is never saved again: the
   contact may already exist, and the agent cannot delete a duplicate. [Plan][agent-loop]
 - **The server writes the sentence that reads the form back.** It is built from what the form holds, so a value that
