@@ -133,11 +133,12 @@ restored. Tests share no state and pass in any order.
 
 ## Commands
 
-| Command            | What it runs                                                    |
-| ------------------ | --------------------------------------------------------------- |
-| `pnpm test`        | Unit and integration tests, offline, in well under a minute     |
-| `pnpm check:image` | The settings and Chromium, as in each deploy                    |
-| `pnpm check:live`  | The driver against the public EspoCRM demo, no model            |
-| `pnpm check:agent` | Three typed conversations through the real model (costs tokens) |
+| Command            | What it runs                                                                   |
+| ------------------ | ------------------------------------------------------------------------------ |
+| `pnpm test`        | Unit and integration tests, offline, in well under a minute                    |
+| `pnpm check:image` | The settings and Chromium, as in each deploy                                   |
+| `pnpm check:live`  | The driver against the public EspoCRM demo, no model                           |
+| `pnpm check:agent` | Three typed conversations through the real model (costs tokens)                |
+| `pnpm eval`        | The evals: each call several times on the real model, as a rate (costs tokens) |
 
 The page tests open Chromium, so install it once: `pnpm exec playwright install chromium`.

@@ -129,6 +129,21 @@ two were not right; new rules in the prompt [correct them](docs/what-we-tried.md
 in the second conversation, so the check now waits a minute between conversations. The first
 sentences of the two extra conversations took 0.9 to 3.7 seconds.
 
+### How often it goes right
+
+`pnpm eval` plays the calls of [`scripts/agent-check/calls.ts`](scripts/agent-check/calls.ts) with typed lines on the
+real model, three times each (`--runs N` for another number), and counts how often each one leaves the CRM as the caller
+asked. It reads what was stored, never what the agent said. A failed play gets one name: saved after a refusal, saved
+before the agreement, wrong values, and so on. Some calls type a line over the reading of the form, as a caller would.
+
+It needs a model key and **costs tokens**: its first line says how many conversations it will hold. It waits a minute
+between them for a free key, so the whole list takes about half an hour. The CRM is in memory, so nothing is left behind,
+and the numbers do not include the browser or the real CRM. A run is a small sample of a model that moves: each file in
+`docs/evals/runs/` names its commit, model and number of plays, and `docs/evals/latest.md` sums up the last one.
+`pnpm eval --compare <file>` shows what changed since that run.
+
+No run is recorded here yet. The rates under [Limits](#limits) were counted by hand on the hosted demo.
+
 ## Architecture
 
 ```
@@ -336,6 +351,7 @@ watches for new security releases of Node either. All of that is left to whoever
 | `pnpm check:image`  | Reads the settings and starts Chromium, as each deploy does before it replaces the demo                                   |
 | `pnpm check:live`   | Drives the real demo without the model: create, verify, delete                                                            |
 | `pnpm check:agent`  | Three typed conversations with the real model, two in the real CRM and one in an in-memory CRM; server timings and tokens |
+| `pnpm eval`         | The same calls several times on the real model with an in-memory CRM; how often each went right                           |
 | `pnpm typecheck`    | TypeScript, server and page                                                                                               |
 | `pnpm lint`         | oxlint, type-aware                                                                                                        |
 | `pnpm deps:check`   | Exact dependency versions, and no unused code or dependency (knip)                                                        |

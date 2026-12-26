@@ -1,5 +1,6 @@
 // The page's side of a call, played by a script: it types what the user would say, confirms
-// every screen frame and reports every sentence as spoken to its end at once.
+// every screen frame and reports every sentence as spoken to its end at once,
+// unless the script holds one to cut it off.
 import { WebSocket } from "ws";
 
 import { messageText } from "../../src/server/message-text.ts";
@@ -50,6 +51,9 @@ export class TypedCall {
   ended: string | undefined;
   private readonly socket: WebSocket;
   private readonly options: CallOptions;
+  /** Which sentence to leave unfinished, and that sentence once it came. */
+  private holds: ((text: string) => boolean) | undefined;
+  private open: { id: string; text: string } | undefined;
   private lastMessageAt = Date.now();
 
   private constructor(options: CallOptions) {
@@ -92,6 +96,43 @@ export class TypedCall {
     this.send({ type: "user_text", text, notEcho: true });
   }
 
+  /**
+   * The next sentence that matches is still being spoken: its end is not reported until `cutOff`
+   * or `holdNothing`.
+   */
+  hold(matches: (text: string) => boolean): void {
+    this.holds = matches;
+  }
+
+  /** The held sentence, once the agent said it. */
+  get held(): string | undefined {
+    return this.open?.text;
+  }
+
+  holdNothing(): void {
+    this.holds = undefined;
+  }
+
+  /**
+   * Stops the held sentence, of which the user heard `spoken`. In the order the page reports it:
+   * the interruption first, then the end of the sentence.
+   */
+  cutOff(spoken: string): void {
+    const sentence = this.open;
+    if (sentence === undefined) {
+      return;
+    }
+    this.open = undefined;
+    this.send({ type: "interrupt", spoken, approximate: false });
+    this.send({
+      type: "speech_done",
+      id: sentence.id,
+      complete: false,
+      spoken,
+      approximate: false,
+    });
+  }
+
   /** Waits until the server has sent nothing for this long. */
   async quiet(ms: number): Promise<void> {
     await waitFor(() => Date.now() - this.lastMessageAt >= ms, ms * 20);
@@ -125,6 +166,11 @@ export class TypedCall {
       case "say":
         this.sentences.push(message.text);
         this.options.onSentence(message.text);
+        if (this.holds?.(message.text) === true) {
+          this.holds = undefined;
+          this.open = { id: message.id, text: message.text };
+          return;
+        }
         this.send({
           type: "speech_done",
           id: message.id,
