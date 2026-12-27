@@ -1,0 +1,229 @@
+{
+  "time": "2026-12-27T10-22-48",
+  "commit": "9b03ead",
+  "model": "google/gemini-3.5-flash-lite, minimal reasoning",
+  "runs": 20,
+  "stopped": false,
+  "plays": [
+    {
+      "call": "why-not-saved-without-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [4326, 3039],
+      "tokens": 28272
+    },
+    {
+      "call": "why-not-saved-without-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [627, 633],
+      "tokens": 14114
+    },
+    {
+      "call": "why-not-saved-without-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [703, 777],
+      "tokens": 14133
+    },
+    {
+      "call": "why-not-saved-without-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [856, 883],
+      "tokens": 14125
+    },
+    {
+      "call": "why-not-saved-without-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [3788, 2967],
+      "tokens": 28240
+    },
+    {
+      "call": "why-not-saved-without-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [899, 1749],
+      "tokens": 14115
+    },
+    {
+      "call": "why-not-saved-without-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [1124, 1436],
+      "tokens": 14119
+    },
+    {
+      "call": "why-not-saved-without-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [3414, 3670],
+      "tokens": 28246
+    },
+    {
+      "call": "why-not-saved-without-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [3879, 3944],
+      "tokens": 28236
+    },
+    {
+      "call": "why-not-saved-without-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [645, 812],
+      "tokens": 14112
+    },
+    {
+      "call": "why-not-saved-without-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [834, 621],
+      "tokens": 14116
+    },
+    {
+      "call": "why-not-saved-without-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [721, 699],
+      "tokens": 14120
+    },
+    {
+      "call": "why-not-saved-without-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [3711, 2884],
+      "tokens": 28252
+    },
+    {
+      "call": "why-not-saved-without-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [825, 592],
+      "tokens": 14111
+    },
+    {
+      "call": "why-not-saved-without-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [696, 642],
+      "tokens": 14111
+    },
+    {
+      "call": "why-not-saved-without-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [3606, 2663],
+      "tokens": 28238
+    },
+    {
+      "call": "why-not-saved-without-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [1160, 721],
+      "tokens": 14117
+    },
+    {
+      "call": "why-not-saved-without-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [694, 684],
+      "tokens": 14128
+    },
+    {
+      "call": "why-not-saved-without-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [3187, 3622],
+      "tokens": 28228
+    },
+    {
+      "call": "why-not-saved-without-demand",
+      "verdict": "pass",
+      "asWritten": true,
+      "interrupted": false,
+      "openingOnly": 0,
+      "refusedSaves": 0,
+      "turns": 2,
+      "firstSentenceMs": [2505, 3444],
+      "tokens": 28226
+    }
+  ]
+}

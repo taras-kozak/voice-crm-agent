@@ -148,6 +148,11 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   down too: the question saved in none of eighteen plays, but the reproach then saved in only one of ten, and the first
   sentence took about four times as long.
   [What we tried](what-we-tried.md#the-call)
+- **No flag says that a save was asked for.** With no request before, "Why did you not save it right away?" saved in
+  none of twenty plays, and the model did not try to. Here the instruction is what holds: had the model tried and called
+  the message an agreement, the check could have let it through. Rejected: saving on a reproach only after an earlier
+  refusal. A plain agreement has none before it, "Did you save it? If not, why not?" has one, and a refusal shows that
+  the model tried, not that the user asked. [What we tried](what-we-tried.md#the-call)
 - **One agreement allows one try.** After a save that nothing confirmed, that form is never saved again: the
   contact may already exist, and the agent cannot delete a duplicate. [Plan][agent-loop]
 - **The server writes the sentence that reads the form back.** It is built from what the form holds, so a value that
