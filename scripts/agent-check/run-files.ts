@@ -31,7 +31,8 @@ function publish(file: string, content: string): void {
 
 /**
  * Writes the run's file and, unless told not to, the summary. Called after every play, so that a
- * run that is cut off leaves what it measured. Returns the path of the run's file.
+ * run that is cut off leaves what it measured. A run with no play yet leaves the summary that is
+ * there: it has no numbers to put in its place. Returns the path of the run's file.
  */
 export function writeRun(directory: string, run: RunRecord, withSummary = true): string {
   const runs = path.join(directory, "runs");
@@ -43,7 +44,7 @@ export function writeRun(directory: string, run: RunRecord, withSummary = true):
   if (!run.stopped) {
     rmSync(path.join(runs, fileName({ ...run, stopped: true })), { force: true });
   }
-  if (withSummary) {
+  if (withSummary && run.plays.length > 0) {
     publish(summary, summaryOf(run));
   }
   return file;

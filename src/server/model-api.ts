@@ -25,19 +25,26 @@ export class ModelApiError extends Error {
   readonly status: number;
   /** The company's own name for the error, for the log. */
   readonly type: string;
+  /** A limit of a whole day was reached: no request is answered until it starts again. */
+  readonly spentForTheDay: boolean;
 
-  constructor(kind: ApiErrorKind, status: number, type: string) {
+  constructor(kind: ApiErrorKind, status: number, type: string, spentForTheDay = false) {
     super(`The model's API answered ${status} (${type}).`);
     this.kind = kind;
     this.status = status;
     this.type = type;
+    this.spentForTheDay = spentForTheDay;
   }
 }
 
-/** What may be logged about an API error: its type and status, never its text or headers. */
-export function describeApiError(error: unknown): { errorType: string; status: number } {
+// Not an interface: the logger takes a record, and an interface is not one.
+type ApiErrorFacts = { errorType: string; status: number; spentForTheDay?: true };
+
+/** What may be logged about an API error, never its text or headers. */
+export function describeApiError(error: unknown): ApiErrorFacts {
   if (error instanceof ModelApiError) {
-    return { errorType: error.type, status: error.status };
+    const facts = { errorType: error.type, status: error.status };
+    return error.spentForTheDay ? { ...facts, spentForTheDay: true } : facts;
   }
   return { errorType: error instanceof Error ? error.name : "unknown", status: 0 };
 }

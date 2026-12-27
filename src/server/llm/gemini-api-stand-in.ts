@@ -22,6 +22,15 @@ export const QUESTION: HistoryMessage = {
   content: [{ type: "text", text: "Create a contact" }],
 };
 
+/** Quotas as Google names them in a refusal. */
+export const DAY_QUOTA = { quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier" };
+export const MINUTE_QUOTA = { quotaId: "GenerateRequestsPerMinutePerProjectPerModel-FreeTier" };
+
+/** The detail of an error that names the quotas that were reached. */
+export function quotaFailure(violations: unknown): object {
+  return { "@type": "type.googleapis.com/google.rpc.QuotaFailure", violations };
+}
+
 interface ApiRequest {
   method: string | undefined;
   url: string;
@@ -34,7 +43,14 @@ interface ApiRequest {
 /** One answer: an error with its status and reason, or the pieces of a streamed reply. */
 export type Answer =
   /** `afterMs`: how long the API is silent first. `bodyAfterMs`: how long the body takes then. */
-  | { status: number; type: string; reason?: string; afterMs?: number; bodyAfterMs?: number }
+  | {
+      status: number;
+      type: string;
+      reason?: string;
+      violations?: unknown;
+      afterMs?: number;
+      bodyAfterMs?: number;
+    }
   /** `tail` is sent as it is, after the pieces. */
   | { chunks: object[]; staysOpen?: boolean; tail?: string; afterMs?: number }
   /** A whole body, as the Interactions API answers. */
@@ -88,13 +104,16 @@ export async function givenApi(
         return;
       }
       if ("status" in answer) {
-        const { status, type, reason } = answer;
+        const { status, type, reason, violations } = answer;
         response.writeHead(status, { "Content-Type": "application/json" });
         if (answer.bodyAfterMs !== undefined) {
           response.flushHeaders();
           await sleep(answer.bodyAfterMs);
         }
-        const details = reason === undefined ? [] : [{ reason }];
+        const details = [
+          ...(reason === undefined ? [] : [{ reason }]),
+          ...(violations === undefined ? [] : [quotaFailure(violations)]),
+        ];
         const error = { code: status, message: API_ERROR_TEXT, status: type, details };
         response.end(JSON.stringify(status === 200 ? { models: [] } : { error }));
         return;
@@ -162,6 +181,7 @@ export function outcomeOf(reply: Promise<unknown>): Promise<unknown> {
 }
 
 export const overloaded = { status: 503, type: "UNAVAILABLE" };
+export const quotaSpent = { status: 429, type: "RESOURCE_EXHAUSTED" };
 
 /** The server under test. It is closed after the test. */
 export async function startServer(
@@ -200,10 +220,13 @@ export function setUpApi(): void {
     vi.unstubAllEnvs();
     await server?.close();
     server = undefined;
-    await new Promise((resolve) => {
-      api?.close(resolve);
-      api?.closeAllConnections();
-    });
+    // A spec may use the stand-in in some of its tests only.
+    if (api !== undefined) {
+      await new Promise((resolve) => {
+        api?.close(resolve);
+        api?.closeAllConnections();
+      });
+    }
     api = undefined;
   });
 }

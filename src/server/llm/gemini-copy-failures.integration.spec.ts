@@ -4,13 +4,17 @@ import { describe, expect, it } from "vitest";
 
 import { until } from "../testing/harness.ts";
 import {
+  type Answer,
+  DAY_QUOTA,
   estimateOf,
   givenApi,
   KEY,
+  MINUTE_QUOTA,
   modelAt,
   outcomeOf,
   piece,
   QUESTION,
+  quotaSpent,
   SETTINGS,
   setUpApi,
   UNCOUNTED,
@@ -82,6 +86,45 @@ describe("Given a call on a Gemini API that keeps the user waiting", () => {
 
       expect(requests).toHaveLength(2);
       expect(outcome).toMatchObject({ status: 429 });
+    }, 15_000);
+  });
+
+  describe("when a slow request fails, and its copy is refused for the rest of the day", () => {
+    it.each<{ failure: string; first: Answer; timeoutMs?: number }>([
+      {
+        failure: "it is refused for another reason",
+        first: { status: 400, type: "INVALID_ARGUMENT", afterMs: 2500 },
+      },
+      { failure: "its time runs out", first: { silent: true }, timeoutMs: 3500 },
+    ])(
+      "then the refusal of the copy is what is reported: $failure",
+      async ({ first, timeoutMs }) => {
+        const { url } = await givenApi(first, { ...quotaSpent, violations: [DAY_QUOTA] });
+        const model = geminiModel(KEY, SETTINGS, url, timeoutMs);
+
+        const outcome = await outcomeOf(model.request([QUESTION]).reply);
+
+        expect(outcome).toEqual({
+          errorType: "RESOURCE_EXHAUSTED",
+          status: 429,
+          spentForTheDay: true,
+        });
+      },
+      15_000,
+    );
+  });
+
+  describe("when a slow request fails, and its copy is refused for a minute", () => {
+    it("then the error of the first one is reported", async () => {
+      const { url, requests } = await givenApi(
+        { status: 400, type: "INVALID_ARGUMENT", afterMs: 2500 },
+        { ...quotaSpent, violations: [MINUTE_QUOTA] },
+      );
+
+      const outcome = await outcomeOf(modelAt(url).request([QUESTION]).reply);
+
+      expect(requests).toHaveLength(2);
+      expect(outcome).toEqual({ errorType: "INVALID_ARGUMENT", status: 400 });
     }, 15_000);
   });
 
