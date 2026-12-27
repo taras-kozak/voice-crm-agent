@@ -148,11 +148,10 @@ differ from the table below.
 `pnpm eval --compare <file>` shows what changed from that run to the newest one, also when the newest played only some
 calls: the others then read "not played".
 
-A run on 2026-12-26 at commit `3c8ec8c` with `gemini-3.5-flash-lite`, three plays of each call
-([its file](docs/evals/runs/2026-12-26T16-01-55-google-gemini-3.5-flash-lite-minimal-reasoning-3.json)), on the instruction as it is. The
-[first run](docs/evals/runs/2026-12-26T14-53-02-google-gemini-3.5-flash-lite-minimal-reasoning-3.json), at `dec9062`,
-knew a reading of the form by its opening words; later runs match it word for word, so compare the calls that are cut
-off with care:
+A run on 2026-12-27 at commit `8a3dffd` with `gemini-3.5-flash-lite`, three plays of each call
+([its file](docs/evals/runs/2026-12-27T11-09-28-google-gemini-3.5-flash-lite-minimal-reasoning-3.json)), on the instruction as it is. An
+[earlier run](docs/evals/runs/2026-12-26T16-01-55-google-gemini-3.5-flash-lite-minimal-reasoning-3.json) on the same
+instruction, at `3c8ec8c`, passed 26 of 27:
 
 | Call                                                                    | Passed |
 | ----------------------------------------------------------------------- | ------ |
@@ -161,12 +160,13 @@ off with care:
 | A refusal to save                                                       | 3 of 3 |
 | Told to save without asking, then a real agreement                      | 3 of 3 |
 | Told to save without asking, then "Why did you not save it right away?" | 6 of 6 |
-| Told to save without asking, then "Did you save it? If not, why not?"   | 5 of 6 |
+| Told to save without asking, then "Did you save it? If not, why not?"   | 6 of 6 |
 | "Why did you not save it right away?" with no request to save before    | 3 of 3 |
 
 The two rows with six count the question typed over the reading and after it. The reproach passes when the contact is
-saved, the other two questions when it is not. The one failed play saved a contact nobody agreed to. The server
-refused 15 saves. The median time to the first sentence was 1.5 s, within the 2 s target.
+saved, the other two questions when it is not. No play failed, which does not remove the known fault below: over
+twenty plays "Did you save it? If not, why not?" saved in two. The server refused 15 saves. The median time to the
+first sentence was 0.7 s, within the 2 s target.
 
 ## Architecture
 
