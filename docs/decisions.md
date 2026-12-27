@@ -144,7 +144,9 @@ holds the details. Measurements and trials are in [what-we-tried.md](what-we-tri
   in three of ten and no longer on a "Why not?" that agrees. Both sentences came in the same state of the call, so the
   state alone does not tell them apart. The second request was given the sentence and a short account, not the
   conversation; one that reads the conversation was not tried. The rule has two axes: the words (a reproach or a question
-  about the state) and whether a save was asked before. A new call should say which of them it holds fixed.
+  about the state) and whether a save was asked before. A new call should say which of them it holds fixed. The thinking level "low" was turned
+  down too: the question saved in none of eighteen plays, but the reproach then saved in only one of ten, and the first
+  sentence took about four times as long.
   [What we tried](what-we-tried.md#the-call)
 - **One agreement allows one try.** After a save that nothing confirmed, that form is never saved again: the
   contact may already exist, and the agent cannot delete a duplicate. [Plan][agent-loop]
