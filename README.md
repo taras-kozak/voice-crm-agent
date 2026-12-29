@@ -7,6 +7,11 @@ It is one workflow, end to end: **create a contact**. You tell it who the contac
 it in, reads the details back and asks. You can talk over it, or type, at any moment: it stops, takes
 the correction, and tells you what it has and has not done.
 
+![The hosted demo during a call: the CRM on the left, the transcript on the right](docs/screenshot.png)
+
+_The hosted demo during a call. The agent's browser on the left, the conversation on the right. One record
+written by a stranger is blurred._
+
 Three things you may not expect:
 
 - **It saves only on something you said after the form was filled in, and code checks that.** Usually it reads
@@ -26,6 +31,11 @@ Three things you may not expect:
 everyone: no code and no account. At most three calls run at once, one from each network, and a
 network gets half an hour of calls within an hour. When the page says the demo is busy, try again a
 few minutes later.
+
+The parts around the model — how a call by voice stays usable, what is checked before a save, what it costs
+and what does not work well yet — are written up in
+[the technical notes](docs/voice-crm-agent-technical-notes.pdf), five pages with the numbers from the
+hosted demo.
 
 1. Open the link in **Chrome or Edge**. Other browsers may have no speech recognition, or one this
    page was not tried with; typing always works. Headphones help: on speakers the microphone can
